@@ -29,6 +29,9 @@
  *      that PDO would store as a resource cannot slip past as a non-id, and a cart judged per application.
  *   C  POST /partials: 201 for the allowed arms, 422 {code, translationKey, resource_ids} and NO application row for the
  *      rest; a payload that names no building is judged by the any rule.
+ *   B  `building_id` sent as a bool: PDO stores `true` as '1', so it is judged under building 1 like the int (POST and
+ *      PUT: refused for a resource building 1 does not hold, with nothing written; for one it holds: 201, stored under
+ *      building 1 with its name), and `false`, which names no building, is judged by the any rule.
  *   U  PUT /partials/{id} (the payload names the building): 200 for the allowed arms; 422 and the stored resources
  *      unchanged otherwise.
  *   T  PATCH /partials/{id} with resources (a patch cannot change the building, so the application's STORED building is
@@ -354,7 +357,7 @@ namespace
 		}
 		// No building named (absent, 0, no id): the resource's flag, or ANY holding building's flag
 		$anyRefused = ['NN' => false, 'BN' => true, 'NR' => true, 'BR' => true, 'SH' => true];
-		foreach ([null, 0, '', 'abc', -3, true, []] as $none)
+		foreach ([null, 0, '', 'abc', -3, false, []] as $none)
 		{
 			$wrong = [];
 			foreach ($anyRefused as $key => $expected)
@@ -372,8 +375,15 @@ namespace
 		$check('P', 'buildingId(): a positive number is an id, everything else is no building',
 			ApplicationDeactivation::buildingId('7') === 7 && ApplicationDeactivation::buildingId(7) === 7
 			&& ApplicationDeactivation::buildingId(0) === null && ApplicationDeactivation::buildingId(-3) === null
-			&& ApplicationDeactivation::buildingId('abc') === null && ApplicationDeactivation::buildingId(true) === null
+			&& ApplicationDeactivation::buildingId('abc') === null && ApplicationDeactivation::buildingId(false) === null
 			&& ApplicationDeactivation::buildingId(null) === null && ApplicationDeactivation::buildingId([]) === null);
+		// PDO stores `true` as '1' (a row of the B group stores it): the building judged is the building stored
+		$check('P', 'buildingId(): a bool true is the building 1 it is stored as, as resourceIds() reads it, not «no building»',
+			ApplicationDeactivation::buildingId(true) === 1);
+		$check('P', 'a bool true as the building is judged exactly as the int 1 (the shared resource: open building 1 allows it, ANY would not)',
+			$guard->deactivated([$resources['SH']], true) === $guard->deactivated([$resources['SH']], 1)
+			&& $guard->deactivated([$resources['SH']], true) === $guard->deactivated([$resources['SH']], $b0)
+			&& $guard->deactivated([$resources['SH']]) !== [], $show($guard->deactivated([$resources['SH']], true)));
 		$all = array_values($resources);
 		$check('P', 'a list under building 0: only what building 0 refuses comes back, in id order',
 			array_column($guard->deactivated($all, $b0), 'id') === [$resources['BN'], $resources['NR'], $resources['BR']],
@@ -439,7 +449,7 @@ namespace
 		[$status, $body] = $send('POST', 'createPartial', $createBody([(string)$arms['BN']['id']], $b1));
 		$check('C', 'a numeric-string resource id is refused like the int', $isDeactivated($status, $body), "$status " . $show($body));
 		// A payload that names no building is judged by ANY holding building: leaving the building out gains nothing
-		foreach (['no building_id' => null, 'building_id 0' => 0, 'building_id "abc"' => 'abc'] as $what => $value)
+		foreach (['no building_id' => null, 'building_id 0' => 0, 'building_id "abc"' => 'abc', 'building_id false' => false] as $what => $value)
 		{
 			$noBuilding = $createBody([$resources['SH']], $b0);
 			if ($value === null)
@@ -455,6 +465,33 @@ namespace
 			$check('C', "the shared resource with $what: refused (building 1 holds it and is closed), nothing written",
 				$isDeactivated($status, $body) && $appCount() === $before, "$status " . $show($body));
 		}
+
+		// ---- B: `building_id` sent as a bool ---------------------------------------------------------------------
+		// The repository binds the raw value and PDO stores `true` as '1': the application is stored under building 1, so
+		// it must be judged under building 1 and not as «no building» (judged = stored). Building 3 is open and holds only
+		// RX; building 1 (b0, open) does not hold RX, so under building 1 RX is refused, and under ANY it would not be.
+		$b3 = $building('Bygg 3', 0);
+		$rX = $resource('resource 0, held by building 3 only', 0);
+		$place($rX, $b3);
+		$check('B', 'fixture: the first building has id 1, the id `true` is stored as', $b0 === 1, 'b0 = ' . $b0);
+		$check('B', 'fixture: building 1 does not hold RX, building 3 does (the any rule allows RX, the named rule under building 1 does not)',
+			array_column($guard->deactivated([$rX], $b0), 'id') === [$rX] && $guard->deactivated([$rX], $b3) === [] && $guard->deactivated([$rX]) === []);
+		$before = $appCount();
+		[$status, $body] = $send('POST', 'createPartial', $createBody([$rX], 1));
+		$check('B', 'POST building_id 1 (int, the control): RX is refused under building 1, nothing written',
+			$isDeactivated($status, $body) && $appCount() === $before, "$status " . $show($body));
+		$tb = $createBody([$rX], $b3);
+		$tb['building_id'] = true;
+		$before = $appCount();
+		[$status, $body] = $send('POST', 'createPartial', $tb);
+		$check('B', 'POST building_id true: judged under building 1 as it is stored, so refused exactly like the int, nothing written',
+			$isDeactivated($status, $body) && $appCount() === $before, "$status " . $show($body) . ' rows +' . ($appCount() - $before));
+		$tb = $createBody([$resources['NN']], $b0);
+		$tb['building_id'] = true;
+		[$status, $body] = $send('POST', 'createPartial', $tb);
+		$storedTrue = ($body['id'] ?? 0) ? $peer->query('SELECT building_id, building_name FROM bb_application WHERE id = ' . (int)$body['id'])->fetch(PDO::FETCH_ASSOC) : null;
+		$check('B', 'POST building_id true, NN (held by building 1, open): 201, stored under building 1 with the name of building 1',
+			$status === 201 && $storedTrue !== null && (int)$storedTrue['building_id'] === 1 && $storedTrue['building_name'] === 'Bygg 0', "$status " . $show($storedTrue));
 
 		// ---- U / T: change an existing partial -------------------------------------------------------------------
 		// U is PUT (the payload names the building the application is stored under); T is PATCH (it cannot change the
@@ -477,6 +514,12 @@ namespace
 				$status === 200 && $resourcesOf($app) === [$arms['SO']['id']], "$status " . $show($body) . ' ' . $show($resourcesOf($app)));
 			[$status, $body] = $send('PUT', 'updatePartial', $putBody([$arms['NN']['id']], $b0), ['id' => $app]);
 			$check('U', 'PUT with the allowed resource: 200 (control)', $status === 200 && $resourcesOf($app) === [$arms['NN']['id']], "$status " . $show($body));
+			// B, PUT: building_id true is stored as building 1, so it is judged under building 1 (RX: held by building 3 only)
+			$pb = $putBody([$rX], $b3);
+			$pb['building_id'] = true;
+			[$status, $body] = $send('PUT', 'updatePartial', $pb, ['id' => $app]);
+			$check('B', 'PUT building_id true: RX is refused under building 1 as it is stored, the stored resources are unchanged',
+				$isDeactivated($status, $body) && $resourcesOf($app) === [$arms['NN']['id']], "$status " . $show($body) . ' ' . $show($resourcesOf($app)));
 
 			// T: the application is stored under building 0 (open)
 			foreach (['BN' => 'resource 0 of building 1 (building 0 does not hold it)', 'NR' => 'resource 1 of building 0', 'BR' => 'resource 1 of building 1'] as $key => $label)

@@ -2,6 +2,7 @@
 namespace App\modules\bookingfrontend\repositories;
 
 use App\helpers\OwnerIdentifier;
+use App\modules\bookingfrontend\helpers\ApplicationDeactivation;
 use App\modules\bookingfrontend\helpers\UserHelper;
 use App\modules\bookingfrontend\models\Article;
 use App\modules\bookingfrontend\models\User;
@@ -484,13 +485,16 @@ class ApplicationRepository
      */
     private function resolveBuildingName($buildingId): ?string
     {
-        if (!is_numeric($buildingId) || (int)$buildingId <= 0)
+        // Read as the «Deaktiver søknad» guard reads it (a bool is the id PDO stores it as), so the building an
+        // application is judged under, the id stored and the name stored are one building (ref #1567)
+        $buildingId = ApplicationDeactivation::buildingId($buildingId);
+        if ($buildingId === null)
         {
             return null;
         }
 
         $stmt = $this->db->prepare("SELECT name FROM bb_building WHERE id = :id");
-        $stmt->execute([':id' => (int)$buildingId]);
+        $stmt->execute([':id' => $buildingId]);
         $name = $stmt->fetchColumn();
 
         return $name === false ? null : $name;

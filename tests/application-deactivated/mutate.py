@@ -31,12 +31,14 @@ PHP_FILES = [
     "src/modules/bookingfrontend/helpers/ApplicationDeactivation.php",
     "src/modules/bookingfrontend/helpers/ApplicationDeactivatedException.php",
     "src/modules/bookingfrontend/services/applications/ApplicationService.php",
+    "src/modules/bookingfrontend/repositories/ApplicationRepository.php",
     "src/modules/bookingfrontend/controllers/applications/ApplicationController.php",
     "src/modules/bookingfrontend/controllers/applications/CheckoutController.php",
 ]
 NODE_DIR = "src/WebSocket/node/src"
 
 GUARD = "src/modules/bookingfrontend/helpers/ApplicationDeactivation.php"
+REPOSITORY = "src/modules/bookingfrontend/repositories/ApplicationRepository.php"
 SERVICE = "src/modules/bookingfrontend/services/applications/ApplicationService.php"
 NODE_PRED = NODE_DIR + "/modules/booking/application-deactivation.ts"
 NODE_SERVICE = NODE_DIR + "/modules/booking/booking.service.ts"
@@ -83,6 +85,11 @@ MUTATIONS = [
      " || (is_string($resource) && is_numeric($resource)))", ")", "red"),
     ("P20", "php", GUARD, "a building id of 0 or less counts as a building (so «no building» is judged by arm 3)",
      "is_numeric($buildingId) && (int)$buildingId > 0 ? (int)$buildingId : null", "is_numeric($buildingId) ? (int)$buildingId : null", "red"),
+    ("P21", "php", GUARD, "a bool building id is not read as the id it is stored as (`true` is judged as no building, stored as building 1)",
+     "\t\tif (is_bool($buildingId))\n\t\t{\n\t\t\t$buildingId = (int)$buildingId;\n\t\t}\n\n", "", "red"),
+    ("P22", "php", REPOSITORY, "the stored building name is resolved by the repository's own reading again (`true` is no building: building 1 is stored with no name)",
+     "        $buildingId = ApplicationDeactivation::buildingId($buildingId);\n        if ($buildingId === null)\n",
+     "        if (!is_numeric($buildingId) || (int)$buildingId <= 0)\n", "red"),
     # ---- PHP: the entry points ----
     ("P3", "php", SERVICE, "the checkout re-check inside the transaction is skipped",
      "            (new ApplicationDeactivation($this->db))->assertAllowedIn($applications);\n", "", "red"),

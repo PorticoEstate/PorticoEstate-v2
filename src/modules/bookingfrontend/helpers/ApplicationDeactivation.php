@@ -67,13 +67,22 @@ final class ApplicationDeactivation
 	}
 
 	/**
-	 * The building an application is booked under, as a caller sends it: a positive number, else none. The same
-	 * reading as ApplicationRepository::resolveBuildingName, so the building judged here is the one stored.
+	 * The building an application is booked under, as a caller sends it: a positive number, else none. A bool counts
+	 * as the id it is stored as, as in resourceIds(): the repository binds the raw value and PDO stores `true` as '1',
+	 * so a payload with `"building_id": true` is stored under building 1 and is therefore judged under building 1
+	 * (`false` names no building: the write that follows cannot store it). ApplicationRepository::
+	 * resolveBuildingName() reads through this method, so the building judged, the id stored and the name stored are
+	 * one reading.
 	 *
 	 * @param mixed $buildingId
 	 */
 	public static function buildingId($buildingId): ?int
 	{
+		if (is_bool($buildingId))
+		{
+			$buildingId = (int)$buildingId;
+		}
+
 		return is_numeric($buildingId) && (int)$buildingId > 0 ? (int)$buildingId : null;
 	}
 

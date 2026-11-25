@@ -3,7 +3,7 @@ import { createHash, randomBytes } from 'crypto';
 import { DatabaseService } from '../../database/database.service';
 import { RedisService } from '../notification/redis.service';
 import { FreeTimeService } from '../freetime/freetime.service';
-import { APPLICATION_DEACTIVATED_KEY, APPLICATION_DEACTIVATED_SQL } from './application-deactivation';
+import { APPLICATION_DEACTIVATED_KEY, applicationDeactivatedSql } from './application-deactivation';
 import {
   getEligibleResourcePrices,
   hidesPriceChoice,
@@ -310,11 +310,11 @@ export class BookingService implements OnModuleInit {
 
       // Check resource supports simple booking
       const resourceResult = await client.query(
-        `SELECT r.*, br.building_id, ${APPLICATION_DEACTIVATED_SQL} AS application_deactivated
+        `SELECT r.*, br.building_id, ${applicationDeactivatedSql('$2')} AS application_deactivated
          FROM bb_resource r
          JOIN bb_building_resource br ON r.id = br.resource_id
          WHERE r.id = $1 AND r.active = 1 AND r.simple_booking = 1`,
-        [resourceId],
+        [resourceId, buildingId],
       );
       if (resourceResult.rows.length === 0) {
         await client.query('ROLLBACK');
@@ -322,7 +322,8 @@ export class BookingService implements OnModuleInit {
       }
       const resource = resourceResult.rows[0];
 
-      // «Deaktiver søknad» on the building OR the resource refuses the booking
+      // «Deaktiver søknad» on the building the booking is made under OR on the resource, or a building that does not
+      // hold the resource, refuses the booking
       if (resource.application_deactivated) {
         await client.query('ROLLBACK');
         throw new TranslatableError('Applications are deactivated for this resource', APPLICATION_DEACTIVATED_KEY);
@@ -547,18 +548,19 @@ export class BookingService implements OnModuleInit {
       // 4. Check if resource supports simple booking
       // PHP: $resource = $this->getSimpleBookingResource($resourceId)
       const resourceResult = await client.query(
-        `SELECT r.*, br.building_id, ${APPLICATION_DEACTIVATED_SQL} AS application_deactivated
+        `SELECT r.*, br.building_id, ${applicationDeactivatedSql('$2')} AS application_deactivated
          FROM bb_resource r
          JOIN bb_building_resource br ON r.id = br.resource_id
          WHERE r.id = $1 AND r.active = 1 AND r.simple_booking = 1`,
-        [resourceId],
+        [resourceId, buildingId],
       );
       if (resourceResult.rows.length === 0) {
         throw new Error('Resource does not support simple booking');
       }
       const resource = resourceResult.rows[0];
 
-      // «Deaktiver søknad» on the building OR the resource refuses the booking
+      // «Deaktiver søknad» on the building the booking is made under OR on the resource, or a building that does not
+      // hold the resource, refuses the booking
       if (resource.application_deactivated) {
         throw new TranslatableError('Applications are deactivated for this resource', APPLICATION_DEACTIVATED_KEY);
       }

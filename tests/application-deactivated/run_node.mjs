@@ -8,16 +8,24 @@
  * (pg_dump -s, read only) and dropped at the end. Nothing of the application's own database is written. The three
  * services BookingService is built with are inert stand-ins: processBooking() uses none of them, only the pg client.
  *
+ * The rule is about the building the booking is made under (every entry of the queue names one: the WebSocket
+ * create_simple_application, the Redis route behind REST POST /applications/simple, createSimpleBooking), plus the
+ * resource's own flag, plus a named building that does not hold the resource.
+ *
  * Arms (each booking is a fresh slot for a fresh session, so none of them can collide with another):
  *   C  controls: building 0 + resource 0 -> the booking is CREATED (a NEWPARTIAL1 application, one block, one
  *      application_resource row). Without this a green refusal below could be a refusal for another reason.
  *      A non-timeslot resource is refused with ITS OWN message, not the deactivation key, so the key is the
- *      deactivation's alone.
- *   R  refusals: building 1 / resource 1 / both / a resource held by two buildings of which one is flagged ->
+ *      deactivation's alone. C3: a resource held by an OPEN and a CLOSED building, booked under the open one -> CREATED
+ *      (the closed building elsewhere does not refuse it).
+ *   R  refusals: building 1 / resource 1 / both / the same shared resource booked under the CLOSED building / a named
+ *      building that does not hold the resource (open, holds nothing; and one that does not exist) ->
  *      TranslatableError with translationKey 'application_deactivated', and NOTHING is written: no application, no
- *      block, no application_resource row.
- *   S  source: every SELECT in booking.service.ts that reads `r.simple_booking = 1` carries the predicate, so a
- *      copy of the lookup cannot be added without it (the deprecated createSimpleBooking() has one).
+ *      block, no application_resource row. Each arm is isolated: R1 only the building flag is set, R2 only the resource
+ *      flag, R5 only the named building is unrelated.
+ *   S  source: every SELECT in booking.service.ts that reads `r.simple_booking = 1` carries the predicate with the
+ *      booking's building, so a copy of the lookup cannot be added without it (the deprecated createSimpleBooking()
+ *      has one).
  *
  * Env: HD_PG_PASS (required) · HD_PG_HOST 127.0.0.1 · HD_PG_PORT 5435 · HD_PG_USER postgres ·
  *      HD_PG_CONTAINER portico_postgres (docker; pg_dump runs in it) · HD_PG_SOURCE_DB portico_ebe ·
@@ -127,6 +135,7 @@ try {
 
   const b0 = await building('Bygg 0', 0);
   const b1 = await building('Bygg 1', 1);
+  const b2 = await building('Bygg 2 (åpent, holder ingen ressurs)', 0);
   const rNN = await resource('bygg0 ressurs0', 0); await place(rNN, b0);
   const rBN = await resource('bygg1 ressurs0', 0); await place(rBN, b1);
   const rNR = await resource('bygg0 ressurs1', 1); await place(rNR, b0);
@@ -170,6 +179,14 @@ try {
     const w = await written(rNN, c1.job.sessionId);
     check('C1 it wrote one application, one application_resource row and one block', w.apps === 1 && w.links === 1 && w.blocks === 1, JSON.stringify(w));
   }
+  // C3: the room is also listed under a CLOSED building, and is booked under the open one: allowed
+  const c3 = await book(rSH, b0);
+  check('C3 a resource held by an open and a closed building, booked under the open one: the booking is created',
+    c3.ok && c3.result?.status === 'NEWPARTIAL1', c3.ok ? JSON.stringify(c3.result) : `${c3.err?.message} / ${c3.err?.translationKey}`);
+  if (c3.ok) {
+    const w = await written(rSH, c3.job.sessionId);
+    check('C3 it wrote one application, one application_resource row and one block', w.apps === 1 && w.links === 1 && w.blocks === 1, JSON.stringify(w));
+  }
   const c2 = await book(rNS, b0);
   check('C2 a non-timeslot resource is refused with its own message, not the deactivation key',
     !c2.ok && /does not support simple booking/.test(c2.err.message) && c2.err.translationKey !== 'application_deactivated',
@@ -180,8 +197,9 @@ try {
     ['R1 building 1 + resource 0', rBN, b1],
     ['R2 building 0 + resource 1', rNR, b0],
     ['R3 building 1 + resource 1', rBR, b1],
-    ['R4 resource held by buildings 0 and 1, booked through building 0 (the unflagged one)', rSH, b0],
-    ['R5 the same resource booked through building 1', rSH, b1],
+    ['R4 resource held by buildings 0 and 1, booked under building 1 (the closed one)', rSH, b1],
+    ['R5 an open resource of building 0, booked under building 2 (open, but it does not hold the resource)', rNN, b2],
+    ['R6 the same resource booked under a building id that does not exist', rNN, 2147483000],
   ];
   for (const [name, rid, bid] of arms) {
     const r = await book(rid, bid);
@@ -195,8 +213,9 @@ try {
   const src = fs.readFileSync(path.join(root, 'src/WebSocket/node/src/modules/booking/booking.service.ts'), 'utf8');
   const lookups = [...src.matchAll(/`SELECT r\.\*[^`]*?r\.simple_booking = 1`/gs)].map((m) => m[0]);
   check('S1 the source has at least two timeslot-resource lookups (processBooking and the deprecated one)', lookups.length >= 2, `found ${lookups.length}`);
-  check('S2 every such lookup selects the predicate', lookups.length > 0 && lookups.every((q) => q.includes('APPLICATION_DEACTIVATED_SQL')),
-    `${lookups.filter((q) => !q.includes('APPLICATION_DEACTIVATED_SQL')).length} without`);
+  check('S2 every such lookup selects the predicate, with the booking\'s building', lookups.length > 0
+    && lookups.every((q) => q.includes("applicationDeactivatedSql('$2')") && /\[resourceId, buildingId\]/.test(src.slice(src.indexOf(q), src.indexOf(q) + q.length + 40))),
+    `${lookups.filter((q) => !q.includes("applicationDeactivatedSql('$2')")).length} without`);
   check('S3 each is followed by a refusal on application_deactivated', (src.match(/resource\.application_deactivated/g) || []).length >= lookups.length,
     `refusals ${(src.match(/resource\.application_deactivated/g) || []).length}, lookups ${lookups.length}`);
 

@@ -175,11 +175,12 @@ class ApplicationService
      */
     public function savePartialApplication(array $data): int
     {
-        // «Deaktiver søknad»: the resources an application is made for are checked here, for a create and an update
-        // alike (ref #1567)
+        // «Deaktiver søknad»: the resources an application is made for are checked here, for a create (POST) and an
+        // update (PUT) alike, under the building the payload names, which is the one the application is stored under
+        // (ref #1567)
         if (isset($data['resources']))
         {
-            $this->assertApplicationAllowed($data['resources']);
+            $this->assertApplicationAllowed($data['resources'], $data['building_id'] ?? null);
         }
 
         return $this->applicationRepository->savePartialApplication($data);
@@ -187,14 +188,29 @@ class ApplicationService
 
     /**
      * An application may be made for a resource only when «Deaktiver søknad» is set neither on the resource nor on
-     * a building that holds it (ref #1567). The one place the booking frontend's create paths ask.
+     * the building the application is booked under, and that building holds the resource (ref #1567). The one place
+     * the booking frontend's create paths ask.
      *
      * @param mixed $resources Resource ids, or rows with an `id`
+     * @param mixed $buildingId The building the application is booked under; none (null, 0, no id): ANY building
+     *                          that holds a resource having the flag refuses it
      * @throws ApplicationDeactivatedException When any of them is refused; nothing has been written
      */
-    public function assertApplicationAllowed($resources): void
+    public function assertApplicationAllowed($resources, $buildingId = null): void
     {
-        (new ApplicationDeactivation($this->db))->assertAllowed($resources);
+        (new ApplicationDeactivation($this->db))->assertAllowed($resources, $buildingId);
+    }
+
+    /**
+     * A cart may be submitted only when none of its applications holds a resource «Deaktiver søknad» refuses under
+     * the building THAT application is booked under (ref #1567). It only reads, so a controller calls it before
+     * anything that writes (stopIfPriceSetBeforeSubmit stores a price): a refusal then makes no write at all.
+     *
+     * @throws ApplicationDeactivatedException When a resource of the cart is refused; nothing has been written
+     */
+    public function assertCartAllowed(string $session_id): void
+    {
+        (new ApplicationDeactivation($this->db))->assertAllowedIn($this->getPartialApplications($session_id));
     }
 
     /**
@@ -205,10 +221,13 @@ class ApplicationService
      */
     public function patchApplication(array $data): void
     {
-        // A patch that replaces the resources is a create path for them too (ref #1567)
+        // A patch that replaces the resources is a create path for them too (ref #1567). A patch cannot change the
+        // building, so the resources are judged under the building the application is STORED under, never under a
+        // building_id the payload happens to carry.
         if (isset($data['resources']))
         {
-            $this->assertApplicationAllowed($data['resources']);
+            $stored = $this->applicationRepository->getApplicationById((int)($data['id'] ?? 0));
+            $this->assertApplicationAllowed($data['resources'], $stored['building_id'] ?? null);
         }
 
         try
@@ -311,16 +330,10 @@ class ApplicationService
             }
 
             // «Deaktiver søknad» may have been set after the cart was made: the resources in it are checked again
-            // before anything is changed, and a cart that holds a refused resource is refused as a whole (ref #1567)
-            $cartResourceIds = [];
-            foreach ($applications as $application)
-            {
-                foreach ($application['resources'] as $resource)
-                {
-                    $cartResourceIds[] = $resource['id'];
-                }
-            }
-            $this->assertApplicationAllowed($cartResourceIds);
+            // before anything is changed, each under the building its application is booked under, and a cart that
+            // holds a refused resource is refused as a whole (ref #1567). The controllers have asked once already,
+            // through assertCartAllowed(), before the price is stored; this is the check inside the transaction.
+            (new ApplicationDeactivation($this->db))->assertAllowedIn($applications);
 
             // A timeslot booking leaves the resource unpriced until the citizen
             // has chosen a price; it must not be submitted as free. With the price
@@ -1373,7 +1386,8 @@ class ApplicationService
 
             // «Deaktiver søknad»: the checkout itself refuses a cart that holds such a resource (ref #1567)
             $refusedResources = (new ApplicationDeactivation($this->db))->deactivated(
-                array_column($application['resources'], 'id')
+                array_column($application['resources'], 'id'),
+                $application['building_id'] ?? null
             );
             if (!empty($refusedResources)) {
                 $result['valid'] = false;
@@ -1613,6 +1627,9 @@ class ApplicationService
             return $resourceCache[$resourceId];
         }
 
+        // This lookup is given no building (the method has no caller; the live timeslot path is Node's processBooking,
+        // which names one), so «Deaktiver søknad» is judged as for a payload without a building: the resource's flag or
+        // ANY holding building's flag (ref #1567)
         $sql = "SELECT r.*, br.building_id, " . ApplicationDeactivation::deactivatedSql('r') . " AS application_deactivated
             FROM bb_resource r
             JOIN bb_building_resource br ON r.id = br.resource_id

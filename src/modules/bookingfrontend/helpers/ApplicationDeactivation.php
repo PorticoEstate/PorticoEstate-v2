@@ -4,13 +4,23 @@ namespace App\modules\bookingfrontend\helpers;
 
 /**
  * «Deaktiver søknad (frontend)» is stored twice: bb_building.deactivate_application and
- * bb_resource.deactivate_application. An application or a booking may be made for a resource only when BOTH are 0;
- * either one set refuses it (ref #1567). It is the rule the client draws in deactivation-utils.ts
- * (isApplicationDeactivated) and the websocket server applies in booking/application-deactivation.ts: one
- * predicate, here written once for PHP.
+ * bb_resource.deactivate_application. An application or a booking may be made for a resource only when it is set
+ * neither on the resource nor on the building the application is booked under; either one set refuses it
+ * (ref #1567). It is the rule the client draws in deactivation-utils.ts (isApplicationDeactivated, with the building
+ * being viewed) and the websocket server applies in booking/application-deactivation.ts: one predicate, here
+ * written once for PHP.
  *
- * The rule does not depend on anything the caller sends: a resource is refused when ANY building that holds it has
- * the flag, whichever building the caller names. A resource no building holds is judged by its own flag.
+ * A resource may be held by several buildings (bb_building_resource), so the rule is about the building the
+ * application is booked under, not about every building that holds the resource: a room listed under an open
+ * building and a closed one is bookable under the open one. Three arms refuse, each alone:
+ *   1. the resource's own flag is set;
+ *   2. the building the application is booked under has the flag;
+ *   3. that building does not hold the resource (a request that names an unrelated open building cannot get past
+ *      arm 2 that way).
+ *
+ * Where no building is named (a payload without a building_id, 0, or a value that is no id), no building can be
+ * judged, so ANY building that holds the resource having the flag refuses it, besides arm 1. That is never more
+ * lenient than naming a building, so leaving the building out gains nothing.
  *
  * The application process is not touched: this refuses a create, it changes no status.
  */
@@ -28,16 +38,43 @@ final class ApplicationDeactivation
 	/**
 	 * The predicate as SQL, for a SELECT that aliases bb_resource as $resource:
 	 *   SELECT r.*, <predicate> AS application_deactivated FROM bb_resource r ...
+	 *
+	 * With a building (the one the application is booked under) the three arms of the class comment; without one,
+	 * the resource's flag or ANY holding building's flag. $buildingId is an int, so it is written as the literal it is.
 	 */
-	public static function deactivatedSql(string $resource = 'r'): string
+	public static function deactivatedSql(string $resource = 'r', ?int $buildingId = null): string
 	{
+		if ($buildingId === null)
+		{
+			return "({$resource}.deactivate_application <> 0
+				OR EXISTS (
+					SELECT 1
+					FROM bb_building_resource deact_br
+					JOIN bb_building deact_b ON deact_b.id = deact_br.building_id
+					WHERE deact_br.resource_id = {$resource}.id AND deact_b.deactivate_application <> 0
+				))";
+		}
+
 		return "({$resource}.deactivate_application <> 0
 			OR EXISTS (
-				SELECT 1
-				FROM bb_building_resource deact_br
-				JOIN bb_building deact_b ON deact_b.id = deact_br.building_id
-				WHERE deact_br.resource_id = {$resource}.id AND deact_b.deactivate_application <> 0
+				SELECT 1 FROM bb_building named_b
+				WHERE named_b.id = {$buildingId} AND named_b.deactivate_application <> 0
+			)
+			OR NOT EXISTS (
+				SELECT 1 FROM bb_building_resource named_br
+				WHERE named_br.building_id = {$buildingId} AND named_br.resource_id = {$resource}.id
 			))";
+	}
+
+	/**
+	 * The building an application is booked under, as a caller sends it: a positive number, else none. The same
+	 * reading as ApplicationRepository::resolveBuildingName, so the building judged here is the one stored.
+	 *
+	 * @param mixed $buildingId
+	 */
+	public static function buildingId($buildingId): ?int
+	{
+		return is_numeric($buildingId) && (int)$buildingId > 0 ? (int)$buildingId : null;
 	}
 
 	/**
@@ -72,12 +109,13 @@ final class ApplicationDeactivation
 	}
 
 	/**
-	 * The resources among $resources an application may not be made for.
+	 * The resources among $resources an application may not be made for, booked under $buildingId.
 	 *
 	 * @param mixed $resources ids, or rows with an `id`
+	 * @param mixed $buildingId the building the application is booked under, as a caller sends it; none: any building
 	 * @return array<int, array{id: int, name: string}> in id order; empty when none is refused
 	 */
-	public function deactivated($resources): array
+	public function deactivated($resources, $buildingId = null): array
 	{
 		$ids = self::resourceIds($resources);
 		if (empty($ids))
@@ -88,7 +126,7 @@ final class ApplicationDeactivation
 		$placeholders = implode(',', array_fill(0, count($ids), '?'));
 		$stmt = $this->db->prepare(
 			"SELECT r.id, r.name FROM bb_resource r
-			WHERE r.id IN ({$placeholders}) AND " . self::deactivatedSql('r') . "
+			WHERE r.id IN ({$placeholders}) AND " . self::deactivatedSql('r', self::buildingId($buildingId)) . "
 			ORDER BY r.id"
 		);
 		$stmt->execute($ids);
@@ -101,11 +139,47 @@ final class ApplicationDeactivation
 
 	/**
 	 * @param mixed $resources ids, or rows with an `id`
+	 * @param mixed $buildingId the building the application is booked under; none: any building
 	 * @throws ApplicationDeactivatedException When any of them is refused
 	 */
-	public function assertAllowed($resources): void
+	public function assertAllowed($resources, $buildingId = null): void
 	{
-		$refused = $this->deactivated($resources);
+		$refused = $this->deactivated($resources, $buildingId);
+		if (!empty($refused))
+		{
+			throw new ApplicationDeactivatedException(array_column($refused, 'id'), array_column($refused, 'name'));
+		}
+	}
+
+	/**
+	 * The resources refused across applications (a cart), each judged under the building ITS application is booked
+	 * under.
+	 *
+	 * @param array<int, array> $applications rows with `building_id` and `resources` (ids, or rows with an `id`)
+	 * @return array<int, array{id: int, name: string}> in id order, each resource once
+	 */
+	public function deactivatedIn(array $applications): array
+	{
+		$refused = [];
+		foreach ($applications as $application)
+		{
+			foreach ($this->deactivated($application['resources'] ?? [], $application['building_id'] ?? null) as $row)
+			{
+				$refused[$row['id']] = $row;
+			}
+		}
+		ksort($refused);
+
+		return array_values($refused);
+	}
+
+	/**
+	 * @param array<int, array> $applications as for deactivatedIn()
+	 * @throws ApplicationDeactivatedException When a resource of any of them is refused
+	 */
+	public function assertAllowedIn(array $applications): void
+	{
+		$refused = $this->deactivatedIn($applications);
 		if (!empty($refused))
 		{
 			throw new ApplicationDeactivatedException(array_column($refused, 'id'), array_column($refused, 'name'));

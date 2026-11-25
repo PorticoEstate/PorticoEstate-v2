@@ -103,6 +103,10 @@ class CheckoutController
             }
 
             try {
+                // «Deaktiver søknad» first: a cart that holds a refused resource is refused (422) before anything is
+                // written, and pricing a line is a write (ref #1567)
+                $this->applicationService->assertCartAllowed($session_id);
+
                 // A line whose price the applicant has not seen is priced first, and the
                 // submit stops there (409), before anything is submitted
                 $this->applicationService->stopIfPriceSetBeforeSubmit($session_id);
@@ -424,6 +428,10 @@ class CheckoutController
 
             // 1. Validate and update applications with contact info
             try {
+                // As at checkout, «Deaktiver søknad» first: a refused resource in the cart is a 422 before anything is
+                // written, and pricing a line is a write (ref #1567)
+                $this->applicationService->assertCartAllowed($session_id);
+
                 // As at checkout: a line whose price the applicant has not seen is priced
                 // first, and the payment stops there (409), before anything is read for it
                 $this->applicationService->stopIfPriceSetBeforeSubmit($session_id);

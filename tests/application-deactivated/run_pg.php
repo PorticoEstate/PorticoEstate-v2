@@ -17,20 +17,36 @@
  * modify is not what is tested), the user helper (no login), REDIS_HOST (disabled.invalid: the notification
  * fails inside RedisService, which swallows it).
  *
- * Arms: building flag x resource flag, each of  neither (the control) / building / resource / both / a resource
- * held by two buildings of which one is flagged:
- *   P  the predicate: ids refused, and the input shapes a caller can send (numeric string, true, rows with an id,
- *      junk) so an id that PDO would store as a resource cannot slip past as a non-id.
- *   C  POST /partials: 201 for the control, 422 {code, translationKey, resource_ids} and NO application row for the
- *      rest.
- *   U  PUT /partials/{id}: 200 for the control; 422 and the stored resources unchanged otherwise.
- *   T  PATCH /partials/{id} with resources: the same. A PATCH without `resources` is not refused.
+ * The rule (ApplicationDeactivation): an application for a resource is refused when the resource's flag is set, OR
+ * the building the application is booked under has the flag, OR that building does not hold the resource. Where no
+ * building is named (absent, 0, no id), ANY holding building's flag refuses instead. Fixtures: building 0 (open),
+ * building 1 (closed), building 2 (open, holds nothing); resources NN (0, in building 0), BN (in building 1), NR
+ * (flag, in building 0), BR (flag, in building 1) and SH (in building 0 AND building 1).
+ *
+ *   P  the predicate: each (resource, building) arm, SH under the OPEN building allowed and under the CLOSED one
+ *      refused, a named building that does not hold the resource refused, no building named (the any rule, for each
+ *      way of naming none), the input shapes a caller can send (numeric string, true, rows with an id, junk) so an id
+ *      that PDO would store as a resource cannot slip past as a non-id, and a cart judged per application.
+ *   C  POST /partials: 201 for the allowed arms, 422 {code, translationKey, resource_ids} and NO application row for the
+ *      rest; a payload that names no building is judged by the any rule.
+ *   U  PUT /partials/{id} (the payload names the building): 200 for the allowed arms; 422 and the stored resources
+ *      unchanged otherwise.
+ *   T  PATCH /partials/{id} with resources (a patch cannot change the building, so the application's STORED building is
+ *      judged, never a building_id in the payload). A PATCH without `resources` is not refused.
  *   K  checkout: a cart made while the flags were 0 and refused AFTER one is set: updateApplicationsWithContactInfo()
  *      throws and every application stays NEWPARTIAL1; with the flag back at 0 the same call passes
  *      (validateCheckout() reports the cart invalid, with the issue, while it is set).
- *   W  the twin: getSimpleBookingResource() carries application_deactivated, checkSimpleBookingAvailability()
- *      refuses a flagged resource and does not refuse the control for that reason.
- *   S  source: the twin's SQL carries the shared predicate, and the controllers answer the exception with 422.
+ *   K2 checkout, each cart item under ITS building: SH under the open building passes; SH under the closed building, and
+ *      an item stored under a building that does not hold its resource, are refused; two items with one refused: the
+ *      whole checkout is refused and neither changes status.
+ *   O  the ORDER, with the price category hidden: the REAL CheckoutController::checkout() / initiateVippsPayment() on the
+ *      real service and the scratch database. A cart line waits for a price; with nothing flagged a submit stops 409 and
+ *      STORES the price (the control: the instrument sees a write). With the building, or the resource, flagged both
+ *      answer 422 and a digest of the four tables they write is unchanged (0 writes, 0 priced lines); the old order
+ *      (stopIfPriceSetBeforeSubmit() alone) does store the price.
+ *   W  the twin, which has no caller and is given no building: the any rule.
+ *   S  source: the twin's SQL carries the shared predicate, the controllers answer the exception with 422, and both
+ *      checkout controller methods ask assertCartAllowed() before stopIfPriceSetBeforeSubmit().
  *
  * Env: HD_PG_PASS (required) · HD_PG_HOST 127.0.0.1 · HD_PG_PORT 5435 · HD_PG_USER postgres ·
  *      HD_PG_CONTAINER portico_postgres · HD_PG_SOURCE_DB portico_ebe · DEACT_ROOT = tree holding src/ (default:
@@ -62,6 +78,7 @@ namespace
 {
 	use App\Database\Db;
 	use App\modules\bookingfrontend\controllers\applications\ApplicationController;
+	use App\modules\bookingfrontend\controllers\applications\CheckoutController;
 	use App\modules\bookingfrontend\helpers\ApplicationDeactivatedException;
 	use App\modules\bookingfrontend\helpers\ApplicationDeactivation;
 	use App\modules\bookingfrontend\repositories\ApplicationRepository;
@@ -70,6 +87,12 @@ namespace
 	use Slim\Psr7\Factory\ResponseFactory;
 	use Slim\Psr7\Factory\ServerRequestFactory;
 	use Slim\Psr7\Factory\StreamFactory;
+
+	/** Stand-in for the translation function (PriceSetException's body asks for a text): the key, marked. */
+	function lang($key, ...$args): string
+	{
+		return "lang($key)";
+	}
 
 	date_default_timezone_set('Europe/Oslo');
 	error_reporting(E_ALL & ~E_DEPRECATED);
@@ -215,13 +238,14 @@ namespace
 
 		$b0 = $building('Bygg 0', 0);
 		$b1 = $building('Bygg 1', 1);
-		$arms = [];
+		$b2 = $building('Bygg 2', 0); // open, and holds none of the resources below
+		$resources = [];
 		foreach ([
-			'NN' => ['building 0, resource 0 (the control)', 0, [$b0]],
-			'BN' => ['building 1, resource 0', 0, [$b1]],
-			'NR' => ['building 0, resource 1', 1, [$b0]],
-			'BR' => ['building 1, resource 1', 1, [$b1]],
-			'SH' => ['resource 0 held by building 0 and building 1', 0, [$b0, $b1]],
+			'NN' => ['resource 0, held by building 0', 0, [$b0]],
+			'BN' => ['resource 0, held by building 1', 0, [$b1]],
+			'NR' => ['resource 1, held by building 0', 1, [$b0]],
+			'BR' => ['resource 1, held by building 1', 1, [$b1]],
+			'SH' => ['resource 0, held by building 0 (open) and building 1 (closed)', 0, [$b0, $b1]],
 		] as $key => [$label, $flag, $buildings])
 		{
 			$id = $resource($label, $flag);
@@ -229,7 +253,21 @@ namespace
 			{
 				$place($id, $b);
 			}
-			$arms[$key] = ['label' => $label, 'id' => $id, 'building' => $buildings[0], 'allowed' => $key === 'NN'];
+			$resources[$key] = $id;
+		}
+		// What the rule judges: a resource, booked under a building (the building of the application)
+		$arms = [];
+		foreach ([
+			'NN' => ['building 0, resource 0 (the control)', 'NN', $b0, true],
+			'BN' => ['building 1, resource 0', 'BN', $b1, false],
+			'NR' => ['building 0, resource 1', 'NR', $b0, false],
+			'BR' => ['building 1, resource 1', 'BR', $b1, false],
+			'SO' => ['shared resource booked under the OPEN building 0', 'SH', $b0, true],
+			'SC' => ['shared resource booked under the CLOSED building 1', 'SH', $b1, false],
+			'UB' => ['resource of building 0 booked under building 2 (open, does not hold it)', 'NN', $b2, false],
+		] as $key => [$label, $resKey, $buildingId, $allowed])
+		{
+			$arms[$key] = ['label' => $label, 'id' => $resources[$resKey], 'building' => $buildingId, 'allowed' => $allowed];
 		}
 		$owner = (int)$peer->query("INSERT INTO phpgw_accounts (account_lid, account_pwd, account_firstname, account_lastname, account_expires)
 			VALUES ('deact-owner', 'x', 'Deact', 'Owner', -1) RETURNING account_id")->fetchColumn();
@@ -296,28 +334,63 @@ namespace
 				preg_match('/catch \(ApplicationDeactivatedException \$e\) \{[^}]*sendErrorResponse\(\$e->toResponseBody\(\), 422\)/s', $src) === 1);
 		}
 
+		$checkoutSrc = (string)file_get_contents("$root/src/modules/bookingfrontend/controllers/applications/CheckoutController.php");
+		foreach (['checkout', 'initiateVippsPayment'] as $method)
+		{
+			preg_match('/public function ' . $method . '\(.*?\n    \}\n/s', $checkoutSrc, $m);
+			$at = strpos($m[0] ?? '', 'assertCartAllowed(');
+			$stop = strpos($m[0] ?? '', 'stopIfPriceSetBeforeSubmit(');
+			$check('S', "CheckoutController::$method() asks assertCartAllowed() before stopIfPriceSetBeforeSubmit()", $at !== false && $stop !== false && $at < $stop,
+				$show([$at, $stop]));
+		}
+
 		// ---- P: the predicate ------------------------------------------------------------------------------------
 		$guard = new ApplicationDeactivation($db);
 		foreach ($arms as $arm)
 		{
-			$refused = array_column($guard->deactivated([$arm['id']]), 'id');
+			$refused = array_column($guard->deactivated([$arm['id']], $arm['building']), 'id');
 			$check('P', "{$arm['label']}: " . ($arm['allowed'] ? 'allowed' : 'refused'),
 				$arm['allowed'] ? $refused === [] : $refused === [$arm['id']], $show($refused));
 		}
-		$ids = array_column($arms, 'id');
-		$expectedRefused = array_values(array_filter($ids, fn($i) => $i !== $arms['NN']['id']));
-		$check('P', 'a list: only the refused ids come back, in id order',
-			array_column($guard->deactivated($ids), 'id') === $expectedRefused, $show(array_column($guard->deactivated($ids), 'id')));
-		$check('P', 'a numeric string is an id', array_column($guard->deactivated([(string)$arms['BN']['id']]), 'id') === [$arms['BN']['id']]);
-		$check('P', 'rows with an id are read', array_column($guard->deactivated([['id' => $arms['NR']['id']]]), 'id') === [$arms['NR']['id']]);
-		$check('P', 'junk is no id and no error', $guard->deactivated(['x', null, [], 'abc', 'NaN']) === []);
-		$check('P', 'no resources: nothing refused', $guard->deactivated([]) === [] && $guard->deactivated(null) === []);
+		// No building named (absent, 0, no id): the resource's flag, or ANY holding building's flag
+		$anyRefused = ['NN' => false, 'BN' => true, 'NR' => true, 'BR' => true, 'SH' => true];
+		foreach ([null, 0, '', 'abc', -3, true, []] as $none)
+		{
+			$wrong = [];
+			foreach ($anyRefused as $key => $expected)
+			{
+				if ((array_column($guard->deactivated([$resources[$key]], $none), 'id') !== []) !== $expected)
+				{
+					$wrong[] = $key;
+				}
+			}
+			$check('P', 'no building named (' . $show($none) . '): the resource flag or ANY holding building\'s flag refuses', $wrong === [], 'wrong for ' . implode(',', $wrong));
+		}
+		$check('P', 'a numeric-string building id is read as the id it is',
+			$guard->deactivated([$resources['SH']], (string)$b0) === []
+			&& array_column($guard->deactivated([$resources['SH']], (string)$b1), 'id') === [$resources['SH']]);
+		$check('P', 'buildingId(): a positive number is an id, everything else is no building',
+			ApplicationDeactivation::buildingId('7') === 7 && ApplicationDeactivation::buildingId(7) === 7
+			&& ApplicationDeactivation::buildingId(0) === null && ApplicationDeactivation::buildingId(-3) === null
+			&& ApplicationDeactivation::buildingId('abc') === null && ApplicationDeactivation::buildingId(true) === null
+			&& ApplicationDeactivation::buildingId(null) === null && ApplicationDeactivation::buildingId([]) === null);
+		$all = array_values($resources);
+		$check('P', 'a list under building 0: only what building 0 refuses comes back, in id order',
+			array_column($guard->deactivated($all, $b0), 'id') === [$resources['BN'], $resources['NR'], $resources['BR']],
+			$show(array_column($guard->deactivated($all, $b0), 'id')));
+		$check('P', 'a list with no building: the resource flag or ANY holding building\'s flag, in id order',
+			array_column($guard->deactivated($all), 'id') === [$resources['BN'], $resources['NR'], $resources['BR'], $resources['SH']],
+			$show(array_column($guard->deactivated($all), 'id')));
+		$check('P', 'a numeric string is an id', array_column($guard->deactivated([(string)$resources['BN']], $b1), 'id') === [$resources['BN']]);
+		$check('P', 'rows with an id are read', array_column($guard->deactivated([['id' => $resources['NR']]], $b0), 'id') === [$resources['NR']]);
+		$check('P', 'junk is no id and no error', $guard->deactivated(['x', null, [], 'abc', 'NaN'], $b0) === []);
+		$check('P', 'no resources: nothing refused', $guard->deactivated([], $b0) === [] && $guard->deactivated(null) === []);
 		// PDO stores `true` as '1': a flagged resource 1 must not slip past as a non-id
 		$check('P', 'a bool true counts as the id it is stored as (1)', ApplicationDeactivation::resourceIds([true]) === [1]);
 		$threw = null;
 		try
 		{
-			$guard->assertAllowed([$arms['BR']['id'], $arms['NN']['id']]);
+			$guard->assertAllowed([$arms['BR']['id'], $arms['NN']['id']], $b0);
 		}
 		catch (ApplicationDeactivatedException $e)
 		{
@@ -325,6 +398,19 @@ namespace
 		}
 		$check('P', 'assertAllowed() throws for a list with one refused id, naming only that one',
 			$threw !== null && $threw->getResourceIds() === [$arms['BR']['id']], $show($threw?->getResourceIds()));
+		// A cart: every application is judged under ITS building
+		$cartRows = [
+			['building_id' => $b0, 'resources' => [['id' => $resources['NN']]]],
+			['building_id' => $b1, 'resources' => [['id' => $resources['SH']]]],
+		];
+		$swapped = [
+			['building_id' => $b0, 'resources' => [['id' => $resources['SH']]]],
+			['building_id' => $b1, 'resources' => [['id' => $resources['NN']]]],
+		];
+		$check('P', 'deactivatedIn(): each application is judged under its own building (the shared resource under the closed one is refused)',
+			array_column($guard->deactivatedIn($cartRows), 'id') === [$resources['SH']], $show(array_column($guard->deactivatedIn($cartRows), 'id')));
+		$check('P', 'deactivatedIn(): the same resources under the other buildings (the shared one under the open building passes, the other is not held by the closed one)',
+			array_column($guard->deactivatedIn($swapped), 'id') === [$resources['NN']], $show(array_column($guard->deactivatedIn($swapped), 'id')));
 
 		// ---- C: POST /partials -----------------------------------------------------------------------------------
 		$created = [];
@@ -352,8 +438,27 @@ namespace
 			$isDeactivated($status, $body) && $appCount() === $before && ($body['resource_ids'] ?? null) === [$arms['NR']['id']], "$status " . $show($body));
 		[$status, $body] = $send('POST', 'createPartial', $createBody([(string)$arms['BN']['id']], $b1));
 		$check('C', 'a numeric-string resource id is refused like the int', $isDeactivated($status, $body), "$status " . $show($body));
+		// A payload that names no building is judged by ANY holding building: leaving the building out gains nothing
+		foreach (['no building_id' => null, 'building_id 0' => 0, 'building_id "abc"' => 'abc'] as $what => $value)
+		{
+			$noBuilding = $createBody([$resources['SH']], $b0);
+			if ($value === null)
+			{
+				unset($noBuilding['building_id']);
+			}
+			else
+			{
+				$noBuilding['building_id'] = $value;
+			}
+			$before = $appCount();
+			[$status, $body] = $send('POST', 'createPartial', $noBuilding);
+			$check('C', "the shared resource with $what: refused (building 1 holds it and is closed), nothing written",
+				$isDeactivated($status, $body) && $appCount() === $before, "$status " . $show($body));
+		}
 
 		// ---- U / T: change an existing partial -------------------------------------------------------------------
+		// U is PUT (the payload names the building the application is stored under); T is PATCH (it cannot change the
+		// building, so the resources are judged under the one the application is STORED under).
 		$app = $created['NN'] ?? 0;
 		if ($app !== 0)
 		{
@@ -364,18 +469,50 @@ namespace
 					continue;
 				}
 				[$status, $body] = $send('PUT', 'updatePartial', $putBody([$arm['id']], $arm['building']), ['id' => $app]);
-				$check('U', "PUT to {$arm['label']}: refused, the stored resources are unchanged",
-					$isDeactivated($status, $body) && $resourcesOf($app) === [$arms['NN']['id']], "$status " . $show($body) . ' ' . $show($resourcesOf($app)));
-				[$status, $body] = $send('PATCH', 'patchApplication', ['resources' => [$arm['id']]], ['id' => $app]);
-				$check('T', "PATCH to {$arm['label']}: refused, the stored resources are unchanged",
+				$check('U', "PUT, {$arm['label']}: refused, the stored resources are unchanged",
 					$isDeactivated($status, $body) && $resourcesOf($app) === [$arms['NN']['id']], "$status " . $show($body) . ' ' . $show($resourcesOf($app)));
 			}
+			[$status, $body] = $send('PUT', 'updatePartial', $putBody([$arms['SO']['id']], $b0), ['id' => $app]);
+			$check('U', 'PUT, shared resource under the OPEN building 0: 200 and stored (the closed building elsewhere does not refuse it)',
+				$status === 200 && $resourcesOf($app) === [$arms['SO']['id']], "$status " . $show($body) . ' ' . $show($resourcesOf($app)));
 			[$status, $body] = $send('PUT', 'updatePartial', $putBody([$arms['NN']['id']], $b0), ['id' => $app]);
-			$check('U', 'PUT with the allowed resource: 200 (control)', $status === 200, "$status " . $show($body));
+			$check('U', 'PUT with the allowed resource: 200 (control)', $status === 200 && $resourcesOf($app) === [$arms['NN']['id']], "$status " . $show($body));
+
+			// T: the application is stored under building 0 (open)
+			foreach (['BN' => 'resource 0 of building 1 (building 0 does not hold it)', 'NR' => 'resource 1 of building 0', 'BR' => 'resource 1 of building 1'] as $key => $label)
+			{
+				[$status, $body] = $send('PATCH', 'patchApplication', ['resources' => [$resources[$key]]], ['id' => $app]);
+				$check('T', "PATCH to $label, stored under building 0: refused, the stored resources are unchanged",
+					$isDeactivated($status, $body) && $resourcesOf($app) === [$arms['NN']['id']], "$status " . $show($body) . ' ' . $show($resourcesOf($app)));
+			}
+			[$status, $body] = $send('PATCH', 'patchApplication', ['resources' => [$resources['SH']]], ['id' => $app]);
+			$check('T', 'PATCH to the shared resource, stored under the OPEN building 0: 200 and stored',
+				$status === 200 && $resourcesOf($app) === [$resources['SH']], "$status " . $show($body) . ' ' . $show($resourcesOf($app)));
 			[$status, $body] = $send('PATCH', 'patchApplication', ['resources' => [$arms['NN']['id']]], ['id' => $app]);
-			$check('T', 'PATCH with the allowed resource: 200 (control)', $status === 200, "$status " . $show($body));
+			$check('T', 'PATCH with the allowed resource: 200 (control)', $status === 200 && $resourcesOf($app) === [$arms['NN']['id']], "$status " . $show($body));
 			[$status, $body] = $send('PATCH', 'patchApplication', ['name' => 'renamed'], ['id' => $app]);
 			$check('T', 'PATCH without resources is not refused (control)', $status === 200, "$status " . $show($body));
+
+			// T, stored under the CLOSED building 1: an application made while building 1 was open, its flag set since
+			$setBuildingFlag($b1, 0);
+			[$status, $body] = $send('POST', 'createPartial', $createBody([$resources['BN']], $b1));
+			$setBuildingFlag($b1, 1);
+			$appC = (int)($body['id'] ?? 0);
+			$check('T', 'an application stored under building 1 is made while building 1 is open (fixture)', $status === 201 && $appC > 0, "$status " . $show($body));
+			if ($appC > 0)
+			{
+				[$status, $body] = $send('PATCH', 'patchApplication', ['resources' => [$resources['SH']]], ['id' => $appC]);
+				$check('T', 'PATCH to the shared resource, stored under the CLOSED building 1: refused, the stored resources are unchanged',
+					$isDeactivated($status, $body) && $resourcesOf($appC) === [$resources['BN']], "$status " . $show($body) . ' ' . $show($resourcesOf($appC)));
+				[$status, $body] = $send('PATCH', 'patchApplication', ['resources' => [$resources['SH']], 'building_id' => $b0], ['id' => $appC]);
+				$check('T', 'the same PATCH naming the open building 0 in its payload: still refused (a patch cannot change the building, so the payload is not what is judged)',
+					$isDeactivated($status, $body) && $resourcesOf($appC) === [$resources['BN']], "$status " . $show($body) . ' ' . $show($resourcesOf($appC)));
+				$setBuildingFlag($b1, 0);
+				[$status, $body] = $send('PATCH', 'patchApplication', ['resources' => [$resources['SH']]], ['id' => $appC]);
+				$setBuildingFlag($b1, 1);
+				$check('T', 'building 1 open again: the same PATCH is 200 (control: the flag was the reason)',
+					$status === 200 && $resourcesOf($appC) === [$resources['SH']], "$status " . $show($body) . ' ' . $show($resourcesOf($appC)));
+			}
 		}
 		else
 		{
@@ -458,30 +595,219 @@ namespace
 		$check('K', 'resource flag set after the cart was made: checkout is refused too',
 			$thrown instanceof ApplicationDeactivatedException, $thrown ? get_class($thrown) : 'no exception');
 
-		// ---- W: the twin -----------------------------------------------------------------------------------------
-		foreach ($arms as $arm)
-		{
-			$row = $service->getSimpleBookingResource($arm['id']);
-			$check('W', "getSimpleBookingResource: {$arm['label']} carries application_deactivated = " . ($arm['allowed'] ? 'false' : 'true'),
-				is_array($row) && (bool)$row['application_deactivated'] === !$arm['allowed'], $show($row['application_deactivated'] ?? null));
+		// ---- K2: every cart item is judged under ITS building ----------------------------------------------------
+		// An application is made while its building is open (the create refuses otherwise), so a cart item under a
+		// closed building is one whose flag was set after it was made: the fixture opens the building for the create.
+		$cartIn = static function (string $session, int $resourceId, int $buildingId) use ($send, $createBody, $setBuildingFlag, $peer): int {
+			\App\modules\phpgwapi\security\Sessions::$id = $session;
+			$flag = (int)$peer->query("SELECT deactivate_application FROM bb_building WHERE id = $buildingId")->fetchColumn();
+			$setBuildingFlag($buildingId, 0);
+			[$status, $body] = $send('POST', 'createPartial', $createBody([$resourceId], $buildingId));
+			$setBuildingFlag($buildingId, $flag);
+			return $status === 201 ? (int)($body['id'] ?? 0) : 0;
+		};
+		$tryCheckout = static function (string $session) use ($service, $contact): array {
 			try
 			{
-				$availability = $service->checkSimpleBookingAvailability($arm['id'], '2099-04-01 10:00:00', '2099-04-01 11:00:00', 'deact-twin-session');
+				return [null, $service->updateApplicationsWithContactInfo($session, $contact, false)];
+			}
+			catch (Throwable $e)
+			{
+				return [$e, null];
+			}
+		};
+		$appStatus = static fn(int $id) => (string)$peer->query("SELECT status FROM bb_application WHERE id = $id")->fetchColumn();
+		$appContact = static fn(int $id) => (string)$peer->query("SELECT contact_name FROM bb_application WHERE id = $id")->fetchColumn();
+		$refusedIds = static fn(?Throwable $e) => $e instanceof ApplicationDeactivatedException ? $e->getResourceIds() : null;
+
+		$session = 'deact-k-shared-open';
+		$cartSO = $cartIn($session, $resources['SH'], $b0);
+		[$thrown, $passed] = $tryCheckout($session);
+		$check('K2', 'a cart item for the shared resource under the OPEN building 0 (building 1 closed): the checkout passes the guard',
+			$cartSO > 0 && $thrown === null && is_array($passed) && count($passed) === 1,
+			$cartSO . ' ' . ($thrown ? get_class($thrown) . ': ' . $thrown->getMessage() : $show($passed)));
+		$check('K2', '... and validateCheckout() has no application_deactivated issue for it',
+			!in_array('application_deactivated', $issueTypes($service->validateCheckout($session, $contact)), true),
+			$show($issueTypes($service->validateCheckout($session, $contact))));
+
+		$session = 'deact-k-shared-closed';
+		$cartSC = $cartIn($session, $resources['SH'], $b1);
+		$before = [$appStatus($cartSC), $appContact($cartSC)];
+		[$thrown] = $tryCheckout($session);
+		$check('K2', 'a cart item for the shared resource under the CLOSED building 1: the checkout is refused, naming that resource',
+			$cartSC > 0 && $refusedIds($thrown) === [$resources['SH']], $thrown ? get_class($thrown) : 'no exception');
+		$check('K2', '... and the application is still NEWPARTIAL1 with no contact stored',
+			$before === ['NEWPARTIAL1', 'dummy'] && [$appStatus($cartSC), $appContact($cartSC)] === $before, $show([$appStatus($cartSC), $appContact($cartSC)]));
+		$check('K2', '... and validateCheckout() reports it',
+			in_array('application_deactivated', $issueTypes($service->validateCheckout($session, $contact)), true));
+
+		$session = 'deact-k-unrelated';
+		$cartUB = $cartIn($session, $resources['NN'], $b0);
+		$peer->prepare('UPDATE bb_application SET building_id = ? WHERE id = ?')->execute([$b2, $cartUB]);
+		[$thrown] = $tryCheckout($session);
+		$check('K2', 'a cart item stored under a building (2, open) that does not hold its resource: the checkout is refused',
+			$cartUB > 0 && $refusedIds($thrown) === [$resources['NN']], $thrown ? get_class($thrown) : 'no exception');
+
+		// Two items in one cart, one of them refused: the whole checkout is refused and nothing changes
+		$session = 'deact-k-two-items';
+		$itemA = $cartIn($session, $resources['NN'], $b0);
+		$itemB = $cartIn($session, $resources['SH'], $b1);
+		[$thrown] = $tryCheckout($session);
+		$check('K2', 'two items, one under the closed building: the checkout is refused as a whole, naming only the refused resource',
+			$itemA > 0 && $itemB > 0 && $refusedIds($thrown) === [$resources['SH']], $thrown ? get_class($thrown) . ' ' . $show($refusedIds($thrown)) : 'no exception');
+		$check('K2', '... and neither item changed status or got a contact (0 status changes)',
+			[$appStatus($itemA), $appStatus($itemB), $appContact($itemA), $appContact($itemB)] === ['NEWPARTIAL1', 'NEWPARTIAL1', 'dummy', 'dummy'],
+			$show([$appStatus($itemA), $appStatus($itemB), $appContact($itemA), $appContact($itemB)]));
+		$peer->prepare('UPDATE bb_application SET building_id = ? WHERE id = ?')->execute([$b0, $itemB]);
+		[$thrown, $passed] = $tryCheckout($session);
+		$check('K2', 'the second item moved under the open building 0: the same checkout passes with both items (control)',
+			$thrown === null && is_array($passed) && count($passed) === 2, $thrown ? get_class($thrown) : $show(is_array($passed) ? count($passed) : $passed));
+
+		// ---- O: a refusal makes NO write, with the price category hidden -----------------------------------------
+		// stopIfPriceSetBeforeSubmit() stores a price on a waiting cart line (a write) while the category is hidden, so the
+		// controllers ask assertCartAllowed() first. The REAL CheckoutController::checkout() / initiateVippsPayment()
+		// run on the REAL service and the scratch database; the evidence is a digest of every table they write, and
+		// the count of priced lines, before and after.
+		$bo = $building('Bygg pris', 0);
+		$ro = $resource('prisressurs', 0);
+		$place($ro, $bo);
+		// the schema-only clone has no reference rows: the article category 1 (resource) and a tax code the mapping points at
+		$peer->exec("INSERT INTO bb_article_category (id, name) VALUES (1, 'resource') ON CONFLICT DO NOTHING");
+		$peer->exec("INSERT INTO fm_ecomva (id, descr, percent_) VALUES (12, 'deact 25%', 25) ON CONFLICT DO NOTHING");
+		$mapping = (int)$peer->query("INSERT INTO bb_article_mapping (article_cat_id, article_id, article_code, unit, tax_code)
+			VALUES (1, $ro, 'deact-price', 'hour', 12) RETURNING id")->fetchColumn();
+		$peer->exec("INSERT INTO bb_article_price (article_mapping_id, from_, price, remark, active, default_) VALUES ($mapping, '2020-01-01', 150, '', 1, 1)");
+		$orderSession = 'deact-order-session';
+		$orderApp = $cartIn($orderSession, $ro, $bo);
+		$orderId = (int)$peer->query("INSERT INTO bb_purchase_order (application_id, status) VALUES ($orderApp, 0) RETURNING id")->fetchColumn();
+		$peer->exec("INSERT INTO bb_purchase_order_line (order_id, article_mapping_id, unit_price, currency, quantity, amount, tax_code, tax, status)
+			VALUES ($orderId, $mapping, 0, 'NOK', 1, 0, 12, 0, 0)");
+		$check('O', 'a cart with one resource line waiting for a price (unit price 0, no price chosen) is set up (fixture)', $orderApp > 0 && $orderId > 0);
+		$setHidden = static function (?bool $hidden) use ($articleRepository): void {
+			(new ReflectionProperty(ArticleRepository::class, 'hidesPriceChoice'))->setValue($articleRepository, $hidden);
+		};
+		$pricedLines = static fn() => (int)$peer->query('SELECT count(*) FROM bb_purchase_order_line WHERE unit_price <> 0')->fetchColumn();
+		$digest = static function () use ($peer): string {
+			$rows = [];
+			foreach (['bb_purchase_order_line', 'bb_purchase_order', 'bb_application', 'bb_application_resource'] as $table)
+			{
+				$rows[$table] = $peer->query("SELECT * FROM $table ORDER BY 1")->fetchAll(PDO::FETCH_ASSOC);
+			}
+			return md5(json_encode($rows));
+		};
+		$unprice = static fn() => $peer->exec('UPDATE bb_purchase_order_line SET unit_price = 0, amount = 0, tax = 0');
+		$checkoutController = deact_make(CheckoutController::class, ['applicationService' => $service]);
+		$submit = static function (string $method) use ($checkoutController, $contact, $orderSession): array {
+			\App\modules\phpgwapi\security\Sessions::$id = $orderSession;
+			$request = (new ServerRequestFactory())->createServerRequest('POST', '/bookingfrontend/applications/partials/checkout')
+				->withHeader('Content-Type', 'application/json')
+				->withBody((new StreamFactory())->createStream(json_encode($contact)));
+			$response = $checkoutController->$method($request, (new ResponseFactory())->createResponse());
+			$response->getBody()->rewind();
+			return [$response->getStatusCode(), json_decode((string)$response->getBody(), true)];
+		};
+		$setHidden(true);
+
+		// the control: nothing is flagged, the category is hidden: the submit stops 409 AFTER storing the price (a write)
+		$was = [$digest(), $pricedLines()];
+		[$status, $body] = $submit('checkout');
+		$check('O', 'control, nothing flagged, price category hidden: checkout stops 409 price_set and the line is priced (the instrument sees a write)',
+			$status === 409 && ($body['code'] ?? null) === 'price_set' && $pricedLines() === 1 && $digest() !== $was[0],
+			"$status " . $show($body) . ' priced ' . $pricedLines());
+		$unprice();
+
+		foreach (['the building' => [$bo, null], 'the resource' => [null, $ro]] as $what => [$flagBuilding, $flagResource])
+		{
+			if ($flagBuilding !== null)
+			{
+				$setBuildingFlag($flagBuilding, 1);
+			}
+			else
+			{
+				$peer->prepare('UPDATE bb_resource SET deactivate_application = 1 WHERE id = ?')->execute([$flagResource]);
+			}
+			foreach (['checkout', 'initiateVippsPayment'] as $method)
+			{
+				$unprice(); // each row starts from the same unpriced line, so one defect's write cannot colour the next row
+				$was = [$digest(), $pricedLines()];
+				[$status, $body] = $submit($method);
+				$check('O', "$what flagged, category hidden, $method(): 422 application_deactivated",
+					$isDeactivated($status, $body), "$status " . $show($body));
+				$check('O', "$what flagged, category hidden, $method(): NO write (digest of the four tables unchanged, priced lines {$was[1]} -> " . $pricedLines() . ')',
+					$digest() === $was[0] && $pricedLines() === $was[1] && $pricedLines() === 0, 'priced ' . $pricedLines());
+			}
+			// the order is the point: asked the other way round, the price is stored before the refusal
+			$was = [$digest(), $pricedLines()];
+			$wrote = null;
+			try
+			{
+				$service->stopIfPriceSetBeforeSubmit($orderSession);
+			}
+			catch (Throwable $e)
+			{
+				$wrote = $e;
+			}
+			$check('O', "$what flagged: stopIfPriceSetBeforeSubmit() ALONE (the old order) does store a price (this is what the order prevents)",
+				$wrote instanceof \App\modules\bookingfrontend\helpers\PriceSetException && $pricedLines() === 1 && $digest() !== $was[0],
+				$wrote ? get_class($wrote) : 'no exception');
+			$unprice();
+			if ($flagBuilding !== null)
+			{
+				$setBuildingFlag($flagBuilding, 0);
+			}
+			else
+			{
+				$peer->prepare('UPDATE bb_resource SET deactivate_application = 0 WHERE id = ?')->execute([$flagResource]);
+			}
+		}
+
+		[$status, $body] = $submit('checkout');
+		$check('O', 'flags back at 0: the same checkout stops 409 price_set again (the refusals were not sticky)',
+			$status === 409 && ($body['code'] ?? null) === 'price_set', "$status " . $show($body));
+		$unprice();
+
+		$setHidden(false);
+		$setBuildingFlag($bo, 1);
+		$was = [$digest(), $pricedLines()];
+		[$status, $body] = $submit('checkout');
+		$check('O', 'price category shown, building flagged: 422 application_deactivated and no write',
+			$isDeactivated($status, $body) && $digest() === $was[0], "$status " . $show($body));
+		$setBuildingFlag($bo, 0);
+		$setHidden(null);
+
+		// ---- W: the twin (given no building: the any rule) -------------------------------------------------------
+		$twinArms = [
+			'NN' => 'resource 0, held by building 0',
+			'BN' => 'resource 0, held by building 1 (closed)',
+			'NR' => 'resource 1, held by building 0',
+			'BR' => 'resource 1, held by building 1 (closed)',
+			'SH' => 'resource 0, held by building 0 (open) and building 1 (closed)',
+		];
+		foreach ($twinArms as $key => $label)
+		{
+			$id = $resources[$key];
+			$expectRefused = $anyRefused[$key];
+			$row = $service->getSimpleBookingResource($id);
+			$check('W', "getSimpleBookingResource: $label carries application_deactivated = " . ($expectRefused ? 'true' : 'false'),
+				is_array($row) && (bool)$row['application_deactivated'] === $expectRefused, $show($row['application_deactivated'] ?? null));
+			try
+			{
+				$availability = $service->checkSimpleBookingAvailability($id, '2099-04-01 10:00:00', '2099-04-01 11:00:00', 'deact-twin-session');
 			}
 			catch (Throwable $e)
 			{
 				$availability = ['error' => $e->getMessage()];
 			}
-			if ($arm['allowed'])
+			if (!$expectRefused)
 			{
 				// Past the guard the legacy availability code runs, and it needs the legacy bootstrap (it fails on a
 				// missing Sanitizer here): the control is that the answer is not the deactivation refusal.
-				$check('W', "checkSimpleBookingAvailability: {$arm['label']} is not refused for the deactivation (control)",
+				$check('W', "checkSimpleBookingAvailability: $label is not refused for the deactivation (control)",
 					empty($availability['application_deactivated']) && ($availability['message'] ?? '') !== 'Applications are deactivated for this resource', $show($availability));
 			}
 			else
 			{
-				$check('W', "checkSimpleBookingAvailability: {$arm['label']} is refused (available false, application_deactivated)",
+				$check('W', "checkSimpleBookingAvailability: $label is refused (available false, application_deactivated)",
 					($availability['available'] ?? null) === false && ($availability['application_deactivated'] ?? null) === true, $show($availability));
 			}
 		}

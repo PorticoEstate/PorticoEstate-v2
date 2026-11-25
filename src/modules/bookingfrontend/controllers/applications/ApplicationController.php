@@ -812,7 +812,6 @@ class ApplicationController extends DocumentController
      *         required=true,
      *         @OA\JsonContent(
      *             type="object",
-     *             @OA\Property(property="status", type="string"),
      *             @OA\Property(property="name", type="string"),
      *             @OA\Property(property="contact_name", type="string"),
      *             @OA\Property(property="contact_email", type="string"),
@@ -913,6 +912,12 @@ class ApplicationController extends DocumentController
                     400
                 );
             }
+
+            // A citizen's PATCH never changes the status: that is the checkout's (checkoutPartials, the Vipps
+            // finalisation) and the case officer's. It is dropped HERE, from the body, and not from the
+            // repository's $allowedFields: the checkout sets NEW/ACCEPTED/REJECTED through that same method.
+            // Ignored, not refused, so a client that still sends one keeps the rest of its patch.
+            unset($data['status']);
 
             // PATCH only links to an application the caller may modify, by the same check as above, or to none
             // (null). Any other parent_id is refused before anything is changed, with one answer for every case.

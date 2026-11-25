@@ -198,6 +198,11 @@ class StartPoint
 	{
 		$this->validate_object_method();
 
+		if ($retired = $this->retired_legacy_writer($response))
+		{
+			return $retired;
+		}
+
 		$this->handle_redirect();
 
 		$phpgwapi_common = new \phpgwapi_common();
@@ -366,6 +371,53 @@ class StartPoint
 	}
 
 
+	/**
+	 * Legacy bookingfrontend application WRITERS that no longer run (part of GH issue 1567).
+	 *
+	 * bookingfrontend.uiapplication.add and bookingfrontend.uiapplication.add_contact create and submit applications
+	 * without the «Deaktiver søknad» check of the Next client's paths. A GET to add_contact already goes to the Next
+	 * client (execute() below); a POST used to reach the handler. Key: the full app.class.method this controller
+	 * dispatches, lower-cased, so booking.uiapplication.add (the case-officer add: the same function, another module)
+	 * never matches. Value: where the Next client answers the same request.
+	 */
+	private const RETIRED_LEGACY_WRITERS = [
+		'bookingfrontend.uiapplication.add'			 => '/bookingfrontend/client/',
+		'bookingfrontend.uiapplication.add_contact'	 => '/bookingfrontend/client/checkout',
+	];
+
+	/**
+	 * A 303 to the Next client for any request that is not a GET or HEAD and names a retired legacy writer, else null.
+	 *
+	 * Decided on the menuaction exactly as the dispatcher resolves it (validate_object_method: GET before POST) and on
+	 * $_SERVER['REQUEST_METHOD'], the variable the legacy handlers read. Nothing is read from the request body, and
+	 * nothing is written here: the handler class is never constructed.
+	 */
+	private function retired_legacy_writer(Response $response)
+	{
+		$verb = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? ''));
+		if ($verb === 'GET' || $verb === 'HEAD')
+		{
+			return null;
+		}
+
+		$this->validate_object_method();
+		if ($this->invalid_data)
+		{
+			return null;
+		}
+
+		$menuaction = strtolower("{$this->app}.{$this->class}.{$this->method}");
+		if (!isset(self::RETIRED_LEGACY_WRITERS[$menuaction]))
+		{
+			return null;
+		}
+
+		return $response
+			->withStatus(303)
+			->withHeader('Location', \phpgw::link(self::RETIRED_LEGACY_WRITERS[$menuaction], array(), true, false, false, true));
+	}
+
+
 	private function handle_redirect($app = null)
 	{
 		$sessions = \App\modules\phpgwapi\security\Sessions::getInstance();
@@ -415,6 +467,11 @@ class StartPoint
 
 	public function execute(Request $request, Response $response, $app)
 	{
+		if ($app == 'bookingfrontend' && ($retired = $this->retired_legacy_writer($response)))
+		{
+			return $retired;
+		}
+
 		// Make sure we're always logged in
 		$sessions = \App\modules\phpgwapi\security\Sessions::getInstance();
 

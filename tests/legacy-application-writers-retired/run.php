@@ -8,8 +8,9 @@
  *
  * `?menuaction=bookingfrontend.uiapplication.add` and `…add_contact` are served by the legacy booking_uiapplication,
  * which reads the «Deaktiver søknad» flag of a building at most and never of a resource. A GET to add_contact was
- * redirected to the Next client by StartPoint::execute(); a POST was not, and reached the handler. The same function
- * (booking_uiapplication::add) serves the case officer as booking.uiapplication.add.
+ * redirected to the Next client by StartPoint::execute(); a POST was not, and reached the handler; a GET to add was
+ * not redirected either (it opened the legacy form: pe-pm 51021 ruled it redirected too, the form's submit being
+ * retired). The same function (booking_uiapplication::add) serves the case officer as booking.uiapplication.add.
  *
  * WHAT RUNS FOR REAL: StartPoint::execute() and StartPoint::run() (the two routes that dispatch a menuaction),
  * Sanitizer, phpgw::link, LegacyObjectHandler (CreateObject / include_class) and the real object factory, all from
@@ -32,11 +33,14 @@
  *   R6      PUT, PATCH, DELETE and a request with no method: retired (only GET and HEAD are read-only)
  *   R7      a fourth menuaction segment is ignored by the dispatcher, so it is retired too
  *   R8      a mixed-case spelling is retired too (a case-insensitive file system resolves the class file)
- *   R9      the POST answers the same Location as the GET it mirrors (add_contact), and as the no-menuaction home (add)
+ *   R9      the POST answers the same Location as the GET it mirrors (add_contact, add), and the home page for no building
+ *   A1-A3   GET add (execute, not json): 303 to the building's page when it names a positive integer building_id (the
+ *           links carry building_id; the copy links only application_id → home), junk values → home, handler never
+ *           constructed
  * NO-BREAK rows (pass on the base tree AND on the fix):
- *   G   GET: add_contact still redirects to the checkout (execute), add still reaches its handler (the legacy form),
- *       the Vipps return GET (payment_order_id) still reaches the handler, HEAD still reaches it, the generic route /
- *       still reaches it
+ *   G   GET: add_contact still redirects to the checkout (execute); the Vipps return GET (payment_order_id) still reaches
+ *       the handler; HEAD still reaches it; the generic route / still reaches the handler (it has no GET redirect for
+ *       any page); the JSON GET of add (phpgw_return_as=json, the legacy forms' data feed) still reaches it
  *   O   the case-officer add (booking.uiapplication.add, via /) POST still reaches its handler and writes (this is also
  *       the positive control of the write recorder); a bookingfrontend POST with the module spoofed in the menuaction
  *       (booking.uiapplication.add) is refused as it was, handler never constructed
@@ -402,7 +406,7 @@ PHP;
     foreach (['add', 'add_contact'] as $fn) {
         $check("S real bookingfrontend_uiapplication lists {$fn} in public_functions", (bool)preg_match("/'{$fn}'\\s*=>\\s*true/", $legacySource));
     }
-    $retiredNames = array_keys($probed['consts']['RETIRED_LEGACY_WRITERS'] ?? []);
+    $retiredNames = (array)($probed['consts']['RETIRED_LEGACY_WRITERS'] ?? []);
     sort($retiredNames);
     $check('S StartPoint retires exactly bookingfrontend.uiapplication.add and .add_contact (FIX row)',
         $retiredNames === ['bookingfrontend.uiapplication.add', 'bookingfrontend.uiapplication.add_contact'], json_encode($retiredNames));
@@ -416,7 +420,7 @@ PHP;
     $check('G1 GET add_contact redirects to the Next client checkout (the instrument sees the redirect)', $checkoutLocation !== null && str_ends_with((string)preg_replace('/\?$/', '', $checkoutLocation), '/bookingfrontend/client/checkout'), $describe($gContact));
     $check('G1 GET add_contact: the request ended in a redirect (302) and the handler was not constructed', ($gContact['http_code'] ?? 0) === 302 && $constructed($gContact) === [], $describe($gContact));
     $gAdd = $request('execute', 'GET', $BF_ADD);
-    $check('G2 GET add still reaches the legacy handler (premise correction: GET add is NOT redirected)', $reached($gAdd, 'bookingfrontend.uiapplication.add') && $locationHeader($gAdd) === null, $describe($gAdd));
+    $addLocation = $locationHeader($gAdd);
     $gVipps = $request('execute', 'GET', $BF_CONTACT + ['payment_order_id' => 'abc']);
     $check('G3 the legacy Vipps return (GET add_contact + payment_order_id) still reaches the handler', $reached($gVipps, 'bookingfrontend.uiapplication.add_contact') && $locationHeader($gVipps) === null, $describe($gVipps));
     $gHead = $request('execute', 'HEAD', $BF_ADD);
@@ -424,17 +428,34 @@ PHP;
     $gRun = $request('run', 'GET', $BF_CONTACT);
     $check('G5 GET add_contact through the generic route / still reaches the handler (no GET redirect lives in run())', $reached($gRun, 'bookingfrontend.uiapplication.add_contact'), $describe($gRun));
 
+    // --- A: GET add is redirected too, to the building when the link names one (FIX rows; pe-pm 51021)
+    $check('A1 GET add with building_id=10: 303 to the Next client page of building 10, handler never constructed, 0 writes',
+        !isset($gAdd['crashed']) && $gAdd['status'] === 303 && is_string($addLocation) && str_ends_with((string)preg_replace('/\?$/', '', $addLocation), '/bookingfrontend/client/building/10')
+        && $constructed($gAdd) === [] && $gAdd['writes'] === [], $describe($gAdd));
+    $gCopy = $request('execute', 'GET', ['menuaction' => 'bookingfrontend.uiapplication.add', 'application_id' => '77']);
+    $check('A2 GET add by application_id only (the copy links): 303 to the Next home page', ($gCopy['status'] ?? null) === 303 && ($gCopy['location'] ?? null) === $homeLocation && $constructed($gCopy) === [], $describe($gCopy));
+    foreach (['abc', '0', '-5', '1.5', '10 OR 1', '010', '99999999999999999999', ''] as $junk) {
+        $gJunk = $request('execute', 'GET', ['menuaction' => 'bookingfrontend.uiapplication.add', 'building_id' => $junk]);
+        $check('A3 GET add with building_id=' . var_export($junk, true) . ': 303 to the Next home page, nothing from the value in the Location', ($gJunk['status'] ?? null) === 303 && ($gJunk['location'] ?? null) === $homeLocation, $describe($gJunk));
+    }
+    $gArray = $request('execute', 'GET', ['menuaction' => 'bookingfrontend.uiapplication.add', 'building_id' => ['10']]);
+    $check('A3 GET add with building_id[]=10 (an array): 303 to the Next home page', ($gArray['status'] ?? null) === 303 && ($gArray['location'] ?? null) === $homeLocation, $describe($gArray));
+    $gAddJson = $request('execute', 'GET', $BF_ADD + ['phpgw_return_as' => 'json']);
+    $check('G2 the JSON GET of add (the legacy forms\' data feed) still reaches the handler, no redirect', $reached($gAddJson, 'bookingfrontend.uiapplication.add') && $locationHeader($gAddJson) === null, $describe($gAddJson));
+    $gAddRun = $request('run', 'GET', $BF_ADD);
+    $check('G2b GET add through the generic route / still reaches the handler (run() has no GET redirect for any page: RECORD)', $reached($gAddRun, 'bookingfrontend.uiapplication.add') && $locationHeader($gAddRun) === null, $describe($gAddRun));
+
     // --- R: the retirement (FIX rows)
-    $retired('R1 execute POST add', $request('execute', 'POST', $BF_ADD), $homeLocation);
+    $retired('R1 execute POST add', $request('execute', 'POST', $BF_ADD), $addLocation);
     $retired('R2 execute POST add_contact', $request('execute', 'POST', $BF_CONTACT), $checkoutLocation);
-    $retired('R3 run POST add', $request('run', 'POST', $BF_ADD), $homeLocation);
+    $retired('R3 run POST add', $request('run', 'POST', $BF_ADD), $addLocation);
     $retired('R4 run POST add_contact', $request('run', 'POST', $BF_CONTACT), $checkoutLocation);
     $retired('R5a execute POST add_contact, menuaction in the POST body only', $request('execute', 'POST', [], $BF_CONTACT), $checkoutLocation);
-    $retired('R5b run POST add, menuaction in the POST body only', $request('run', 'POST', [], $BF_ADD), $homeLocation);
+    $retired('R5b run POST add, menuaction and building_id in the POST body only', $request('run', 'POST', [], $BF_ADD), $addLocation);
     foreach (['PUT', 'PATCH', 'DELETE', ''] as $verb) {
         $retired('R6 execute ' . ($verb === '' ? '(no method)' : $verb) . ' add_contact', $request('execute', $verb, $BF_CONTACT), $checkoutLocation);
     }
-    $retired('R6 run PUT add', $request('run', 'PUT', $BF_ADD), $homeLocation);
+    $retired('R6 run PUT add', $request('run', 'PUT', $BF_ADD), $addLocation);
     $retired('R7 execute POST add_contact.extra (fourth segment)', $request('execute', 'POST', ['menuaction' => 'bookingfrontend.uiapplication.add_contact.extra']), $checkoutLocation);
     $retired('R7 run POST add.extra (fourth segment)', $request('run', 'POST', ['menuaction' => 'bookingfrontend.uiapplication.add.extra']), $homeLocation);
     $retired('R8 run POST BookingFrontend.UiApplication.ADD_CONTACT (mixed case)', $request('run', 'POST', ['menuaction' => 'BookingFrontend.UiApplication.ADD_CONTACT']), $checkoutLocation);
@@ -443,7 +464,9 @@ PHP;
     $postContact = $request('execute', 'POST', $BF_CONTACT);
     $check('R9 POST add_contact Location equals the GET add_contact Location byte for byte', $checkoutLocation !== null && ($postContact['location'] ?? null) === $checkoutLocation, ($postContact['location'] ?? 'none') . ' vs ' . ($checkoutLocation ?? 'none'));
     $postAdd = $request('execute', 'POST', $BF_ADD);
-    $check('R9 POST add Location equals the no-menuaction home redirect byte for byte', $homeLocation !== null && ($postAdd['location'] ?? null) === $homeLocation, ($postAdd['location'] ?? 'none') . ' vs ' . ($homeLocation ?? 'none'));
+    $check('R9 POST add Location equals the GET add Location byte for byte', $addLocation !== null && ($postAdd['location'] ?? null) === $addLocation, ($postAdd['location'] ?? 'none') . ' vs ' . ($addLocation ?? 'none'));
+    $postAddNoBuilding = $request('execute', 'POST', ['menuaction' => 'bookingfrontend.uiapplication.add']);
+    $check('R9 POST add without a building_id: the Next home page, byte for byte as the no-menuaction GET redirect', $homeLocation !== null && ($postAddNoBuilding['location'] ?? null) === $homeLocation, ($postAddNoBuilding['location'] ?? 'none') . ' vs ' . ($homeLocation ?? 'none'));
 
     // --- O: the case-officer add and the spoof (NO-BREAK)
     $officer = $request('run', 'POST', ['menuaction' => 'booking.uiapplication.add', 'building_id' => '10']);
@@ -471,6 +494,9 @@ PHP;
         $show = static fn(string $label, array $r) => printf("%-34s status=%s http=%s location=%s constructed=%d writes=%d\n", $label, var_export($r['status'] ?? null, true), var_export($r['http_code'] ?? null, true), $r['location'] ?? ($r['headers'][1] ?? $r['headers'][0] ?? '-'), count($constructed($r)), count($r['writes'] ?? []));
         $show('GET  add_contact (execute)', $gContact);
         $show('GET  add (execute)', $gAdd);
+        $show('GET  add, application_id only', $gCopy);
+        $show('GET  add, json (execute)', $gAddJson);
+        $show('GET  add via / (run)', $gAddRun);
         $show('POST add (execute)', $postAdd);
         $show('POST add_contact (execute)', $postContact);
         $show('POST add via / (run)', $request('run', 'POST', $BF_ADD));

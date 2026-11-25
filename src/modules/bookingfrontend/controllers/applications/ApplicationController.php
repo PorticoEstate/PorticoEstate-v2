@@ -4,6 +4,7 @@ namespace App\modules\bookingfrontend\controllers\applications;
 
 use App\modules\bookingfrontend\controllers\DocumentController;
 use App\modules\bookingfrontend\helpers\ApplicationHelper;
+use App\modules\bookingfrontend\helpers\ApplicationDeactivatedException;
 use App\modules\bookingfrontend\helpers\PriceChoiceException;
 use App\helpers\ResponseHelper;
 use App\modules\bookingfrontend\helpers\UserHelper;
@@ -689,6 +690,9 @@ class ApplicationController extends DocumentController
             $response->getBody()->write(json_encode($responseData));
             return $response->withStatus(201)
                 ->withHeader('Content-Type', 'application/json');
+        } catch (ApplicationDeactivatedException $e) {
+            // «Deaktiver søknad» is set on a resource or its building; nothing was changed (ref #1567)
+            return ResponseHelper::sendErrorResponse($e->toResponseBody(), 422);
         } catch (PriceChoiceException $e) {
             return ResponseHelper::sendErrorResponse($e->toResponseBody(), 422);
         } catch (Exception $e) {
@@ -778,6 +782,9 @@ class ApplicationController extends DocumentController
                 ->withHeader('Content-Type', 'application/json');
 
 
+        } catch (ApplicationDeactivatedException $e) {
+            // «Deaktiver søknad» is set on a resource or its building; nothing was changed (ref #1567)
+            return ResponseHelper::sendErrorResponse($e->toResponseBody(), 422);
         } catch (PriceChoiceException $e) {
             return ResponseHelper::sendErrorResponse($e->toResponseBody(), 422);
         } catch (Exception $e) {
@@ -946,6 +953,9 @@ class ApplicationController extends DocumentController
             return $response->withStatus(200)
                 ->withHeader('Content-Type', 'application/json');
 
+        } catch (ApplicationDeactivatedException $e) {
+            // «Deaktiver søknad» is set on a resource or its building; nothing was changed (ref #1567)
+            return ResponseHelper::sendErrorResponse($e->toResponseBody(), 422);
         } catch (PriceChoiceException $e) {
             return ResponseHelper::sendErrorResponse($e->toResponseBody(), 422);
         } catch (Exception $e) {

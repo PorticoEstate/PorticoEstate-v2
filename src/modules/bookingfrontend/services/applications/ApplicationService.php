@@ -2,6 +2,8 @@
 
 namespace App\modules\bookingfrontend\services\applications;
 
+use App\modules\bookingfrontend\helpers\ApplicationDeactivatedException;
+use App\modules\bookingfrontend\helpers\ApplicationDeactivation;
 use App\modules\bookingfrontend\helpers\ParentApplicationChoiceException;
 use App\modules\bookingfrontend\helpers\PriceSetException;
 use App\modules\bookingfrontend\helpers\UserHelper;
@@ -173,7 +175,26 @@ class ApplicationService
      */
     public function savePartialApplication(array $data): int
     {
+        // «Deaktiver søknad»: the resources an application is made for are checked here, for a create and an update
+        // alike (ref #1567)
+        if (isset($data['resources']))
+        {
+            $this->assertApplicationAllowed($data['resources']);
+        }
+
         return $this->applicationRepository->savePartialApplication($data);
+    }
+
+    /**
+     * An application may be made for a resource only when «Deaktiver søknad» is set neither on the resource nor on
+     * a building that holds it (ref #1567). The one place the booking frontend's create paths ask.
+     *
+     * @param mixed $resources Resource ids, or rows with an `id`
+     * @throws ApplicationDeactivatedException When any of them is refused; nothing has been written
+     */
+    public function assertApplicationAllowed($resources): void
+    {
+        (new ApplicationDeactivation($this->db))->assertAllowed($resources);
     }
 
     /**
@@ -184,6 +205,12 @@ class ApplicationService
      */
     public function patchApplication(array $data): void
     {
+        // A patch that replaces the resources is a create path for them too (ref #1567)
+        if (isset($data['resources']))
+        {
+            $this->assertApplicationAllowed($data['resources']);
+        }
+
         try
         {
             $this->db->beginTransaction();
@@ -282,6 +309,18 @@ class ApplicationService
             {
                 throw new Exception('No partial applications found for checkout');
             }
+
+            // «Deaktiver søknad» may have been set after the cart was made: the resources in it are checked again
+            // before anything is changed, and a cart that holds a refused resource is refused as a whole (ref #1567)
+            $cartResourceIds = [];
+            foreach ($applications as $application)
+            {
+                foreach ($application['resources'] as $resource)
+                {
+                    $cartResourceIds[] = $resource['id'];
+                }
+            }
+            $this->assertApplicationAllowed($cartResourceIds);
 
             // A timeslot booking leaves the resource unpriced until the citizen
             // has chosen a price; it must not be submitted as free. With the price
@@ -1332,6 +1371,21 @@ class ApplicationService
                 'would_be_direct_booking' => false
             ];
 
+            // «Deaktiver søknad»: the checkout itself refuses a cart that holds such a resource (ref #1567)
+            $refusedResources = (new ApplicationDeactivation($this->db))->deactivated(
+                array_column($application['resources'], 'id')
+            );
+            if (!empty($refusedResources)) {
+                $result['valid'] = false;
+                $result['issues'][] = [
+                    'type' => ApplicationDeactivatedException::CODE,
+                    'message' => 'Applications are deactivated for this resource',
+                    'translationKey' => ApplicationDeactivatedException::CODE,
+                    'resource_ids' => array_column($refusedResources, 'id'),
+                    'resource_names' => array_column($refusedResources, 'name'),
+                ];
+            }
+
             // Check if eligible for direct booking
             $isEligibleForDirectBooking = $this->isEligibleForDirectBooking($application);
             $result['would_be_direct_booking'] = $isEligibleForDirectBooking;
@@ -1405,6 +1459,17 @@ class ApplicationService
                 'available' => false,
                 'supports_simple_booking' => false,
                 'message' => 'Resource does not support simple booking'
+            ];
+        }
+
+        // «Deaktiver søknad» on the building or the resource refuses the booking (ref #1567)
+        if (!empty($resource['application_deactivated']))
+        {
+            return [
+                'available' => false,
+                'supports_simple_booking' => true,
+                'application_deactivated' => true,
+                'message' => 'Applications are deactivated for this resource'
             ];
         }
 
@@ -1548,7 +1613,7 @@ class ApplicationService
             return $resourceCache[$resourceId];
         }
 
-        $sql = "SELECT r.*, br.building_id
+        $sql = "SELECT r.*, br.building_id, " . ApplicationDeactivation::deactivatedSql('r') . " AS application_deactivated
             FROM bb_resource r
             JOIN bb_building_resource br ON r.id = br.resource_id
             WHERE r.id = :id

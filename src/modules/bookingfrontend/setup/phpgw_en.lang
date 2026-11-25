@@ -1341,3 +1341,5 @@ checkout_step_send	bookingfrontend	en	Send
 no_longer_on_menu	bookingfrontend	en	no longer on the menu
 overlap_conflict_at	bookingfrontend	en	First conflict: {{res}}, {{when}}.
 overlap_multi_day_hint	bookingfrontend	en	The time you chose runs non-stop from {{from}} to {{to}}. For the same time every week, pick an end time on the same day as the start, turn on “{{toggle}}” and set “{{until}}” to {{last}}.
+application_deactivated	bookingfrontend	en	Booking is not available for this resource
+application_deactivated_in_cart	bookingfrontend	en	The cart contains a resource that cannot be booked: {{names}}. Remove it from the cart and try again.

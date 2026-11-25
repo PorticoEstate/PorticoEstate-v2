@@ -1,8 +1,9 @@
 <?php
 
 /**
- * An applicant may only WITHDRAW an application (CANCELLED), and PATCH /partials/{id} does not change its status
- * (operator ruling 2026-11-25).
+ * An applicant may only WITHDRAW an application (CANCELLED), PATCH /partials/{id} does not change its status, and
+ * PATCH and PUT /partials/{id} change only an application still in the cart, NEWPARTIAL1 (operator rulings 2026-11-25:
+ * «close both» and «Cart only»).
  *
  *   HD_PG_PASS=... php tests/applicant-status-only-withdraw/run_pg.php
  *
@@ -22,8 +23,10 @@
  *
  * Every row that REFUSES something compares a digest taken before and after: the whole bb_application row (status,
  * modified, frontend_modified ...), every comment of the application and the total comment count of the table, the
- * linked schedule rows (bb_application_association: active flags), and the recorder's counts. A digest is only evidence
- * if it can differ, so B1 is the control: a CANCELLED request changes EVERY part of it.
+ * linked schedule rows (bb_application_association: active flags), the application's dates, resources, age groups,
+ * target audience and purchase order with its lines, the row counts of those tables and of bb_block, and the recorder's
+ * counts. A digest is only evidence if each part can differ, so there are controls: B1 (a CANCELLED request changes the
+ * status parts) and C0 (a PATCH and a PUT on a cart application change the table parts, named in the row).
  *
  *   B  PUT CANCELLED (unchanged behaviour): B1 secret caller: 200, the same body as before, status stored, two comments by
  *      the contact name, one notification dispatch, frontend_modified moved, the linked allocation deactivated; lower
@@ -31,11 +34,24 @@
  *      and, PINNED because it is pre-existing and not ours to fix here, the anonymous cart-only session: 500 (the
  *      comment's author is NULL against a NOT NULL column), rolled back.
  *   A  PUT with any other status from each gate: refused 403, BEFORE any side effect (digest unchanged).
- *   P  PATCH /partials/{id} with a status in the body: 200, the status unchanged, the other fields of the same patch saved.
+ *   P  PATCH /partials/{id} with a status in the body, on a cart application: 200, the status unchanged, the other fields
+ *      of the same patch saved. (On a submitted application the PATCH is refused outright: group C.)
  *   U  PUT /partials/{id} and POST /partials with a status in the body: stored status unchanged (neither route writes one).
  *   I  the internal setter: ApplicationService::patchApplicationMainData(['status' => ...]) (what the checkout and the
  *      Vipps finalisation call) still writes a status: the repository's $allowedFields keeps 'status'.
- *   S  source: the guards sit where they must (before the first write; before the repository call).
+ *   C  «Cart only»: PATCH and PUT /partials/{id} on an application whose stored status is NEWPARTIAL1 work as before
+ *      (C0 controls, through the cart's session, its secret and its logged-in owner); on NEW, PENDING, ACCEPTED, REJECTED
+ *      and CANCELLED they are refused with 403 «Only an application in the cart can be changed» through the secret AND
+ *      through a logged-in owner, with 0 writes (the digest above); a wrong secret is still refused by the GATE first;
+ *      a cart child never writes into a SUBMITTED parent: the child's dates re-derive the PARENT's from_ only while the
+ *      parent is in the cart (the condition is in the UPDATE itself).
+ *   R  the guard is atomic with the write: it is a locked read (SELECT ... FOR UPDATE) as the first statement of the
+ *      transaction that writes. R1: a status that a checkout has just committed, between the controller's read and the
+ *      service's transaction, is seen: refused, 0 writes. R2: a checkout that tries to change the status right after the
+ *      guard has read it is BLOCKED by the lock (lock_timeout 300 ms on the other connection), and the status is not changed
+ *      under the writes.
+ *   D  the sub-routes that write into an existing application by the same gate, as dispositions (see the rows).
+ *   S  source: the guards sit where they must (inside the transaction that writes; the lock is FOR UPDATE).
  *
  * Env: HD_PG_PASS (required) · HD_PG_HOST 127.0.0.1 · HD_PG_PORT 5435 · HD_PG_USER postgres ·
  *      HD_PG_CONTAINER portico_postgres · HD_PG_SOURCE_DB portico_ebe · STATUS_ROOT = tree holding src/ (default: this
@@ -244,7 +260,11 @@ namespace
 
 		// Sanitizer reads the server's base URL: an in-memory setting of this process, set only now that the scratch
 		// connection exists (Settings::getInstance() asks Db::getInstance() for a connection of its own otherwise)
-		\App\modules\phpgwapi\services\Settings::getInstance()->set('server', ['webserver_url' => 'https://harness.invalid']);
+		// (and Cache, which the cart DELETE's clearBlocksAndLocks() calls: no redis_host = no Redis, and a temp_dir that does not exist
+		// = the file cache finds nothing and writes nothing)
+		\App\modules\phpgwapi\services\Settings::getInstance()->set('server', [
+			'webserver_url' => 'https://harness.invalid', 'install_id' => 'status-harness', 'temp_dir' => '/nonexistent-status-harness',
+		]);
 
 		// ---- fixtures -------------------------------------------------------------------------------------------
 		$peer->exec('SET session_replication_role = replica'); // fixtures only: an allocation needs no organisation/season here
@@ -263,6 +283,10 @@ namespace
 		};
 		$resOpen = $resource('resource with a 1 day deadline', 1, 'days');
 		$resLate = $resource('resource with a 30 day deadline', 30, 'days');
+		$resOther = $resource('resource a patch moves the application to', null, null);
+		$agegroup = (int)$peer->query("INSERT INTO bb_agegroup (name, description, active, sort, activity_id) VALUES ('status ag', '', 1, 0, $activity) RETURNING id")->fetchColumn();
+		$audience = (int)$peer->query("INSERT INTO bb_targetaudience (name, description, active, sort, activity_id) VALUES ('status aud', '', 1, 0, $activity) RETURNING id")->fetchColumn();
+		$audience2 = (int)$peer->query("INSERT INTO bb_targetaudience (name, description, active, sort, activity_id) VALUES ('status aud 2', '', 1, 0, $activity) RETURNING id")->fetchColumn();
 		$owner = (int)$peer->query("INSERT INTO phpgw_accounts (account_lid, account_pwd, account_firstname, account_lastname, account_expires)
 			VALUES ('status-owner', 'x', 'Status', 'Owner', -1) RETURNING account_id")->fetchColumn();
 		$session = \App\modules\phpgwapi\security\Sessions::$id;
@@ -280,11 +304,88 @@ namespace
 		};
 		$articleRepository = status_make(ArticleRepository::class, ['db' => $db]);
 		$resourceRepository = status_make(\App\modules\bookingfrontend\repositories\ResourceRepository::class, ['db' => $db]);
+		// Race hooks (the rows of group R); both pass everything through to the real connection and do nothing unless armed.
+		// The service's connection: a checkout COMMITS the status change between the controller's read and the transaction.
+		$serviceDb = new class($db, $peer) {
+			public ?array $flipOnBegin = null;
+
+			public function __construct(private $db, private PDO $peer) {}
+
+			public function beginTransaction()
+			{
+				if ($this->flipOnBegin !== null)
+				{
+					[$id, $to] = $this->flipOnBegin;
+					$this->flipOnBegin = null;
+					$this->peer->exec("UPDATE bb_application SET status = '$to' WHERE id = $id");
+				}
+				return $this->db->beginTransaction();
+			}
+
+			public function __call($method, $args)
+			{
+				return $this->db->$method(...$args);
+			}
+		};
+		// The repository's connection: right after the in-cart guard's SELECT has run, a checkout on ANOTHER connection tries to
+		// change the status (300 ms lock timeout). $blocked says whether the lock held it back.
+		$repoDb = new class($db, $peer) {
+			public ?string $tryAfterGuard = null;
+			public ?bool $blocked = null;
+
+			public function __construct(private $db, private PDO $peer) {}
+
+			public function prepare($sql, $options = [])
+			{
+				$stmt = $this->db->prepare($sql, $options);
+				if ($this->tryAfterGuard === null || !str_starts_with(ltrim($sql), 'SELECT status FROM bb_application WHERE id = :id'))
+				{
+					return $stmt;
+				}
+				return new class($stmt, $this) {
+					public function __construct(private $stmt, private $owner) {}
+
+					public function execute($params = null)
+					{
+						$ok = $this->stmt->execute($params);
+						$this->owner->tryFlip((int)$params[':id']);
+						return $ok;
+					}
+
+					public function __call($method, $args)
+					{
+						return $this->stmt->$method(...$args);
+					}
+				};
+			}
+
+			public function tryFlip(int $id): void
+			{
+				$to = $this->tryAfterGuard;
+				$this->tryAfterGuard = null;
+				$this->peer->exec("SET lock_timeout = '300ms'");
+				try
+				{
+					$this->peer->exec("UPDATE bb_application SET status = '$to' WHERE id = $id");
+					$this->blocked = false;
+				}
+				catch (PDOException $e)
+				{
+					$this->blocked = $e->getCode() === '55P03'; // lock_not_available
+				}
+				$this->peer->exec('RESET lock_timeout');
+			}
+
+			public function __call($method, $args)
+			{
+				return $this->db->$method(...$args);
+			}
+		};
 		$repository = status_make(ApplicationRepository::class, [
-			'db' => $db, 'articleRepository' => $articleRepository, 'userHelper' => $userHelper, 'resourceRepository' => $resourceRepository,
+			'db' => $repoDb, 'articleRepository' => $articleRepository, 'userHelper' => $userHelper, 'resourceRepository' => $resourceRepository,
 		]);
 		$service = status_make(ApplicationService::class, [
-			'db' => $db, 'userHelper' => $userHelper, 'userSettings' => ['account_id' => $owner],
+			'db' => $serviceDb, 'userHelper' => $userHelper, 'userSettings' => ['account_id' => $owner],
 			'articleRepository' => $articleRepository, 'applicationRepository' => $repository,
 		]);
 		$helper = status_make(ApplicationHelper::class, ['userHelper' => $userHelper]); // the REAL gate
@@ -300,7 +401,7 @@ namespace
 		]);
 
 		/** One application for a gate: $o = status, session (the cart's), ssn (the owner's), from (the first date), resource, schedule (a linked allocation). */
-		$makeApp = static function (array $o = []) use ($peer, $activity, $building, $resOpen, $owner, $contactName): array {
+		$makeApp = static function (array $o = []) use ($peer, $activity, $building, $resOpen, $owner, $contactName, $agegroup, $audience): array {
 			$secret = bin2hex(random_bytes(10));
 			$s = $peer->prepare("INSERT INTO bb_application (status, session_id, building_name, building_id, activity_id, contact_name, contact_email,
 				contact_phone, responsible_street, responsible_zip_code, responsible_city, customer_identifier_type, customer_organization_number,
@@ -313,6 +414,12 @@ namespace
 			$peer->prepare('INSERT INTO bb_application_date (application_id, from_, to_) VALUES (?, ?, ?)')
 				->execute([$id, $from, date('Y-m-d H:i:s', strtotime($from) + 3600)]);
 			$peer->prepare('INSERT INTO bb_application_resource (application_id, resource_id) VALUES (?, ?)')->execute([$id, $o['resource'] ?? $resOpen]);
+			// what a PATCH or a PUT can replace besides the row: age groups, target audience, the order and one order line
+			$peer->prepare('INSERT INTO bb_application_agegroup (application_id, agegroup_id, male, female) VALUES (?, ?, 1, 1)')->execute([$id, $agegroup]);
+			$peer->prepare('INSERT INTO bb_application_targetaudience (application_id, targetaudience_id) VALUES (?, ?)')->execute([$id, $audience]);
+			$orderId = (int)$peer->query("INSERT INTO bb_purchase_order (application_id) VALUES ($id) RETURNING id")->fetchColumn();
+			$peer->prepare("INSERT INTO bb_purchase_order_line (order_id, article_mapping_id, unit_price, currency, quantity, amount, tax_code, tax)
+				VALUES (?, 1, 100, 'NOK', 1, 100, 0, 0)")->execute([$orderId]);
 			$allocation = null;
 			if (!empty($o['schedule']))
 			{
@@ -324,17 +431,34 @@ namespace
 			return ['id' => $id, 'secret' => $secret, 'allocation' => $allocation];
 		};
 
-		/** Everything a request could change, as one comparable value. */
-		$digest = static function (int $id) use ($peer): string {
-			$row = $peer->query("SELECT * FROM bb_application WHERE id = $id")->fetch(PDO::FETCH_ASSOC);
-			return json_encode([
-				'row' => $row,
-				'comments' => $peer->query("SELECT id, application_id, time, author, comment, type FROM bb_application_comment WHERE application_id = $id ORDER BY id")->fetchAll(PDO::FETCH_ASSOC),
-				'comment_total' => (int)$peer->query('SELECT count(*) FROM bb_application_comment')->fetchColumn(),
-				'schedule' => $peer->query("SELECT type, id, active FROM bb_application_association WHERE application_id = $id ORDER BY type, id")->fetchAll(PDO::FETCH_ASSOC),
+		/** Everything a request could change, by part. */
+		$digestParts = static function (int $id) use ($peer): array {
+			$q = static fn(string $sql) => $peer->query($sql)->fetchAll(PDO::FETCH_ASSOC);
+			$count = static fn(string $table) => (int)$peer->query("SELECT count(*) FROM $table")->fetchColumn();
+			return [
+				'row' => $peer->query("SELECT * FROM bb_application WHERE id = $id")->fetch(PDO::FETCH_ASSOC),
+				'comments' => $q("SELECT id, application_id, time, author, comment, type FROM bb_application_comment WHERE application_id = $id ORDER BY id"),
+				'comment_total' => $count('bb_application_comment'),
+				'schedule' => $q("SELECT type, id, active FROM bb_application_association WHERE application_id = $id ORDER BY type, id"),
+				'dates' => $q("SELECT id, from_, to_ FROM bb_application_date WHERE application_id = $id ORDER BY id"),
+				'resources' => $q("SELECT resource_id FROM bb_application_resource WHERE application_id = $id ORDER BY resource_id"),
+				'agegroups' => $q("SELECT agegroup_id, male, female FROM bb_application_agegroup WHERE application_id = $id ORDER BY agegroup_id"),
+				'audience' => $q("SELECT targetaudience_id FROM bb_application_targetaudience WHERE application_id = $id ORDER BY 1"),
+				'order' => $q("SELECT o.id AS order_id, l.id AS line_id, l.article_mapping_id, l.quantity, l.amount FROM bb_purchase_order o
+					LEFT JOIN bb_purchase_order_line l ON l.order_id = o.id WHERE o.application_id = $id ORDER BY o.id, l.id"),
+				'totals' => array_map($count, ['bb_application', 'bb_application_date', 'bb_application_resource', 'bb_application_agegroup',
+					'bb_application_targetaudience', 'bb_purchase_order', 'bb_purchase_order_line', 'bb_block']),
 				'forks' => WebSocketHelper::$forks,
+				'partial_updates' => WebSocketHelper::$partialUpdates,
 				'other' => WebSocketHelper::$other,
-			]);
+			];
+		};
+		$digest = static fn(int $id): string => json_encode($digestParts($id));
+		/** The names of the parts that differ between two digests. */
+		$changedParts = static function (string $before, string $after): array {
+			$b = json_decode($before, true);
+			$a = json_decode($after, true);
+			return array_keys(array_filter($a, static fn($v, $k) => $v !== $b[$k], ARRAY_FILTER_USE_BOTH));
 		};
 		$statusOf = static fn(int $id) => (string)$peer->query("SELECT status FROM bb_application WHERE id = $id")->fetchColumn();
 		$field = static fn(int $id, string $col) => $peer->query("SELECT $col FROM bb_application WHERE id = $id")->fetchColumn();
@@ -482,21 +606,13 @@ namespace
 		$a = $makeApp(['status' => 'NEWPARTIAL1', 'session' => $session]);
 		[$code] = $patch($a['id'], ['status' => 'ACCEPTED']);
 		$check('P', 'P PATCH with a status and nothing else: 200, status unchanged (it is an ignored key, like any unknown one)', $code === 200 && $statusOf($a['id']) === 'NEWPARTIAL1', "$code " . $statusOf($a['id']));
-		$a = $makeApp(['status' => 'NEW']);
+		// a cart application reached by its SECRET (no session): the status is ignored here too, the name saved
+		$a = $makeApp(['status' => 'NEWPARTIAL1']);
 		[$code] = $patch($a['id'], ['status' => 'ACCEPTED', 'name' => 'via hemmelig lenke'], $a['secret']);
-		$check('P', 'P a SUBMITTED application (NEW) reached by its secret: status ACCEPTED ignored, name saved', $code === 200 && $statusOf($a['id']) === 'NEW' && $field($a['id'], 'name') === 'via hemmelig lenke', "$code " . $statusOf($a['id']));
-		$a = $makeApp(['status' => 'REJECTED']);
-		[$code] = $patch($a['id'], ['status' => 'NEW'], $a['secret']);
-		$check('P', 'P a REJECTED application cannot be re-opened by PATCH', $code === 200 && $statusOf($a['id']) === 'REJECTED', "$code " . $statusOf($a['id']));
+		$check('P', 'P a cart application reached by its secret: status ACCEPTED ignored, name saved', $code === 200 && $statusOf($a['id']) === 'NEWPARTIAL1' && $field($a['id'], 'name') === 'via hemmelig lenke', "$code " . $statusOf($a['id']));
 
-		// PINNED, a RECORD (not ours to change here): PATCH has no status precondition. Whoever may modify an application
-		// (its secret included) can replace the dates of an ACCEPTED one. The status is not touched; the approved time is.
-		$a = $makeApp(['status' => 'ACCEPTED']);
-		$dateId = (int)$peer->query("SELECT id FROM bb_application_date WHERE application_id = {$a['id']}")->fetchColumn();
-		[$code] = $patch($a['id'], ['dates' => [['id' => $dateId, 'from_' => '2099-05-05 10:00:00', 'to_' => '2099-05-05 11:00:00']]], $a['secret']);
-		$movedTo = $peer->query("SELECT from_ FROM bb_application_date WHERE id = $dateId")->fetchColumn();
-		$check('P', 'P PINNED (RECORD, unchanged here): a secret holder\'s PATCH re-dates an ACCEPTED application (status stays ACCEPTED)',
-			$code === 200 && $statusOf($a['id']) === 'ACCEPTED' && str_starts_with((string)$movedTo, '2099-05-05 10:00'), "$code " . $statusOf($a['id']) . " $movedTo");
+		// (R1, «a secret holder's PATCH re-dates an ACCEPTED application», was PINNED here at 2693a54cf. The operator ruled
+		// «Cart only»: it is CLOSED, see group C.)
 
 		// PINNED, a RECORD (not ours to change here): the repository's $allowedFields also names the fields that say WHOSE an
 		// application is and who is billed. The cart owner's PATCH rewrites them (status was the only officer-owned field in it).
@@ -525,6 +641,209 @@ namespace
 		$check('U', 'U POST /partials with status ACCEPTED: 201 and the stored status is NEWPARTIAL1 (the controller sets it after the body)',
 			$code === 201 && $newId > 0 && $statusOf($newId) === 'NEWPARTIAL1', "$code " . $show($body) . ' ' . ($newId ? $statusOf($newId) : ''));
 
+		// ================= C: PATCH and PUT /partials/{id} change only an application in the cart ======================
+		// operator ruling 2026-11-25 «Cart only». The status is the STORED one, read by the controller; who is asking
+		// (the secret link, the logged-in owner, the cart's own session) says nothing about it.
+		$notInCart = static fn($code, $body) => $code === 403 && ($body['error'] ?? null) === 'Only an application in the cart can be changed';
+		$dateIdOf = static fn(int $id) => (int)$peer->query("SELECT id FROM bb_application_date WHERE application_id = $id ORDER BY id LIMIT 1")->fetchColumn();
+		$putPartial = static fn(int $id, $body, ?string $secret = null) => $call($controller, 'updatePartial', 'PUT',
+			"/bookingfrontend/applications/partials/$id", $body, $secret === null ? [] : ['secret' => $secret], ['id' => (string)$id]);
+		/** A PATCH body that would change every table the route writes, the status and the billing identity too. */
+		$patchBody = static fn(int $id, array $over = []) => $over + [
+			'status' => 'ACCEPTED', 'name' => 'overtatt', 'description' => 'overtatt', 'organizer' => 'overtatt', 'contact_name' => 'Overtaker',
+			'customer_ssn' => '99999999999',
+			'dates' => [['id' => $dateIdOf($id), 'from_' => '2099-05-05 10:00:00', 'to_' => '2099-05-05 11:00:00'],
+				['from_' => '2099-06-06 10:00:00', 'to_' => '2099-06-06 11:00:00']],
+			'resources' => [$resOther],
+			'agegroups' => [['agegroup_id' => $agegroup, 'male' => 9, 'female' => 9]],
+			'articles' => [],
+		];
+		/** The same for a PUT (it replaces the dates, resources, age groups and target audience). */
+		$putBody = static fn(int $id, ?string $sessionId, array $over = []) => $over + [
+			'id' => $id, 'session_id' => $sessionId, 'status' => 'ACCEPTED', 'building_id' => $building, 'activity_id' => $activity,
+			'name' => 'overtatt', 'organizer' => 'overtatt', 'contact_name' => 'Overtaker', 'contact_email' => 'overtaker@example.invalid',
+			'contact_phone' => '1', 'responsible_street' => 'x', 'responsible_zip_code' => '0000', 'responsible_city' => 'x',
+			'customer_identifier_type' => 'organization_number', 'customer_organization_number' => '',
+			'dates' => [['from_' => '2099-06-06 10:00:00', 'to_' => '2099-06-06 11:00:00']],
+			'resources' => [$resOther],
+			'agegroups' => [['agegroup_id' => $agegroup, 'male' => 9, 'female' => 9]],
+			'audience' => [$audience2],
+		];
+
+		// ---- C0: the controls. A cart application IS changed, and every table part the route reaches DOES differ.
+		$cart = $makeApp(['status' => 'NEWPARTIAL1', 'session' => $session]);
+		$before = $digest($cart['id']);
+		[$code, $body] = $patch($cart['id'], $patchBody($cart['id']));
+		$changed = $changedParts($before, $digest($cart['id']));
+		$check('C', 'C0 CONTROL PATCH on a cart application (its own session): 200, status stays NEWPARTIAL1, and row/dates/resources/agegroups/order all change',
+			$code === 200 && $statusOf($cart['id']) === 'NEWPARTIAL1' && !array_diff(['row', 'dates', 'resources', 'agegroups', 'order', 'partial_updates'], $changed),
+			"$code " . $show($body) . ' changed: ' . implode(',', $changed));
+		$cart = $makeApp(['status' => 'NEWPARTIAL1', 'session' => $session]);
+		$before = $digest($cart['id']);
+		[$code, $body] = $putPartial($cart['id'], $putBody($cart['id'], $session));
+		$changed = $changedParts($before, $digest($cart['id']));
+		$check('C', 'C0 CONTROL PUT on a cart application (its own session): 200, and row/dates/resources/agegroups/audience all change',
+			$code === 200 && $statusOf($cart['id']) === 'NEWPARTIAL1' && !array_diff(['row', 'dates', 'resources', 'agegroups', 'audience', 'partial_updates'], $changed),
+			"$code " . $show($body) . ' changed: ' . implode(',', $changed));
+		// the other gates still let a cart application through
+		$cartSecret = $makeApp(['status' => 'NEWPARTIAL1']);
+		[$code] = $patch($cartSecret['id'], ['name' => 'cart via secret'], $cartSecret['secret']);
+		$check('C', 'C0 PATCH on a cart application reached by its secret: 200, saved', $code === 200 && $field($cartSecret['id'], 'name') === 'cart via secret', (string)$code);
+		$before = $digest($cartSecret['id']);
+		[$code] = $putPartial($cartSecret['id'], $putBody($cartSecret['id'], null), $cartSecret['secret']);
+		$check('C', 'C0 PUT on a cart application reached by its secret: 200, the dates are replaced',
+			$code === 200 && in_array('dates', $changedParts($before, $digest($cartSecret['id'])), true), (string)$code);
+		$setLogin(true);
+		$cartOwner = $makeApp(['status' => 'NEWPARTIAL1', 'ssn' => $ssn]);
+		[$code] = $patch($cartOwner['id'], ['name' => 'cart via owner']);
+		$check('C', 'C0 PATCH on a cart application reached by its logged-in owner: 200, saved', $code === 200 && $field($cartOwner['id'], 'name') === 'cart via owner', (string)$code);
+		$setLogin(false);
+
+		// ---- every status that is not NEWPARTIAL1, through the secret AND through a logged-in owner, PATCH and PUT
+		foreach (['NEW', 'PENDING', 'ACCEPTED', 'REJECTED', 'CANCELLED'] as $st)
+		{
+			foreach (['secret', 'owner'] as $gate)
+			{
+				$setLogin($gate === 'owner');
+				foreach (['PATCH', 'PUT'] as $verb)
+				{
+					$a = $makeApp(['status' => $st, 'ssn' => $gate === 'owner' ? $ssn : null, 'schedule' => true]);
+					$sec = $gate === 'secret' ? $a['secret'] : null;
+					$before = $digest($a['id']);
+					[$code, $body] = $verb === 'PATCH'
+						? $patch($a['id'], $patchBody($a['id']), $sec)
+						: $putPartial($a['id'], $putBody($a['id'], null), $sec);
+					$check('C', "C $verb on $st via the $gate: refused 403 «Only an application in the cart can be changed», 0 writes (row, dates, resources, age groups, audience, order, comments, schedule, dispatches)",
+						$notInCart($code, $body) && $digest($a['id']) === $before && $statusOf($a['id']) === $st,
+						"$code " . $show($body) . ' now ' . $statusOf($a['id']) . ' changed: ' . implode(',', $changedParts($before, $digest($a['id']))));
+				}
+				$setLogin(false);
+			}
+		}
+		// the ones that read hardest: the old pinned R1 (a secret holder re-dates an ACCEPTED application), and a REJECTED
+		// one re-opened by a status-only body
+		$a = $makeApp(['status' => 'ACCEPTED']);
+		$dateId = $dateIdOf($a['id']);
+		$before = $digest($a['id']);
+		[$code, $body] = $patch($a['id'], ['dates' => [['id' => $dateId, 'from_' => '2099-05-05 10:00:00', 'to_' => '2099-05-05 11:00:00']]], $a['secret']);
+		$movedTo = (string)$peer->query("SELECT from_ FROM bb_application_date WHERE id = $dateId")->fetchColumn();
+		$check('C', 'C R1 CLOSED: a secret holder\'s PATCH can no longer re-date an ACCEPTED application: 403, the date is where it was',
+			$notInCart($code, $body) && !str_starts_with($movedTo, '2099-05-05') && $digest($a['id']) === $before, "$code " . $show($body) . " $movedTo");
+		$a = $makeApp(['status' => 'REJECTED']);
+		$before = $digest($a['id']);
+		[$code, $body] = $patch($a['id'], ['status' => 'NEW'], $a['secret']);
+		$check('C', 'C a REJECTED application is not re-opened by a status-only PATCH: 403, 0 writes', $notInCart($code, $body) && $statusOf($a['id']) === 'REJECTED' && $digest($a['id']) === $before, "$code " . $show($body));
+		// the gate still comes first: a wrong secret on a submitted application is the GATE's refusal, not the new one
+		foreach (['PATCH', 'PUT'] as $verb)
+		{
+			$a = $makeApp(['status' => 'ACCEPTED']);
+			$before = $digest($a['id']);
+			[$code, $body] = $verb === 'PATCH' ? $patch($a['id'], $patchBody($a['id']), 'not-the-secret') : $putPartial($a['id'], $putBody($a['id'], null), 'not-the-secret');
+			$check('C', "C a wrong secret on an ACCEPTED application, $verb: the GATE's 403 «Unauthorized to modify this application» (the status is not disclosed), 0 writes",
+				$code === 403 && ($body['error'] ?? null) === 'Unauthorized to modify this application' && $digest($a['id']) === $before, "$code " . $show($body));
+		}
+		[$code, $body] = $patch(2147483000, ['name' => 'x']);
+		$check('C', 'C an application that does not exist: 404 «Application not found», as before', $code === 404 && ($body['error'] ?? null) === 'Application not found', "$code " . $show($body));
+
+		// ---- the parent_id cascade: a child's dates re-derive the PARENT's from_ (syncApplicationFromDate). A control first: the
+		// cascade is real and the digest sees it. Then a SUBMITTED parent, linked by this PATCH or already linked: untouched.
+		$setLogin(true);
+		$parentCart = $makeApp(['status' => 'NEWPARTIAL1', 'session' => $session, 'from' => '2099-03-01 10:00:00']);
+		$child = $makeApp(['status' => 'NEWPARTIAL1', 'session' => $session, 'from' => '2099-04-01 10:00:00']);
+		$childDate = $dateIdOf($child['id']);
+		$parentBefore = $digest($parentCart['id']);
+		[$code, $body] = $patch($child['id'], ['parent_id' => $parentCart['id'], 'dates' => [['id' => $childDate, 'from_' => '2099-01-01 09:00:00', 'to_' => '2099-01-01 10:00:00']]]);
+		$check('C', 'C0 CONTROL parent_id to a cart application: 200, and the PARENT\'s from_ is re-derived from the child\'s date (the digest sees the write into another application)',
+			$code === 200 && str_starts_with((string)$field($parentCart['id'], 'from_'), '2099-01-01 09:00') && $digest($parentCart['id']) !== $parentBefore,
+			"$code " . $show($body) . ' parent from_ ' . $field($parentCart['id'], 'from_'));
+		/** The application's OWN parts (not the global dispatch counters a successful PATCH of ANOTHER application moves). */
+		$ownParts = static function (int $id) use ($digestParts): string {
+			$parts = $digestParts($id);
+			unset($parts['forks'], $parts['partial_updates'], $parts['other'], $parts['totals']);
+			return json_encode($parts);
+		};
+		foreach (['ACCEPTED', 'NEW'] as $parentStatus)
+		{
+			foreach (['linked by this PATCH', 'already linked'] as $how)
+			{
+				$parent = $makeApp(['status' => $parentStatus, 'ssn' => $ssn, 'from' => '2099-03-01 10:00:00']);
+				$child = $makeApp(['status' => 'NEWPARTIAL1', 'session' => $session, 'from' => '2099-04-01 10:00:00']);
+				$childDate = $dateIdOf($child['id']);
+				$body = ['dates' => [['id' => $childDate, 'from_' => '2099-01-01 09:00:00', 'to_' => '2099-01-01 10:00:00']]];
+				if ($how === 'linked by this PATCH')
+				{
+					$body['parent_id'] = $parent['id'];
+				}
+				else
+				{
+					$peer->exec("UPDATE bb_application SET parent_id = {$parent['id']} WHERE id = {$child['id']}");
+				}
+				$parentBefore = $ownParts($parent['id']);
+				[$code, $answer] = $patch($child['id'], $body);
+				$check('C', "C a cart child ($how) under a $parentStatus parent: 200, the child's dates saved, the PARENT's row is not written (its from_ is not re-derived)",
+					$code === 200 && $field($child['id'], 'parent_id') == $parent['id'] && str_starts_with((string)$field($child['id'], 'from_'), '2099-01-01')
+					&& $ownParts($parent['id']) === $parentBefore && str_starts_with((string)$field($parent['id'], 'from_'), '2099-03-01'),
+					"$code " . $show($answer) . ' parent from_ ' . $field($parent['id'], 'from_') . ' child from_ ' . $field($child['id'], 'from_'));
+			}
+		}
+		$setLogin(false);
+
+		// ================= R: the guard is atomic with the write ====================================================
+		/** Two digests equal in every part, except that the row's status is the one given. */
+		$onlyStatus = static function (string $before, string $after, string $status): bool {
+			$b = json_decode($before, true);
+			$a = json_decode($after, true);
+			$b['row']['status'] = $status;
+			return $a === $b;
+		};
+		foreach (['PATCH', 'PUT'] as $verb)
+		{
+			// R1: a checkout commits NEWPARTIAL1 -> NEW after the controller has read and passed the application, before the
+			// service's transaction. A guard that only read the status in the controller would let the write through.
+			$cart = $makeApp(['status' => 'NEWPARTIAL1', 'session' => $session]);
+			$before = $digest($cart['id']);
+			$serviceDb->flipOnBegin = [$cart['id'], 'NEW'];
+			[$code, $body] = $verb === 'PATCH' ? $patch($cart['id'], $patchBody($cart['id'])) : $putPartial($cart['id'], $putBody($cart['id'], $session));
+			$check('R', "R1 $verb: a checkout commits NEWPARTIAL1 -> NEW between the controller's read and the transaction: refused 403, 0 writes (only the checkout's own status change is there)",
+				$notInCart($code, $body) && $statusOf($cart['id']) === 'NEW' && $onlyStatus($before, $digest($cart['id']), 'NEW'),
+				"$code " . $show($body) . ' now ' . $statusOf($cart['id']) . ' changed: ' . implode(',', $changedParts($before, $digest($cart['id']))));
+
+			// R2: a checkout tries to change the status right after the guard has read it: the row lock holds it back, so the
+			// status is NEWPARTIAL1 for the whole of the write
+			$cart = $makeApp(['status' => 'NEWPARTIAL1', 'session' => $session]);
+			$before = $digest($cart['id']);
+			$repoDb->tryAfterGuard = 'NEW';
+			$repoDb->blocked = null;
+			[$code, $body] = $verb === 'PATCH' ? $patch($cart['id'], $patchBody($cart['id'])) : $putPartial($cart['id'], $putBody($cart['id'], $session));
+			$changed = $changedParts($before, $digest($cart['id']));
+			$check('R', "R2 $verb: a checkout that tries to change the status right after the guard's read is blocked by the row lock (lock_timeout on the other connection); the write goes through on a NEWPARTIAL1 row",
+				$code === 200 && $repoDb->blocked === true && $statusOf($cart['id']) === 'NEWPARTIAL1' && in_array('dates', $changed, true),
+				"$code " . $show($body) . ' blocked ' . $show($repoDb->blocked) . ' now ' . $statusOf($cart['id']));
+		}
+
+		// ================= D: the other sub-routes that write into an existing application ===========================
+		// Dispositions, pinned. DELETE /applications/{id}: the repository deletes only a NEWPARTIAL1 row
+		// (ApplicationRepository::deletePartial), whoever asks. The control: a cart application IS deleted by the same call.
+		$delete = static fn(int $id, ?string $secret) => $call($controller, 'deletePartial', 'DELETE', "/bookingfrontend/applications/$id", '',
+			$secret === null ? [] : ['secret' => $secret], ['id' => (string)$id]);
+		$cart = $makeApp(['status' => 'NEWPARTIAL1', 'session' => $session]);
+		[$code] = $delete($cart['id'], null);
+		$check('D', 'D0 CONTROL DELETE on a cart application (its own session): the row is gone (the instrument sees a delete)',
+			(int)$peer->query("SELECT count(*) FROM bb_application WHERE id = {$cart['id']}")->fetchColumn() === 0, (string)$code);
+		foreach (['NEW', 'PENDING', 'ACCEPTED', 'REJECTED', 'CANCELLED'] as $st)
+		{
+			foreach (['secret', 'owner'] as $gate)
+			{
+				$setLogin($gate === 'owner');
+				$a = $makeApp(['status' => $st, 'ssn' => $gate === 'owner' ? $ssn : null]);
+				$before = $digest($a['id']);
+				[$code, $body] = $delete($a['id'], $gate === 'secret' ? $a['secret'] : null);
+				$check('D', "D DELETE on a $st application via the $gate deletes nothing (answers $code; the repository's SELECT is `status = NEWPARTIAL1`): the row and every table of the digest are as before",
+					$digest($a['id']) === $before && (int)$peer->query("SELECT count(*) FROM bb_application WHERE id = {$a['id']}")->fetchColumn() === 1, "$code " . $show($body));
+				$setLogin(false);
+			}
+		}
+
 		// ================= I: the internal setter is untouched ======================================================
 		foreach (['REJECTED', 'ACCEPTED', 'NEW'] as $internal)
 		{
@@ -548,6 +867,28 @@ namespace
 		}
 		$check('S', "S the repository's \$allowedFields still names 'status' (the checkout sets it there)",
 			preg_match("/\\\$allowedFields = \\[\\s*'status',/", $repo) === 1);
+
+		$svc = (string)file_get_contents("$root/src/modules/bookingfrontend/services/applications/ApplicationService.php");
+		$ctl = (string)file_get_contents("$root/src/modules/bookingfrontend/controllers/applications/ApplicationController.php");
+		// Inside the transaction (begin < guard < commit): a refusal rolls back whatever the transaction has written, so where
+		// in it the guard sits is not observable; that it is NOT outside it (after the commit) is
+		$fn = (int)strpos($svc, 'public function patchApplication(');
+		$begin = strpos($svc, 'beginTransaction()', $fn);
+		$guard = strpos($svc, 'assertInCart(', $fn);
+		$commit = strpos($svc, '$this->db->commit()', $fn);
+		$check('S', 'S the service\'s patchApplication() asks assertInCart() inside its transaction (between begin and commit)',
+			$begin !== false && $guard !== false && $commit !== false && $begin < $guard && $guard < $commit);
+		$fn = (int)strpos($svc, 'public function savePartialApplication(');
+		$begin = strpos($svc, 'beginTransaction()', $fn);
+		$guard = strpos($svc, 'assertInCart(', $fn);
+		$commit = strpos($svc, '$this->db->commit()', $fn);
+		$check('S', 'S the service\'s savePartialApplication() asks assertInCart() inside its transaction (between begin and commit)',
+			$begin !== false && $guard !== false && $commit !== false && $begin < $guard && $guard < $commit);
+		$fn = (int)strpos($repo, 'public function lockApplicationInCart(');
+		$check('S', 'S the repository\'s guard is a locked read: SELECT status ... FOR UPDATE',
+			$fn > 0 && preg_match('/SELECT status FROM bb_application WHERE id = :id FOR UPDATE/', substr($repo, $fn, 600)) === 1);
+		$check('S', 'S both controller methods answer NotInCartException with 403',
+			substr_count($ctl, "catch (NotInCartException \$e) {\n            return ResponseHelper::sendErrorResponse(['error' => \$e->getMessage()], 403);") === 2);
 
 		printf("\n%d checks, %d failed (scratch database cloned schema-only; %d App\\ files loaded from %s)\n", $total, $fail, count($GLOBALS['loaded']), $root);
 		return $fail === 0 ? 0 : 1;

@@ -4,6 +4,7 @@ namespace App\modules\bookingfrontend\services\applications;
 
 use App\modules\bookingfrontend\helpers\ApplicationDeactivatedException;
 use App\modules\bookingfrontend\helpers\ApplicationDeactivation;
+use App\modules\bookingfrontend\helpers\NotInCartException;
 use App\modules\bookingfrontend\helpers\ParentApplicationChoiceException;
 use App\modules\bookingfrontend\helpers\PriceSetException;
 use App\modules\bookingfrontend\helpers\UserHelper;
@@ -177,13 +178,51 @@ class ApplicationService
     {
         // «Deaktiver søknad»: the resources an application is made for are checked here, for a create (POST) and an
         // update (PUT) alike, under the building the payload names, which is the one the application is stored under
-        // (ref #1567)
+        // (ref #1567). It only reads, so it runs before the transaction below and writes nothing when it refuses.
         if (isset($data['resources']))
         {
             $this->assertApplicationAllowed($data['resources'], $data['building_id'] ?? null);
         }
 
-        return $this->applicationRepository->savePartialApplication($data);
+        if (empty($data['id']))
+        {
+            return $this->applicationRepository->savePartialApplication($data);
+        }
+
+        // An update replaces what an application holds: only while it is in the cart (operator ruling 2026-11-25),
+        // decided on the locked row inside the transaction that writes. The repository joins an open transaction and
+        // commits nothing of its own then.
+        $this->db->beginTransaction();
+        try
+        {
+            $this->assertInCart((int)$data['id']);
+            $id = $this->applicationRepository->savePartialApplication($data);
+            $this->db->commit();
+
+            return $id;
+        } catch (\Throwable $e)
+        {
+            if ($this->db->inTransaction())
+            {
+                $this->db->rollBack();
+            }
+            throw $e;
+        }
+    }
+
+    /**
+     * Lock the application's row and refuse unless it is in the cart (stored status NEWPARTIAL1). Call it as the first
+     * statement of the transaction that writes: a checkout that is changing the status waits for that transaction, and a
+     * status already changed is seen here, so the check and the writes cannot be separated by a checkout.
+     *
+     * @throws NotInCartException
+     */
+    private function assertInCart(int $id): void
+    {
+        if (!$this->applicationRepository->lockApplicationInCart($id))
+        {
+            throw new NotInCartException();
+        }
     }
 
     /**
@@ -233,6 +272,9 @@ class ApplicationService
         try
         {
             $this->db->beginTransaction();
+
+            // Only an application in the cart is changed (operator ruling 2026-11-25), decided on the locked row
+            $this->assertInCart((int)$data['id']);
 
             // Handle main application data
             $this->applicationRepository->patchApplicationMainData($data);

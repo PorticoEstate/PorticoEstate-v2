@@ -713,6 +713,19 @@ class ApplicationRepository
     }
 
     /**
+     * Lock an application's row for the rest of the open transaction and say whether it is in the cart (stored status
+     * NEWPARTIAL1). False for any other status and for no such row. While the lock is held a checkout that changes the
+     * status waits, and a status that is already changed is read here (READ COMMITTED re-reads a row it waited for).
+     */
+    public function lockApplicationInCart(int $id): bool
+    {
+        $stmt = $this->db->prepare("SELECT status FROM bb_application WHERE id = :id FOR UPDATE");
+        $stmt->execute([':id' => $id]);
+
+        return $stmt->fetchColumn() === 'NEWPARTIAL1';
+    }
+
+    /**
      * Update application main data with partial update
      *
      * @param array $data The data to update
@@ -1232,7 +1245,9 @@ class ApplicationRepository
      * Two statements, because either end of the relation can be the row that just
      * changed: the first re-derives THIS row (as a parent, if it is one), the second
      * re-derives its parent (if it is a child). The second is a no-op for every row
-     * whose parent_id is NULL or equal to its own id.
+     * whose parent_id is NULL or equal to its own id, and for a parent that is no longer
+     * in the cart: a child in the cart never writes into a submitted application
+     * (operator ruling 2026-11-25), whatever its parent_id says.
      */
     public function syncApplicationFromDate(int $applicationId): void
     {
@@ -1270,7 +1285,8 @@ class ApplicationRepository
         WHERE id = (
             SELECT parent_id FROM bb_application
              WHERE id = :app_id AND parent_id IS NOT NULL AND parent_id != id
-        )";
+        )
+        AND status = 'NEWPARTIAL1'";
         $stmt = $this->db->prepare($sql);
         $stmt->execute([':app_id' => $applicationId]);
     }

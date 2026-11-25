@@ -233,7 +233,10 @@ namespace
 		'dates' => [['from_' => '2027-08-01T06:00:00.000Z', 'to_' => '2027-08-01T07:00:00.000Z']],
 		'resources' => [952], 'parent_id' => OWN_OTHER,
 	];
-	$accepted['the other fields arrive as sent beside parent_id OWN_OTHER'] = [$beside, $beside + ['id' => OWN]];
+	// The body reaches the service as sent, except `status`: the controller drops it (applicant-status-only-withdraw)
+	$arrives = $beside;
+	unset($arrives['status']);
+	$accepted['the other fields arrive as sent beside parent_id OWN_OTHER, the status dropped'] = [$beside, $arrives + ['id' => OWN]];
 
 	foreach ($accepted as $label => [$body, $expected])
 	{

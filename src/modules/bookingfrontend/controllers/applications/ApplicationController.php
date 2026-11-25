@@ -5,6 +5,7 @@ namespace App\modules\bookingfrontend\controllers\applications;
 use App\modules\bookingfrontend\controllers\DocumentController;
 use App\modules\bookingfrontend\helpers\ApplicationHelper;
 use App\modules\bookingfrontend\helpers\ApplicationDeactivatedException;
+use App\modules\bookingfrontend\helpers\NotInCartException;
 use App\modules\bookingfrontend\helpers\PriceChoiceException;
 use App\helpers\ResponseHelper;
 use App\modules\bookingfrontend\helpers\UserHelper;
@@ -736,6 +737,10 @@ class ApplicationController extends DocumentController
      *         description="Application updated successfully"
      *     ),
      *     @OA\Response(
+     *         response=403,
+     *         description="The caller may not modify this application, or it is no longer in the cart (stored status other than NEWPARTIAL1); nothing is changed"
+     *     ),
+     *     @OA\Response(
      *         response=422,
      *         description="Refused price choice: {error, errors, code: price_choice_required|price_choice_invalid, article_mapping_id}"
      *     )
@@ -771,6 +776,8 @@ class ApplicationController extends DocumentController
                 );
             }
 
+            // Only an application still in the cart is changed: the service decides that on the locked row, inside the
+            // transaction that writes (NotInCartException, answered below), not from the row read above
             $data['id'] = $id;
             $this->applicationService->savePartialApplication($data);
             WebSocketHelper::triggerPartialApplicationsUpdate();
@@ -785,6 +792,8 @@ class ApplicationController extends DocumentController
         } catch (ApplicationDeactivatedException $e) {
             // «Deaktiver søknad» is set on a resource or its building; nothing was changed (ref #1567)
             return ResponseHelper::sendErrorResponse($e->toResponseBody(), 422);
+        } catch (NotInCartException $e) {
+            return ResponseHelper::sendErrorResponse(['error' => $e->getMessage()], 403);
         } catch (PriceChoiceException $e) {
             return ResponseHelper::sendErrorResponse($e->toResponseBody(), 422);
         } catch (Exception $e) {
@@ -871,7 +880,7 @@ class ApplicationController extends DocumentController
      *     ),
      *     @OA\Response(
      *         response=403,
-     *         description="The caller may not modify this application, or parent_id is neither null nor an application the caller may modify; nothing is changed"
+     *         description="The caller may not modify this application, it is no longer in the cart (stored status other than NEWPARTIAL1), or parent_id is neither null nor an application the caller may modify; nothing is changed"
      *     ),
      *     @OA\Response(
      *         response=404,
@@ -961,6 +970,8 @@ class ApplicationController extends DocumentController
         } catch (ApplicationDeactivatedException $e) {
             // «Deaktiver søknad» is set on a resource or its building; nothing was changed (ref #1567)
             return ResponseHelper::sendErrorResponse($e->toResponseBody(), 422);
+        } catch (NotInCartException $e) {
+            return ResponseHelper::sendErrorResponse(['error' => $e->getMessage()], 403);
         } catch (PriceChoiceException $e) {
             return ResponseHelper::sendErrorResponse($e->toResponseBody(), 422);
         } catch (Exception $e) {

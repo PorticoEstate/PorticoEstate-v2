@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Mutation check for tests/applicant-status-only-withdraw/run_pg.php (operator ruling 2026-11-25).
+Mutation check for tests/applicant-status-only-withdraw/run_pg.php (operator rulings 2026-11-25: «close both», «Cart only»).
 
 One deliberate defect at a time, applied to a TEMP COPY of the files the harness loads (never to the tree), and the
 harness must go red for each. The unmutated copy must be green first. Every replacement must match exactly once. A
@@ -9,12 +9,16 @@ CRASH and fails this run.
 
 BASE row: the two controllers as they were at the base commit (STATUS_BASE, default f79b908b6) must be RED, and the
 rows that fail are listed: they are the defect, shown on the harness's own scratch database.
+PREV row: the controller, service and repository as they were before the «Cart only» change (STATUS_PREV, default
+2693a54cf) must be RED: the rows that fail are the hole the cart-only guard closes (PATCH and PUT on a submitted
+application, the race rows, the cascade into a submitted parent).
 
 The EQUIVALENT rows keep the property (the same rule written another way, the guard in another place that is still
 before the first write) and the harness must stay GREEN on them: it judges what the code does, not how it is spelled.
 
 Usage:  HD_PG_PASS=... python3 tests/applicant-status-only-withdraw/mutate.py
-Env (optional): STATUS_ROOT = tree to copy from (default: this repo). STATUS_BASE, PHP_BIN, MUTATE_TIMEOUT (seconds, 240).
+Env (optional): STATUS_ROOT = tree to copy from (default: this repo). STATUS_BASE, STATUS_PREV, PHP_BIN, MUTATE_TIMEOUT
+(seconds, 240). On macOS point TMPDIR at a real path (not /var/folders, a symlink): the harness compares class file paths.
 Needs the same things as the harness (HD_PG_PASS, docker with the portico_postgres container).
 """
 import os
@@ -27,13 +31,15 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
 ROOT = os.path.abspath(os.environ.get("STATUS_ROOT", REPO))
 BASE = os.environ.get("STATUS_BASE", "f79b908b6")
+PREV = os.environ.get("STATUS_PREV", "2693a54cf")
 PHP = os.environ.get("PHP_BIN", "php")
 TIMEOUT = int(os.environ.get("MUTATE_TIMEOUT", "240"))
 
 COMMENTS = "src/modules/bookingfrontend/controllers/applications/CommentsController.php"
 APPLICATION = "src/modules/bookingfrontend/controllers/applications/ApplicationController.php"
 REPOSITORY = "src/modules/bookingfrontend/repositories/ApplicationRepository.php"
-PHP_FILES = [COMMENTS, APPLICATION, REPOSITORY]
+SERVICE = "src/modules/bookingfrontend/services/applications/ApplicationService.php"
+PHP_FILES = [COMMENTS, APPLICATION, REPOSITORY, SERVICE]
 
 GUARD = (
     "            if ($newStatus !== 'CANCELLED') {\n"
@@ -67,6 +73,49 @@ COMMENT_ANCHOR = "            // Get optional additional comment\n"
 UNSET = "            unset($data['status']);\n"
 PATCH_CALL = "            $this->applicationService->patchApplication($data);\n"
 ALLOWED = "            'status', 'name', 'contact_name', 'contact_email', 'contact_phone',\n"
+
+
+# «Cart only»: the guard lives in the SERVICE (a locked read inside the transaction that writes); found by its text
+PATCH_GUARD = "            $this->assertInCart((int)$data['id']);\n\n            // Handle main application data\n"
+PATCH_MAIN = "            // Handle main application data\n"
+PATCH_WRITE = "            $this->applicationRepository->patchApplicationMainData($data);\n"
+PATCH_END = (
+    "                $this->applicationRepository->saveApplicationAgeGroups($data['id'], $transformedAgegroups);\n"
+    "            }\n"
+    "\n"
+    "            $this->db->commit();\n"
+)
+PUT_GUARD = (
+    "            $this->assertInCart((int)$data['id']);\n"
+    "            $id = $this->applicationRepository->savePartialApplication($data);\n"
+)
+PUT_WRITE = "            $id = $this->applicationRepository->savePartialApplication($data);\n"
+PUT_END = "            $this->db->commit();\n\n            return $id;\n"
+GUARD_LINE = "            $this->assertInCart((int)$data['id']);\n"
+IS_IN_CART = "        return $stmt->fetchColumn() === 'NEWPARTIAL1';\n"
+LOCK = "SELECT status FROM bb_application WHERE id = :id FOR UPDATE"
+CASCADE = "        AND status = 'NEWPARTIAL1'\";"
+CATCH_PUT = (
+    "                ->withHeader('Content-Type', 'application/json');\n"
+    "\n"
+    "\n"
+    "        } catch (ApplicationDeactivatedException $e) {\n"
+    "            // «Deaktiver søknad» is set on a resource or its building; nothing was changed (ref #1567)\n"
+    "            return ResponseHelper::sendErrorResponse($e->toResponseBody(), 422);\n"
+    "        } catch (NotInCartException $e) {\n"
+    "            return ResponseHelper::sendErrorResponse(['error' => $e->getMessage()], 403);\n"
+    "        } catch (PriceChoiceException $e) {"
+)
+CATCH_PATCH = (
+    "                ->withHeader('Content-Type', 'application/json');\n"
+    "\n"
+    "        } catch (ApplicationDeactivatedException $e) {\n"
+    "            // «Deaktiver søknad» is set on a resource or its building; nothing was changed (ref #1567)\n"
+    "            return ResponseHelper::sendErrorResponse($e->toResponseBody(), 422);\n"
+    "        } catch (NotInCartException $e) {\n"
+    "            return ResponseHelper::sendErrorResponse(['error' => $e->getMessage()], 403);\n"
+    "        } catch (PriceChoiceException $e) {"
+)
 
 
 def allow(value):
@@ -107,6 +156,27 @@ MUTATIONS = [
      [(APPLICATION, UNSET, "            $data = array_intersect_key($data, ['id' => 1]);\n")], "red"),
     ("E3", "EQUIVALENT: the PATCH strip spelled with array_diff_key",
      [(APPLICATION, UNSET, "            $data = array_diff_key($data, ['status' => true]);\n")], "green"),
+    # ---- «Cart only»: PATCH and PUT /partials/{id}: the locked read in the service, the 403 in the controller ----
+    ("C1", "the PATCH guard is dropped", [(SERVICE, PATCH_GUARD, PATCH_MAIN)], "red"),
+    ("C2", "the PUT guard is dropped", [(SERVICE, PUT_GUARD, PUT_WRITE)], "red"),
+    ("C3", "the PATCH guard runs AFTER the commit (a 403 for a write that is already stored)",
+     [(SERVICE, PATCH_GUARD, PATCH_MAIN), (SERVICE, PATCH_END, PATCH_END + GUARD_LINE)], "red"),
+    ("C4", "the PUT guard runs AFTER the commit (a 403 for a write that is already stored)",
+     [(SERVICE, PUT_GUARD, PUT_WRITE), (SERVICE, PUT_END, "            $this->db->commit();\n" + GUARD_LINE + "\n            return $id;\n")], "red"),
+    ("C5", "the guard reads the row WITHOUT the lock: a checkout can change the status right after the read",
+     [(REPOSITORY, LOCK, LOCK.replace(" FOR UPDATE", ""))], "red"),
+    ("C6", "the guard refuses only ACCEPTED", [(REPOSITORY, IS_IN_CART, "        return $stmt->fetchColumn() !== 'ACCEPTED';\n")], "red"),
+    ("C7", "the guard refuses only NEW and ACCEPTED: PENDING, REJECTED and CANCELLED get through",
+     [(REPOSITORY, IS_IN_CART, "        return !in_array($stmt->fetchColumn(), ['NEW', 'ACCEPTED'], true);\n")], "red"),
+    ("C8", "the guard refuses everything, a cart application too", [(REPOSITORY, IS_IN_CART, "        return false;\n")], "red"),
+    ("C10", "the controller does not answer NotInCartException on PATCH (a 500)", [(APPLICATION, CATCH_PATCH, CATCH_PATCH.split("        } catch (NotInCartException")[0] + "        } catch (PriceChoiceException $e) {")], "red"),
+    ("C11", "the controller does not answer NotInCartException on PUT (a 500)", [(APPLICATION, CATCH_PUT, CATCH_PUT.split("        } catch (NotInCartException")[0] + "        } catch (PriceChoiceException $e) {")], "red"),
+    ("C12", "the child's dates may re-derive a SUBMITTED parent's from_ (the condition is not in the UPDATE)",
+     [(REPOSITORY, CASCADE, "\";")], "red"),
+    ("E4", "EQUIVALENT: the PATCH guard after the main-data UPDATE, inside the transaction (a refusal rolls the UPDATE back)",
+     [(SERVICE, PATCH_GUARD, PATCH_MAIN), (SERVICE, PATCH_WRITE, PATCH_WRITE + GUARD_LINE)], "green"),
+    ("E5", "EQUIVALENT: the status test spelled with in_array",
+     [(REPOSITORY, IS_IN_CART, "        return in_array($stmt->fetchColumn(), ['NEWPARTIAL1'], true);\n")], "green"),
 ]
 
 
@@ -171,25 +241,26 @@ def main():
             print(out[-1500:])
             return 1
 
-        # BASE: the two controllers as they were at the base commit
-        dest = os.path.join(work, "base-commit")
-        build_copy(dest)
-        for rel in (COMMENTS, APPLICATION):
-            old = subprocess.run(["git", "-C", REPO, "show", f"{BASE}:{rel}"], capture_output=True, text=True)
-            if old.returncode != 0:
-                print(f"BASE: SETUP ERROR (git show {BASE}:{rel}): {old.stderr.strip()}")
-                return 1
-            open(os.path.join(dest, rel), "w", encoding="utf-8").write(old.stdout)
-        state, out = run(dest)
-        fails = [l for l in out.splitlines() if l.startswith("FAIL")]
-        passes = [l for l in out.splitlines() if l.startswith("PASS")]
-        ok = state == "red"
-        print(f"BASE {BASE}: {'OK ' if ok else 'BAD'} expected red, got {state} ({len(fails)} FAIL, {len(passes)} PASS)")
-        for line in fails:
-            print("    " + line[:170])
-        if not ok:
-            bad += 1
-        shutil.rmtree(dest, ignore_errors=True)
+        # BASE / PREV: the controllers as they were at the base commit, and as they were before the cart-only change
+        for label, sha, rels in (("BASE", BASE, (COMMENTS, APPLICATION, SERVICE, REPOSITORY)), ("PREV", PREV, (APPLICATION, SERVICE, REPOSITORY))):
+            dest = os.path.join(work, "base-" + label)
+            build_copy(dest)
+            for rel in rels:
+                old = subprocess.run(["git", "-C", REPO, "show", f"{sha}:{rel}"], capture_output=True, text=True)
+                if old.returncode != 0:
+                    print(f"{label}: SETUP ERROR (git show {sha}:{rel}): {old.stderr.strip()}")
+                    return 1
+                open(os.path.join(dest, rel), "w", encoding="utf-8").write(old.stdout)
+            state, out = run(dest)
+            fails = [l for l in out.splitlines() if l.startswith("FAIL")]
+            passes = [l for l in out.splitlines() if l.startswith("PASS")]
+            ok = state == "red"
+            print(f"{label} {sha}: {'OK ' if ok else 'BAD'} expected red, got {state} ({len(fails)} FAIL, {len(passes)} PASS)")
+            for line in fails:
+                print("    " + line[:170])
+            if not ok:
+                bad += 1
+            shutil.rmtree(dest, ignore_errors=True)
 
         for mid, desc, edits, expected in MUTATIONS:
             dest = os.path.join(work, mid)
@@ -219,8 +290,8 @@ def main():
             shutil.rmtree(dest, ignore_errors=True)
     finally:
         shutil.rmtree(work, ignore_errors=True)
-    total = len(MUTATIONS) + 1
-    print(f"\n{total - bad}/{total} rows as expected (base + {len(MUTATIONS)} mutation rows)")
+    total = len(MUTATIONS) + 2
+    print(f"\n{total - bad}/{total} rows as expected (base + prev + {len(MUTATIONS)} mutation rows)")
     return 0 if bad == 0 else 1
 
 

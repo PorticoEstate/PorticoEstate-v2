@@ -501,8 +501,16 @@ class Sessions
 		$lid_data = explode('#', $session['session_lid']);
 		$this->_account_lid = $lid_data[0];
 
-		// a frontend's guest session never authenticates the backend, however its id arrives
-		if (!$this->is_allowed_on_this_route($this->_account_lid))
+		/*
+		 * A frontend's guest session never authenticates the backend, however its id arrives.
+		 * Nor does any session under another session name than the one it was created under:
+		 * a SOAP client's or a frontend's session is minted for anyone on a public URL.
+		 * A session from before the name was recorded carries none, and is let through
+		 */
+		if (
+			!$this->is_allowed_on_this_route($this->_account_lid)
+			|| (isset($session['session_name']) && $session['session_name'] !== session_name())
+		)
 		{
 			$this->leave_session();
 			$this->_account_lid = null;
@@ -1124,6 +1132,8 @@ class Sessions
 			'session_action'	=> $_SERVER['REDIRECT_URL'],
 			'session_flags'		=> $session_flags,
 			'user_agent'		=> md5(\Sanitizer::get_var('HTTP_USER_AGENT', 'string', 'SERVER')),
+			// the session name it belongs to, see verify()
+			'session_name'		=> session_name(),
 			// we need the install-id to differ between serveral installs shareing one tmp-dir
 			'session_install_id'	=> $this->serverSettings['install_id']
 		);

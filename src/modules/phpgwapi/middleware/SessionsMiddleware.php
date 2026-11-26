@@ -101,24 +101,44 @@ class SessionsMiddleware implements MiddlewareInterface
 		}
 		else if (!$verified)
 		{
-			if ($currentApp == 'bookingfrontend')
+			/*
+			 * A frontend's guest login serves a request only on that frontend's own route.
+			 * Named by the menuaction alone it would log anyone in as the guest and run this
+			 * route's backend handler (/home/?menuaction=bookingfrontend.a.b), or on the root
+			 * route a backend class of that module, under the backend's session name.
+			 * A link to a frontend page on the root route is sent to the frontend's own route,
+			 * with a ?bookingfrontendsession= kept: that route takes it anyway
+			 */
+			$guest_frontend = $currentApp === $_currentApp ? $currentApp : '';
+
+			if (
+				in_array($this->routePath, array('/', '/index.php'), true)
+				&& in_array($currentApp, Sessions::GUEST_FRONTENDS, true)
+			)
+			{
+				$query = $_GET;
+				unset($query['click_history'], $query['sessionid'], $query[session_name()], $query['kp3']);
+				\phpgw::redirect_link("/{$currentApp}/", $query);
+			}
+
+			if ($guest_frontend == 'bookingfrontend')
 			{
 				\App\modules\bookingfrontend\helpers\LoginHelper::process();
 				return $handler->handle($request);
 			}
-			if ($currentApp == 'eventplannerfrontend')
+			if ($guest_frontend == 'eventplannerfrontend')
 			{
 				\App\modules\eventplannerfrontend\helpers\LoginHelper::process();
 				return $handler->handle($request);
 			}
 
-			if ($currentApp == 'activitycalendarfrontend')
+			if ($guest_frontend == 'activitycalendarfrontend')
 			{
 				\App\modules\activitycalendarfrontend\helpers\LoginHelper::process();
 				return $handler->handle($request);
 			}
 
-			if ($currentApp == 'registration')
+			if ($guest_frontend == 'registration')
 			{
 				\App\modules\registration\helpers\LoginHelper::process();
 				return $handler->handle($request);

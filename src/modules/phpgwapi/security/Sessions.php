@@ -132,15 +132,11 @@ class Sessions
 
 		if (!$this->_sessionid)
 		{
-			// Check for standard session ID in GET/POST
+			// Check for standard session ID in GET/POST. On a bookingfrontend route the session
+			// name is bookingfrontendsession, so this is also where the client's
+			// ?bookingfrontendsession= is read; no other route may take that parameter
 			$this->_sessionid = \Sanitizer::get_var(session_name(), 'string', 'GET')
 				?? \Sanitizer::get_var(session_name(), 'string', 'POST');
-
-			// Check for bookingfrontendsession parameter in GET for special frontend use cases
-			if (!$this->_sessionid && \Sanitizer::get_var('bookingfrontendsession', 'string', 'GET'))
-			{
-				$this->_sessionid = \Sanitizer::get_var('bookingfrontendsession', 'string', 'GET');
-			}
 		}
 	}
 
@@ -195,6 +191,25 @@ class Sessions
 	public function get_session_id()
 	{
 		return $this->_sessionid;
+	}
+
+	/**
+	 * The session id the bookingfrontend client passes as ?bookingfrontendsession=
+	 * (the Next server-side fetches and the links to the legacy bookingfrontend pages)
+	 *
+	 * Honoured only when this request runs under the bookingfrontend's own session name,
+	 * i.e. on a /bookingfrontend route, where the parameter is just that session's name.
+	 * On any other route it would let a citizen's session authenticate the backend
+	 *
+	 * @return string the id, or '' when absent or not honoured on this route
+	 */
+	public function get_bookingfrontend_session_param(): string
+	{
+		if (session_name() !== 'bookingfrontendsession')
+		{
+			return '';
+		}
+		return (string)\Sanitizer::get_var('bookingfrontendsession', 'string', 'GET');
 	}
 
 	public function set_session_id($sessionid)
@@ -455,12 +470,6 @@ class Sessions
 		if (empty($sessionid) || !$sessionid)
 		{
 			$sessionid = $this->get_session_id();
-
-			// Additional check for bookingfrontendsession parameter if no session ID found
-			if (!$sessionid && \Sanitizer::get_var('bookingfrontendsession', 'string', 'GET'))
-			{
-				$sessionid = \Sanitizer::get_var('bookingfrontendsession', 'string', 'GET');
-			}
 		}
 
 		if (!$sessionid)

@@ -69,12 +69,8 @@ class SessionsMiddleware implements MiddlewareInterface
 		$this->read_initial_settings($currentApp, $_currentApp);
 		$sessions = Sessions::getInstance();
 		$flags = Settings::getInstance()->get('flags');
-		// If bookingfrontendsession is present, use it for verification
-		$sessionid = '';
-		// Check if bookingfrontendsession parameter is provided in GET
-		if (Sanitizer::get_var('bookingfrontendsession', 'string', 'GET')) {
-			$sessionid = Sanitizer::get_var('bookingfrontendsession', 'string', 'GET');
-		}
+		// On a bookingfrontend route, a ?bookingfrontendsession= from the client wins over the cookie
+		$sessionid = $sessions->get_bookingfrontend_session_param();
 		$verified = $sessions->verify($sessionid);
 		if(!$verified && !empty($_GET['api_mode']))
 		{

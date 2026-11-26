@@ -395,6 +395,21 @@ class Sessions
 		/* we kill this for security reasons */
 		//		unset($this->serverSettings['default_domain']);
 
+		/*
+		 * A login gets a session id of its own. The id the client arrived with may have been
+		 * handed to it by someone else (a link with ?sessionphpgwsessid=, a planted cookie),
+		 * who would then share the session. A frontend's guest keeps its id: it is anyone's
+		 */
+		if (
+			$session_flags == 'N'
+			&& !$this->guest_frontends_of($this->_account_lid)
+			&& session_status() === PHP_SESSION_ACTIVE
+			&& session_regenerate_id(true)
+		)
+		{
+			$this->_sessionid = session_id();
+		}
+
 		/* init the crypto object */
 		$this->_key = md5($this->_sessionid . $this->serverSettings['encryptkey']);
 		$this->_iv  = $this->serverSettings['mcrypt_iv'];

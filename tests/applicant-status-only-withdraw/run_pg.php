@@ -2,8 +2,9 @@
 
 /**
  * An applicant may only WITHDRAW an application (CANCELLED), PATCH /partials/{id} does not change its status, and
- * PATCH and PUT /partials/{id} change only an application still in the cart, NEWPARTIAL1 (operator rulings 2026-11-25:
- * «close both» and «Cart only»).
+ * PATCH and PUT /partials/{id} change only an application still in the cart, NEWPARTIAL1, and customer_ssn is the SESSION's:
+ * PATCH and PUT ignore one in the body, and the checkout and the Vipps payment stamp the session's on every line (operator
+ * rulings 2026-11-25: «close both», «Cart only» and «Also overwrite at checkout»).
  *
  *   HD_PG_PASS=... php tests/applicant-status-only-withdraw/run_pg.php
  *
@@ -51,6 +52,19 @@
  *      guard has read it is BLOCKED by the lock (lock_timeout 300 ms on the other connection), and the status is not changed
  *      under the writes.
  *   D  the sub-routes that write into an existing application by the same gate, as dispositions (see the rows).
+ *   K  identity, «Also overwrite at checkout». Writers of customer_ssn on a cart line: (1) PATCH/PUT/POST /partials ignore a body's
+ *      (the PATCH did write it before: its repository allowlist names it, so the controller drops it; the PUT's UPDATE
+ *      (ApplicationRepository::updateApplication) and the POST's INSERT name their columns and customer_ssn is not one, so they
+ *      need no strip: their rows are CONTROLS, green before this change too, and they are the pin: a body's ssn that ever reached
+ *      a column there turns KP3/KP4 red, see mutate.py ID13);
+ *      (2) updateApplicationsWithContactInfo(), which the checkout (finalize) and the Vipps payment (initiateVippsPayment, not
+ *      finalizing) both call: it stamps the session's ssn (NULL when anonymous) on EVERY line, the recurring organisation line
+ *      too (K1; its four organisation fields are still preserved). The ssn is read from the session (UserHelper::$ssn, set from
+ *      validate_ssn_login(): cached session data, test_ssn, the proxy's UID/OIDC_pid): a client-sent ssn in the checkout body, under
+ *      four spellings, is not read (KC10-KC12, KV5). The Vipps client is a STAND-IN (isConfigured/initiatePayment)
+ *      that records the ssn the database held at the moment payment was initiated; nothing calls Vipps. PATCH→checkout and
+ *      initiate→PATCH are composed (K1 and K2 as they were reached). NOT run: the Vipps CALLBACK (approveVippsPayment,
+ *      VippsService::approveApplications): read, it writes status/session_id only, so it works on the identity stored at initiate.
  *   S  source: the guards sit where they must (inside the transaction that writes; the lock is FOR UPDATE).
  *
  * Env: HD_PG_PASS (required) · HD_PG_HOST 127.0.0.1 · HD_PG_PORT 5435 · HD_PG_USER postgres ·
@@ -614,13 +628,16 @@ namespace
 		// (R1, «a secret holder's PATCH re-dates an ACCEPTED application», was PINNED here at 2693a54cf. The operator ruled
 		// «Cart only»: it is CLOSED, see group C.)
 
-		// PINNED, a RECORD (not ours to change here): the repository's $allowedFields also names the fields that say WHOSE an
-		// application is and who is billed. The cart owner's PATCH rewrites them (status was the only officer-owned field in it).
+		// «Also overwrite at checkout» (operator ruling 2026-11-25): the cart owner's PATCH no longer writes customer_ssn (group K has
+		// the rest). The fields that say who is BILLED are still PATCHable: PINNED, a RECORD (the PATCH adds no reach there, the
+		// checkout takes any checksum-valid number from the billing form).
 		$a = $makeApp(['status' => 'NEWPARTIAL1', 'session' => $session, 'ssn' => $ssn]);
 		[$code] = $patch($a['id'], ['customer_ssn' => '99999999999', 'customer_identifier_type' => 'organization_number', 'customer_organization_number' => '123456789']);
-		$check('P', 'P PINNED (RECORD, unchanged here): the cart owner\'s PATCH rewrites customer_ssn and customer_organization_number',
-			$code === 200 && $field($a['id'], 'customer_ssn') === '99999999999' && $field($a['id'], 'customer_organization_number') === '123456789',
-			"$code " . $field($a['id'], 'customer_ssn') . ' ' . $field($a['id'], 'customer_organization_number'));
+		$check('P', 'P a cart PATCH naming customer_ssn: 200, the stored ssn is unchanged (the owner\'s)',
+			$code === 200 && $field($a['id'], 'customer_ssn') === $ssn, "$code " . $field($a['id'], 'customer_ssn'));
+		$check('P', 'P PINNED (RECORD, unchanged here): the same PATCH still rewrites customer_organization_number (the org fields stay PATCHable)',
+			$field($a['id'], 'customer_identifier_type') === 'organization_number' && $field($a['id'], 'customer_organization_number') === '123456789',
+			$field($a['id'], 'customer_identifier_type') . ' ' . $field($a['id'], 'customer_organization_number'));
 
 		// ================= U: the other routes that take the application's data ====================================
 		$a = $makeApp(['status' => 'NEWPARTIAL1', 'session' => $session]);
@@ -852,6 +869,274 @@ namespace
 			$check('I', "I ApplicationService::patchApplicationMainData(['status' => '$internal']) (the checkout, the Vipps finalisation) still writes it", $statusOf($a['id']) === $internal, $statusOf($a['id']));
 		}
 
+		// ================= K: identity, «Also overwrite at checkout» ===================================================
+		// customer_ssn is the SESSION's: no body writes it (PATCH/PUT/POST /partials), and the checkout and the Vipps payment
+		// stamp the session's on every line. KC = the checkout's writer (updateApplicationsWithContactInfo, finalize), KV = the
+		// Vipps payment, KP = PATCH/PUT/POST, KX = composed. Rows marked CONTROL are green before this change too: they show the
+		// instrument sees a write and that the unchanged paths are unchanged, they are not evidence of the fix.
+		// (51030's «K1» is the recurring organisation line that the checkout used to leave with whatever ssn it held; «K2» is the
+		// Vipps window between initiate and callback.)
+		$Sessions = \App\modules\phpgwapi\security\Sessions::class;
+		$cartSession = $Sessions::$id;
+		$otherSsn = '99999999999';
+		$kn = 0;
+		/** A checkout acts on EVERY NEWPARTIAL1 line of its session, and the groups above leave many in the harness's one session. */
+		$freshSession = static function () use (&$kn, $Sessions): string {
+			return $Sessions::$id = 'status-harness-K' . ++$kn;
+		};
+		/** One cart line holding $stored as its ssn. $kind: plain (ssn type), org-recurring (K1's line), recurring-ssn, org (not recurring). */
+		$kLine = static function (string $sess, ?string $stored, string $kind = 'plain') use ($makeApp, $peer): array {
+			$a = $makeApp(['status' => 'NEWPARTIAL1', 'session' => $sess, 'ssn' => $stored]);
+			$recurring = json_encode(['repeat_until' => '2099-12-31', 'field_interval' => 1]);
+			$set = match ($kind) {
+				'org-recurring' => ['organization_number', '994239929', 'Arrangør AS', $recurring],
+				'recurring-ssn' => ['ssn', '', null, $recurring],
+				'org' => ['organization_number', '994239929', 'Arrangør AS', null],
+				default => null,
+			};
+			if ($set !== null)
+			{
+				$peer->prepare('UPDATE bb_application SET customer_identifier_type = ?, customer_organization_number = ?, customer_organization_name = ?,
+					recurring_info = ? WHERE id = ?')->execute([...$set, $a['id']]);
+			}
+			return $a;
+		};
+		$identity = static fn(int $id): array => $peer->query("SELECT customer_ssn, customer_identifier_type AS type, customer_organization_number AS orgnr,
+			customer_organization_name AS orgname, contact_name, session_id, status, recurring_info FROM bb_application WHERE id = $id")->fetch(PDO::FETCH_ASSOC);
+		/** The billing form a checkout posts; the type is SSN unless said, so a preserved organisation field is told from an overwritten one. */
+		$formData = static fn(array $over = []) => $over + [
+			'contactName' => 'Kari Skjema', 'contactEmail' => 'kari@example.invalid', 'contactPhone' => '12345678', 'street' => 'Skjemagata 2',
+			'zipCode' => '0002', 'city' => 'Bergen', 'organizerName' => 'Skjema-arrangør', 'customerType' => 'ssn', 'eventTitle' => 'tittel',
+		];
+		/** An ssn the CLIENT sends in the billing form, under every spelling a form could carry: never read, the session's is stamped. */
+		$sent = ['customer_ssn' => $otherSsn, 'customerSsn' => $otherSsn, 'customerSSN' => $otherSsn, 'ssn' => $otherSsn];
+		/** The writer the checkout (finalize) and the Vipps payment (not) share: null, or what it threw. $over = more fields in the form. */
+		$stamp = static function (string $sess, bool $finalize, array $over = []) use ($service, $formData): ?string {
+			try
+			{
+				$service->updateApplicationsWithContactInfo($sess, $formData($over), $finalize);
+				return null;
+			}
+			catch (Throwable $e)
+			{
+				return get_class($e) . ': ' . $e->getMessage();
+			}
+		};
+		$orgKept = static fn(array $i): bool => $i['type'] === 'organization_number' && $i['orgnr'] === '994239929' && $i['orgname'] === 'Arrangør AS' && $i['recurring_info'] !== null;
+
+		// ---- KC: the checkout's writer
+		$setLogin(true);
+		$s = $freshSession();
+		$a = $kLine($s, $otherSsn);
+		$err = $stamp($s, true);
+		$i = $identity($a['id']);
+		$check('K', 'KC1 CONTROL plain checkout, logged in: a line holding another ssn gets the session\'s; the form is stored and the line leaves the cart (so the checkout DID run)',
+			$err === null && $i['customer_ssn'] === $ssn && $i['contact_name'] === 'Kari Skjema' && $i['session_id'] === null, "$err " . $show($i));
+		$setLogin(false);
+		$s = $freshSession();
+		$a = $kLine($s, $otherSsn);
+		$err = $stamp($s, true);
+		$i = $identity($a['id']);
+		$check('K', 'KC2 CONTROL plain checkout, anonymous: the stored ssn becomes NULL (the session has none)', $err === null && $i['customer_ssn'] === null && $i['session_id'] === null, "$err " . $show($i));
+		$setLogin(true);
+		$s = $freshSession();
+		$a = $kLine($s, null);
+		$err = $stamp($s, true);
+		$i = $identity($a['id']);
+		$check('K', 'KC3 CONTROL plain checkout, logged in, no ssn stored: the session\'s is stamped', $err === null && $i['customer_ssn'] === $ssn, "$err " . $show($i));
+		$s = $freshSession();
+		$a = $kLine($s, $otherSsn, 'recurring-ssn');
+		$err = $stamp($s, true);
+		$i = $identity($a['id']);
+		$check('K', 'KC4 CONTROL a recurring line of type ssn (not organization_number) is overwritten as before: the session\'s ssn, the billing form\'s type',
+			$err === null && $i['customer_ssn'] === $ssn && $i['type'] === 'ssn' && $i['session_id'] === null, "$err " . $show($i));
+		$s = $freshSession();
+		$a = $kLine($s, $otherSsn, 'org');
+		$err = $stamp($s, true);
+		$i = $identity($a['id']);
+		$check('K', 'KC5 CONTROL an organization_number line that is NOT recurring is overwritten as before: the session\'s ssn, the form\'s type, no organisation number',
+			$err === null && $i['customer_ssn'] === $ssn && $i['type'] === 'ssn' && $i['orgnr'] === null && $i['orgname'] === null, "$err " . $show($i));
+
+		// K1: the recurring organisation line. The preserve-branch keeps the four organisation fields; the ssn is the session's.
+		$s = $freshSession();
+		$a = $kLine($s, $otherSsn, 'org-recurring');
+		$err = $stamp($s, true);
+		$i = $identity($a['id']);
+		$check('K', 'KC6 K1: a recurring organization_number line whose stored ssn is another one: after the checkout the ssn is the SESSION\'s, the four organisation fields and recurring_info are as they were, the form\'s contact is stored',
+			$err === null && $i['customer_ssn'] === $ssn && $orgKept($i) && $i['contact_name'] === 'Kari Skjema' && $i['session_id'] === null, "$err " . $show($i));
+		$setLogin(false);
+		$s = $freshSession();
+		$a = $kLine($s, $otherSsn, 'org-recurring');
+		$err = $stamp($s, true);
+		$i = $identity($a['id']);
+		$check('K', 'KC7 K1, anonymous: the stored ssn becomes NULL, the organisation fields are kept', $err === null && $i['customer_ssn'] === null && $orgKept($i) && $i['session_id'] === null, "$err " . $show($i));
+		$setLogin(true);
+		$s = $freshSession();
+		$a = $kLine($s, null, 'org-recurring');
+		$err = $stamp($s, true);
+		$i = $identity($a['id']);
+		$check('K', 'KC8 K1, no ssn stored (the live 2026-11-18 cart\'s lines 85060/85063): the session\'s is stamped, like their same-cart siblings', $err === null && $i['customer_ssn'] === $ssn && $orgKept($i), "$err " . $show($i));
+		$s = $freshSession();
+		$plain = $kLine($s, $otherSsn);
+		$k1 = $kLine($s, '88888888888', 'org-recurring');
+		$err = $stamp($s, true);
+		$ip = $identity($plain['id']);
+		$ik = $identity($k1['id']);
+		$check('K', 'KC9 one cart with a plain line and a K1 line: ONE checkout gives both the session\'s ssn; the plain line\'s organisation fields follow the form (type ssn, no number), the K1 line keeps its own',
+			$err === null && $ip['customer_ssn'] === $ssn && $ip['type'] === 'ssn' && $ip['orgnr'] === null && $ik['customer_ssn'] === $ssn && $orgKept($ik), "$err " . $show([$ip, $ik]));
+
+		// The ssn is the SESSION's: an ssn the client puts in the billing form (four spellings at once) is never read. KC10 and KC11 are
+		// CONTROLS (the checkout never read one: green before this change too); KC12 is K1's line, red before it for its own reason.
+		$setLogin(true);
+		$s = $freshSession();
+		$a = $kLine($s, null);
+		$err = $stamp($s, true, $sent);
+		$i = $identity($a['id']);
+		$check('K', 'KC10 CONTROL a client-sent ssn (customer_ssn, customerSsn, customerSSN, ssn) in the checkout body, logged in: the stored ssn is the SESSION\'s, not the sent one',
+			$err === null && $i['customer_ssn'] === $ssn && $i['session_id'] === null, "$err " . $show($i));
+		$setLogin(false);
+		$s = $freshSession();
+		$a = $kLine($s, null);
+		$err = $stamp($s, true, $sent);
+		$i = $identity($a['id']);
+		$check('K', 'KC11 CONTROL a client-sent ssn in the checkout body, ANONYMOUS: the stored ssn is NULL: nobody gets an ssn by sending one', $err === null && $i['customer_ssn'] === null && $i['session_id'] === null, "$err " . $show($i));
+		$setLogin(true);
+		$s = $freshSession();
+		$a = $kLine($s, $otherSsn, 'org-recurring');
+		$err = $stamp($s, true, $sent);
+		$i = $identity($a['id']);
+		$check('K', 'KC12 a client-sent ssn in the checkout body on a K1 line holding another ssn: the stored ssn is the SESSION\'s, the organisation fields are kept', $err === null && $i['customer_ssn'] === $ssn && $orgKept($i), "$err " . $show($i));
+
+		// KX: K1 as it was REACHED: a PATCH puts a line into K1's branch (org type + recurring: both in the allowlist), then the checkout.
+		$s = $freshSession();
+		$a = $kLine($s, null);
+		[$code] = $patch($a['id'], ['customer_ssn' => $otherSsn, 'customer_identifier_type' => 'organization_number', 'customer_organization_number' => '994239929',
+			'recurring_info' => ['repeat_until' => '2099-12-31', 'field_interval' => 1]]);
+		$armed = $identity($a['id']);
+		$check('K', 'KX1 CONTROL the PATCH arms K1\'s branch by itself (200; stored type organization_number and recurring_info set), so KX2 goes through it and not through the plain branch',
+			$code === 200 && $armed['type'] === 'organization_number' && $armed['orgnr'] === '994239929' && $armed['recurring_info'] !== null, "$code " . $show($armed));
+		$err = $stamp($s, true);
+		$i = $identity($a['id']);
+		$check('K', 'KX2 K1 composed: PATCH (naming customer_ssn) then checkout: the stored ssn is the SESSION\'s, not the PATCHed one; the branch ran (the PATCHed organisation number survives the form\'s type ssn)',
+			$err === null && $i['customer_ssn'] === $ssn && $i['orgnr'] === '994239929' && $i['type'] === 'organization_number', "$err " . $show($i));
+
+		// ---- KV: the Vipps payment. The client is a stand-in: it records the ssn the database holds when payment is initiated.
+		$vipps = new class($peer) {
+			/** @var array<int, array{ids: array, stored_ssn_at_call: array}> */
+			public array $calls = [];
+
+			public function __construct(private PDO $peer) {}
+
+			public function isConfigured(): bool
+			{
+				return true;
+			}
+
+			public function initiatePayment(array $applicationIds): array
+			{
+				$stored = [];
+				foreach ($applicationIds as $id)
+				{
+					$stored[$id] = $this->peer->query('SELECT customer_ssn FROM bb_application WHERE id = ' . (int)$id)->fetchColumn();
+				}
+				$this->calls[] = ['ids' => $applicationIds, 'stored_ssn_at_call' => $stored];
+
+				return ['url' => 'https://vipps.invalid/pay', 'orderId' => 'harness-order'];
+			}
+		};
+		$checkoutController = status_make(\App\modules\bookingfrontend\controllers\applications\CheckoutController::class,
+			['applicationService' => $service, 'vippsService' => $vipps]);
+		$initiate = static function (array $data) use ($call, $checkoutController): array {
+			try
+			{
+				return $call($checkoutController, 'initiateVippsPayment', 'POST', '/bookingfrontend/applications/partials/vipps-payment', $data, [], []);
+			}
+			catch (Throwable $e)
+			{
+				return [0, get_class($e) . ': ' . $e->getMessage()];
+			}
+		};
+		$s = $freshSession();
+		$a = $kLine($s, $otherSsn, 'org-recurring');
+		$err = $stamp($s, false);
+		$i = $identity($a['id']);
+		$check('K', 'KV1 the Vipps payment\'s call (not finalizing) on a K1 line: the ssn is the session\'s, the organisation fields are kept, the line STAYS in the cart (NEWPARTIAL1, session kept). The controller refuses a recurring cart before this, so this is the writer alone',
+			$err === null && $i['customer_ssn'] === $ssn && $orgKept($i) && $i['session_id'] === $s && $i['status'] === 'NEWPARTIAL1', "$err " . $show($i));
+		$s = $freshSession();
+		$a = $kLine($s, $otherSsn);
+		[$code, $body] = $initiate($formData());
+		$i = $identity($a['id']);
+		$check('K', 'KV2 CONTROL initiateVippsPayment (the real controller, stub Vipps), no direct-booking line: 200, the line holds the session\'s ssn and STAYS in the cart',
+			$code === 200 && ($body['success'] ?? null) === true && ($body['normal_applications_submitted'] ?? null) === 1 && $i['customer_ssn'] === $ssn
+			&& $i['session_id'] === $s && $i['status'] === 'NEWPARTIAL1', "$code " . $show($body) . ' ' . $show($i));
+		[$code] = $patch($a['id'], ['customer_ssn' => $otherSsn, 'name' => 'etter initiate']);
+		$i = $identity($a['id']);
+		$check('K', 'KV3 K2 composed: after the initiate a PATCH naming customer_ssn is 200, the stored ssn is still the session\'s (what the callback works on), the rest of the patch is saved',
+			$code === 200 && $i['customer_ssn'] === $ssn && $field($a['id'], 'name') === 'etter initiate', "$code " . $show($i));
+		// a direct-booking line with a price, so the payment is really initiated (the stand-in is reached)
+		$resDirect = (int)$peer->query("INSERT INTO bb_resource (name, activity_id, active, simple_booking, direct_booking)
+			VALUES ('direct resource', $activity, 1, 1, 1) RETURNING id")->fetchColumn();
+		$peer->exec("INSERT INTO bb_building_resource (building_id, resource_id) VALUES ($building, $resDirect)");
+		$mapping = (int)$peer->query("INSERT INTO bb_article_mapping (article_cat_id, article_id, article_code, unit, tax_code)
+			VALUES (1, $resDirect, 'HARNESS', 'hour', 0) RETURNING id")->fetchColumn();
+		$s = $freshSession();
+		$a = $kLine($s, $otherSsn);
+		$peer->exec("UPDATE bb_application_resource SET resource_id = $resDirect WHERE application_id = {$a['id']}");
+		$peer->exec("UPDATE bb_purchase_order_line SET article_mapping_id = $mapping WHERE order_id IN (SELECT id FROM bb_purchase_order WHERE application_id = {$a['id']})");
+		$vipps->calls = [];
+		[$code, $body] = $initiate($formData());
+		$call0 = $vipps->calls[0] ?? null;
+		$check('K', 'KV4 a priced direct-booking line: the payment IS initiated (the stand-in is reached once, for that application) and at that moment the stored ssn is the session\'s: stamped BEFORE the payment, not after',
+			$code === 200 && ($body['redirect_url'] ?? null) === 'https://vipps.invalid/pay' && count($vipps->calls) === 1 && $call0 !== null
+			&& $call0['ids'] == [$a['id']] && ($call0['stored_ssn_at_call'][$a['id']] ?? null) === $ssn, "$code " . $show($body) . ' ' . $show($vipps->calls));
+
+		// the same through the real controller, a client-sent ssn in the body of the payment request: logged in, then anonymous
+		foreach ([true, false] as $loggedIn)
+		{
+			$setLogin($loggedIn);
+			$s = $freshSession();
+			$a = $kLine($s, $otherSsn);
+			[$code, $body] = $initiate($formData($sent));
+			$i = $identity($a['id']);
+			$check('K', 'KV5 CONTROL initiateVippsPayment with a client-sent ssn in the body, ' . ($loggedIn ? 'logged in: the stored ssn is the session\'s' : 'anonymous: the stored ssn is NULL'),
+				$code === 200 && $i['customer_ssn'] === ($loggedIn ? $ssn : null) && $i['session_id'] === $s, "$code " . $show($body) . ' ' . $show($i));
+		}
+		$setLogin(false);
+
+		// ---- KP: PATCH / PUT / POST /partials. The PATCH wrote customer_ssn before; the PUT and the POST never did (controls).
+		$kpCase = 0;
+		foreach ([['session', $ssn], ['session', null], ['secret', $ssn], ['secret', null], ['owner', $ssn]] as [$gate, $stored])
+		{
+			$setLogin($gate === 'owner');
+			$sess = $freshSession();
+			$a = $makeApp(['status' => 'NEWPARTIAL1', 'session' => $gate === 'session' ? $sess : null, 'ssn' => $stored]);
+			$sec = $gate === 'secret' ? $a['secret'] : null;
+			foreach ([$otherSsn, '', null] as $value)
+			{
+				$name = 'kp-' . ++$kpCase;
+				[$code] = $patch($a['id'], ['customer_ssn' => $value, 'name' => $name], $sec);
+				$check('K', 'KP1 PATCH via the ' . $gate . ' naming customer_ssn ' . $show($value) . ' on a line holding ' . $show($stored) . ': 200, the stored ssn is unchanged, the rest of the patch is saved',
+					$code === 200 && $field($a['id'], 'customer_ssn') === $stored && $field($a['id'], 'name') === $name, "$code " . $show($field($a['id'], 'customer_ssn')));
+			}
+			$name = 'kp-' . ++$kpCase;
+			[$code] = $patch($a['id'], ['customer_ssn' => $otherSsn], $sec);
+			$check('K', 'KP2 PATCH via the ' . $gate . ' whose body is ONLY customer_ssn, on a line holding ' . $show($stored) . ': 200, unchanged', $code === 200 && $field($a['id'], 'customer_ssn') === $stored, "$code " . $show($field($a['id'], 'customer_ssn')));
+		}
+		$setLogin(false);
+		$sess = $freshSession();
+		$a = $makeApp(['status' => 'NEWPARTIAL1', 'session' => $sess, 'ssn' => $ssn]);
+		[$code] = $putPartial($a['id'], $putBody($a['id'], $sess, ['customer_ssn' => $otherSsn, 'name' => 'put-kp']));
+		$check('K', 'KP3 CONTROL PUT naming customer_ssn: 200, the name saved, the stored ssn unchanged (green before this change too: the PUT\'s UPDATE has no such column, so no strip is needed; THIS ROW is the pin, it goes red if a body\'s ssn ever reaches a column there)',
+			$code === 200 && $field($a['id'], 'name') === 'put-kp' && $field($a['id'], 'customer_ssn') === $ssn, "$code " . $show($field($a['id'], 'customer_ssn')));
+		[$code, $body] = $call($controller, 'createPartial', 'POST', '/bookingfrontend/applications/partials', [
+			'customer_ssn' => $otherSsn, 'building_id' => $building, 'activity_id' => $activity, 'name' => 'created with a ssn', 'organizer' => 'x',
+			'resources' => [$resOpen], 'dates' => [['from_' => '2099-04-01 10:00:00', 'to_' => '2099-04-01 11:00:00']],
+		], [], []);
+		$newId = (int)($body['id'] ?? 0);
+		$check('K', 'KP4 CONTROL POST /partials naming customer_ssn: 201, the stored ssn is NULL (green before this change too: the INSERT has no such column)',
+			$code === 201 && $newId > 0 && $field($newId, 'customer_ssn') === null, "$code " . $show($body));
+		$Sessions::$id = $cartSession;
+
 		// ================= S: source ================================================================================
 		$cc = (string)file_get_contents("$root/src/modules/bookingfrontend/controllers/applications/CommentsController.php");
 		$repo = (string)file_get_contents("$root/src/modules/bookingfrontend/repositories/ApplicationRepository.php");
@@ -887,6 +1172,10 @@ namespace
 		$fn = (int)strpos($repo, 'public function lockApplicationInCart(');
 		$check('S', 'S the repository\'s guard is a locked read: SELECT status ... FOR UPDATE',
 			$fn > 0 && preg_match('/SELECT status FROM bb_application WHERE id = :id FOR UPDATE/', substr($repo, $fn, 600)) === 1);
+		// «Also overwrite at checkout». The PATCH's strip and the checkout's stamp are judged by what they DO (group K), not by how they
+		// are spelled; the PUT needs no strip (KP3). What stays pinned by text is that the allowlist the checkout writes through is whole.
+		$check('S', "S the repository's \$allowedFields still names 'customer_ssn' (the checkout stamps the session's through it)",
+			preg_match("/'parent_id', 'customer_ssn',/", $repo) === 1);
 		$check('S', 'S both controller methods answer NotInCartException with 403',
 			substr_count($ctl, "catch (NotInCartException \$e) {\n            return ResponseHelper::sendErrorResponse(['error' => \$e->getMessage()], 403);") === 2);
 

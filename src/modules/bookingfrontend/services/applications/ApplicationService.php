@@ -555,14 +555,16 @@ class ApplicationService
                     isset($application['customer_identifier_type']) &&
                     $application['customer_identifier_type'] === 'organization_number') {
 
-                    // Preserve existing organization data for recurring applications
+                    // Preserve existing organization data for recurring applications: the four organization fields.
+                    // customer_ssn is NOT one of them: it is the personal number of whoever is checking out, set above
+                    // from the session (NULL when anonymous) on every line, this one too, so what is stored there is
+                    // never a value an earlier request put on the line (operator ruling 2026-11-25).
                     unset($updateData['customer_identifier_type']);
                     unset($updateData['customer_organization_number']);
                     unset($updateData['customer_organization_name']);
                     unset($updateData['customer_organization_id']);
-                    unset($updateData['customer_ssn']);
 
-                    error_log("RECURRING APP DEBUG: Preserving org data for app {$application['id']}, removed customer fields from update data");
+                    error_log("RECURRING APP DEBUG: Preserving org data for app {$application['id']}, removed the organization fields from update data (customer_ssn is stamped from the session)");
                     error_log("RECURRING APP DEBUG: updateData keys after unset: " . implode(', ', array_keys($updateData)));
                 } else {
                     error_log("RECURRING APP DEBUG: App {$application['id']} - recurring_info: " . (!empty($application['recurring_info']) ? 'yes' : 'no') .

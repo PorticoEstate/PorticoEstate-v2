@@ -928,6 +928,14 @@ class ApplicationController extends DocumentController
             // Ignored, not refused, so a client that still sends one keeps the rest of its patch.
             unset($data['status']);
 
+            // Nor does it say whose application this is: customer_ssn is the SESSION's, stamped by the checkout and by the
+            // Vipps payment (ApplicationService::updateApplicationsWithContactInfo), never taken from a body (operator
+            // ruling 2026-11-25). Dropped HERE for the same reason as the status: the repository's $allowedFields keeps
+            // 'customer_ssn' because that same method is what writes the session's. Ignored, not refused, as above.
+            // (updatePartial, the PUT, needs no such line: the UPDATE in ApplicationRepository::updateApplication names
+            // its columns and customer_ssn is not one of them.)
+            unset($data['customer_ssn']);
+
             // PATCH only links to an application the caller may modify, by the same check as above, or to none
             // (null). Any other parent_id is refused before anything is changed, with one answer for every case.
             if (is_array($data) && array_key_exists('parent_id', $data) && $data['parent_id'] !== null) {

@@ -71,6 +71,17 @@ class Sessions
 	private $Log;
 	private $_history_id;
 
+	/**
+	 * The frontends that log every visitor in as a guest account of their own:
+	 * each one's LoginHelper creates the session with its config's anonymous_user
+	 */
+	public const GUEST_FRONTENDS = array(
+		'activitycalendarfrontend',
+		'bookingfrontend',
+		'eventplannerfrontend',
+		'registration',
+	);
+
 	private static $instance;
 	private static $sort_by;
 	private static $order_by;
@@ -490,6 +501,16 @@ class Sessions
 		$lid_data = explode('#', $session['session_lid']);
 		$this->_account_lid = $lid_data[0];
 
+		// a frontend's guest session never authenticates the backend, however its id arrives
+		if (!$this->is_allowed_on_this_route($this->_account_lid))
+		{
+			$this->leave_session();
+			$this->_account_lid = null;
+			$this->_session_flags = null;
+			$this->cd_reason = 2;
+			return false;
+		}
+
 		if (!in_array($this->serverSettings['auth_type'], array('ntlm', 'customsso'))) //Timeout make no sense for SSO
 		{
 			$timeout = time() - $this->serverSettings['sessions_timeout'];
@@ -722,6 +743,77 @@ class Sessions
 		}
 		$this->_verified = true;
 		return true;
+	}
+
+	/**
+	 * Whether a session for this account may be verified on the route of this request
+	 *
+	 * A frontend's guest account (its anonymous_user) is held by every visitor of that
+	 * frontend, anonymous or logged in as a citizen, and its session id is handed out to
+	 * anyone. So such a session belongs to that frontend's own routes only: never to the
+	 * backend, nor to another frontend. The route's frontend is flags['custom_frontend'],
+	 * which SessionsMiddleware takes from the matched route pattern, never from the query
+	 *
+	 * @param string $account_lid the account the session was created for
+	 *
+	 * @return bool
+	 */
+	private function is_allowed_on_this_route(string $account_lid): bool
+	{
+		$guest_of = $this->guest_frontends_of($account_lid);
+		if (!$guest_of)
+		{
+			return true;
+		}
+
+		$flags = Settings::getInstance()->get('flags');
+		$route_frontend = isset($flags['custom_frontend']) ? (string)$flags['custom_frontend'] : '';
+
+		return $route_frontend !== '' && in_array($route_frontend, $guest_of, true);
+	}
+
+	/**
+	 * The frontends that log their visitors in as this account
+	 *
+	 * Read from the same config each frontend's LoginHelper logs its guest in with
+	 *
+	 * @param string $account_lid
+	 *
+	 * @return array frontend names, empty when the account is no frontend's guest
+	 */
+	private function guest_frontends_of(string $account_lid): array
+	{
+		$frontends = array();
+		foreach (self::GUEST_FRONTENDS as $frontend)
+		{
+			$config = (new \App\modules\phpgwapi\services\Config($frontend))->read();
+			$guest = isset($config['anonymous_user']) ? explode('#', (string)$config['anonymous_user'])[0] : '';
+			if ($guest !== '' && $guest === $account_lid)
+			{
+				$frontends[] = $frontend;
+			}
+		}
+		return $frontends;
+	}
+
+	/**
+	 * Go on with this request on a new, empty session, leaving the current one unchanged
+	 *
+	 * The current one is a guest session that may not be used here, and a login later in
+	 * this request creates its session under the active id: it must not be the guest's,
+	 * which its holder would then share
+	 *
+	 * @return void
+	 */
+	private function leave_session(): void
+	{
+		if (session_status() === PHP_SESSION_ACTIVE)
+		{
+			session_abort();
+		}
+		session_id(session_create_id());
+		session_start();
+		$this->_sessionid = session_id();
 	}
 
 	/**

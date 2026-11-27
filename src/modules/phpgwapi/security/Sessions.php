@@ -400,16 +400,31 @@ class Sessions
 		/*
 		 * A login gets a session id of its own. The id the client arrived with may have been
 		 * handed to it by someone else (a link with ?sessionphpgwsessid=, a planted cookie),
-		 * who would then share the session. A frontend's guest keeps its id: it is anyone's
+		 * who would then share the session. A frontend's guest keeps its id: it is anyone's.
+		 * A login that cannot get a new id is refused: it is never registered under the old one
 		 */
 		if (
 			$session_flags == 'N'
 			&& !$this->guest_frontends_of($this->_account_lid)
-			&& session_status() === PHP_SESSION_ACTIVE
-			&& session_regenerate_id(true)
+			&& !$this->start_session_under_new_id()
 		)
 		{
-			$this->_sessionid = session_id();
+			// Same answer as a failed authentication: the login page's "bad login or password", or the API's 401
+			$this->reason		= 'no new session id';
+			$this->cd_reason	= 5;
+
+			// Not in the access log: its failed logins count towards blocking the user, and this one had the right password
+			if (is_object($this->Log))
+			{
+				$this->Log->message(array(
+					'text' => 'W-LoginFailure, account loginid %1 got no new session id, login refused',
+					'p1'   => $this->_account_lid,
+					'line' => __LINE__,
+					'file' => __FILE__
+				));
+				$this->Log->commit();
+			}
+			return false;
 		}
 
 		/* init the crypto object */
@@ -820,6 +835,51 @@ class Sessions
 			}
 		}
 		return $frontends;
+	}
+
+	/**
+	 * Put this request's session under an id this server has just made up
+	 *
+	 * Rotates the active session; when none is active, starts one on a new id. True only when a
+	 * session is active afterwards under an id other than the one the request came with:
+	 * a regenerate that fails (headers already sent), a session that cannot be started, and an
+	 * id that did not change all count as no new id
+	 *
+	 * @return bool did the session get a new id?
+	 */
+	private function start_session_under_new_id(): bool
+	{
+		$old_ids = array_filter(
+			array_unique(array((string) $this->_sessionid, (string) session_id())),
+			static function ($id)
+			{
+				return $id !== '';
+			}
+		);
+
+		if (session_status() === PHP_SESSION_ACTIVE)
+		{
+			$done = session_regenerate_id(true);
+		}
+		else
+		{
+			session_id(session_create_id());
+			$done = session_start();
+		}
+
+		$new_id = (string) session_id();
+		if (
+			!$done
+			|| session_status() !== PHP_SESSION_ACTIVE
+			|| $new_id === ''
+			|| in_array($new_id, $old_ids, true)
+		)
+		{
+			return false;
+		}
+
+		$this->_sessionid = $new_id;
+		return true;
 	}
 
 	/**

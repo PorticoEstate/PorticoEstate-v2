@@ -505,11 +505,12 @@ class Sessions
 		 * A frontend's guest session never authenticates the backend, however its id arrives.
 		 * Nor does any session under another session name than the one it was created under:
 		 * a SOAP client's or a frontend's session is minted for anyone on a public URL.
-		 * A session from before the name was recorded carries none, and is let through
+		 * A session that carries no name (from before it was recorded, or minted by a node that
+		 * does not record it) is refused too: the code is the barrier, not a purge of the store
 		 */
 		if (
 			!$this->is_allowed_on_this_route($this->_account_lid)
-			|| (isset($session['session_name']) && $session['session_name'] !== session_name())
+			|| !isset($session['session_name']) || $session['session_name'] !== session_name()
 		)
 		{
 			$this->leave_session();

@@ -167,17 +167,37 @@
 }
 
 // The closing time at the foot of the time axis (#1537). FullCalendar labels a slot only while it starts before
-// slotMaxTime, so the closing time gets no label of its own. It is drawn here, in a band under the grid's bottom line,
-// the way FullCalendar draws each slot label in the row under its line. The band follows the calendar in the flow, so
-// nothing above it moves: only the wrapper grows, by one label line (it inherits the slot labels' line-height).
-// The axis column is 61px wide with a 4.5px cushion, and the calendar starts 2px inside the wrapper. Measured live in
-// Chrome 157 at 1280 and 375, in the week and day views: the text right-aligns to the same edge as the slot labels.
+// slotMaxTime, so the closing time gets no label of its own. It is drawn here, as one more cell of the axis column hung
+// under the grid's bottom line, the way FullCalendar draws each slot label in the row under its line. The band follows
+// the calendar in the flow, so nothing above it moves: only the wrapper grows, by one label line (it inherits the slot
+// labels' line-height) and the band's bottom border.
+//
+// The band is grey, and its left, right and bottom borders continue the grid's: the card's left edge, the axis
+// column's right divider and the card's bottom edge. The card's own bottom border is the band's top edge, so the band has
+// none. The calendar's colours are used where they exist: FullCalendar declares --fc-border-color on :root, so it
+// resolves here, outside .fc; the grey is a Digdir neutral token. --ds-color-neutral-background-subtle is NOT defined
+// in the served CSS, so it is not used (checked with getComputedStyle on the band).
+//
+// Geometry, measured live in Chrome 158 at 1280 and 375, in the week and day views: the band starts at the card's left
+// edge and ends on the axis column's right divider, 63px = the 61px axis column + the 2px of the card's border and the
+// grid's border at its left. The text right-aligns to the same edge as the slot labels: 1px border + 3.5px padding.
+$closing-label-radius: 20px; // the card's own radius (building-calender.global.scss, .fc-view)
+
+// Where the band hangs, the card is square at its bottom left and the band carries the corner on, so card and band keep
+// one rounded outline. With the card's corner rounded, the band's top edge would leave a white notch beside it.
+.withClosingLabel :global(.fc .fc-view-harness .fc-view) {
+    border-bottom-left-radius: 0;
+}
+
 .closingAxisLabel {
     box-sizing: border-box;
-    width: 61px;
-    margin-left: 2px;
-    padding-right: 4.5px;
+    width: 63px;
+    padding-right: 3.5px;
     text-align: right;
+    background-color: var(--ds-color-neutral-background-tinted);
+    border: 1px solid var(--fc-border-color);
+    border-top: 0;
+    border-bottom-left-radius: $closing-label-radius;
 }
 
 @keyframes highlightedEventPulse {

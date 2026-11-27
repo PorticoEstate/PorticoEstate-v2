@@ -114,13 +114,15 @@ class Sessions
 		$this->_use_cookies = false;
 		$this->_phpgw_set_cookie_params();
 
+		// Only an id this server issued starts a session: one the client made up gets a new id.
+		// Also in api_mode, where the id comes from the request instead of a cookie
+		ini_set('session.use_strict_mode', '1');
+
 		if (!empty($this->serverSettings['usecookies']) && !\Sanitizer::get_var('api_mode', 'bool'))
 		{
 			$this->_use_cookies = true;
 			// Add these settings
-			ini_set('session.use_strict_mode', 1);
 			ini_set('session.use_only_cookies', 1);
-			ini_set('session.use_strict_mode', '1');
 			//		ini_set('session.cookie_samesite', 'Lax');  // or 'Strict'
 
 		}

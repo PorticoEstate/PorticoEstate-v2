@@ -133,7 +133,6 @@ namespace Tests\Services
 		{
 			$transport = \email_ofemail::createObject('email.mail_dcom', 'imap');
 			$property = new \ReflectionProperty(\ModernIMAPWrapper::class, 'connections');
-			$property->setAccessible(true);
 			$original = $property->getValue();
 			$response = $this->getMockBuilder(\stdClass::class)->addMethods(['validatedData'])->getMock();
 			if ($succeeds)
@@ -291,7 +290,6 @@ namespace Tests\Services
 						break;
 					case 'listing':
 						$property = new \ReflectionProperty(\ModernIMAPWrapper::class, 'connections');
-						$property->setAccessible(true);
 						$protocol = $property->getValue()[$stream]['client']->getConnection();
 						$listed = $protocol->folders('', $source)->validatedData();
 						$delimiter = $listed[$source]['delimiter'];
@@ -312,7 +310,6 @@ namespace Tests\Services
 						break;
 					case 'subscriptions':
 						$property = new \ReflectionProperty(\ModernIMAPWrapper::class, 'connections');
-						$property->setAccessible(true);
 						$protocol = $property->getValue()[$stream]['client']->getConnection();
 						$subscribed = static function () use ($protocol, $source): array
 						{
@@ -490,7 +487,6 @@ namespace Tests\Services
 				}
 			};
 			$property = new \ReflectionProperty(\ModernIMAPWrapper::class, 'clientManager');
-			$property->setAccessible(true);
 			$property->setValue(null, $manager);
 			$stream = $transport->open('{imap.test:993/imap/ssl}INBOX', 'user', 'token', 0, 'oauth');
 			$this->assertIsString($stream);

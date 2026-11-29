@@ -1,6 +1,36 @@
 # Legacy `sfValidator*` → Symfony Validator 7.4 LTS Migration Plan
 
-Status: **Planned — not started**
+Status: **In progress**
+
+Current verification: PHP 8.5 characterization and dual-mode loop tests pass.
+The current migration-specific suite passes 75 tests with 109 assertions,
+including checkout and session-helper coverage.
+The PHP 8.5 image build was confirmed by the user.
+The project now requires PHP 8.4 or later; the user confirmed testing on PHP
+8.4. The pre-existing locked `illuminate/*` 13.x packages require PHP 8.3 or
+later and therefore were incompatible with the previous PHP 8.2 minimum.
+The PHP 8.5 module compatibility scan reported three warnings in unchanged
+files and no errors. The full `composer phpcompat` scan reports existing errors
+and warnings in unchanged files; a scan of all changed application PHP files
+reports none. The combined PHPUnit suite currently fails to load
+because existing test files redeclare `CreateObject()`. An earlier per-file run of 84
+test files produced 19 failing files, including unrelated PHP 8.5
+deprecations, stale mocks and assertion failures; the validator tests passed.
+Obsolete reflection accessibility calls were subsequently removed from
+accessible application and test files. The reflection deprecations in
+`tests/services/ModernImapMimeTest.php` remain because inspection of that file
+was denied; the full per-file run has not been repeated.
+An upload whose temporary file is missing or unreadable now fails validation
+immediately instead of being accepted and failing later during save.
+New upload directories also respect the process umask; unlike the legacy
+implementation, they are not explicitly changed to world-writable mode.
+A separate test uses the real `CreateObject()` factory and document validation
+with isolated storage and stubbed database/settings. It passes as `www-data`,
+including upload content, directory permissions with umask `0022`, and a
+missing temporary file. It does not test the deployed storage configuration or
+database-backed document creation.
+Repository-owned custom overrides were inventoried; separately installed
+plugins have not been verified and may depend on the removed legacy classes.
 
 ## 1. Background
 
@@ -30,7 +60,7 @@ and the shared `phpgwapi` model base class.
 - Reworking forms/UI. Only the validation engine is replaced.
 - Migrating to Symfony Forms.
 
-## 2. Current usage inventory
+## 2. Legacy usage inventory (before migration)
 
 Validators actually used by application code:
 
@@ -74,8 +104,8 @@ replace `%field%`, run `lang()`, and push a field-keyed error.
 | `bookingfrontend/helpers/UserHelper.php` | ~77, ~657, ~857 | Org, Org, SSN | **yes** (Org) |
 | `bookingfrontend/inc/class.uiorganization.inc.php` | ~69 | Org | **yes** |
 | `bookingfrontend/inc/custom/default/MinId2.php` | ~101, ~153 | Org | **yes** |
-| `bookingfrontend/services/OrganizationService.php` | ~155, ~161, ~204 | Org, SSN | check |
-| `bookingfrontend/services/applications/ApplicationService.php` | ~1007, ~1041, ~1055 | Email, Org, SSN | check |
+| `bookingfrontend/services/OrganizationService.php` | ~155, ~161, ~204 | Org, SSN | **yes** |
+| `bookingfrontend/services/applications/ApplicationService.php` | ~1007, ~1041, ~1055 | Email, Org, SSN | no |
 | `eventplannerfrontend/inc/class.hook_helper.inc.php` | ~146 | Org | **yes** |
 | `eventplannerfrontend/inc/class.bouser.inc.php` | ~236 | Org | **yes** |
 | `property/inc/class.uilocation.inc.php` | ~2676–2682 | SSN | no |
@@ -89,12 +119,12 @@ grep -rnE "sfValidator|sf_validator" src --include=*.php | grep -v "inc/vendor/s
 ## 3. Target design
 
 ```
-src/modules/phpgwapi/services/Validation/      (or another shared location)
+src/Validation/
 ├── Validator.php                 # thin facade around Symfony ValidatorInterface
 ├── ValidationFailedException.php # carries message + params, replaces sfValidatorError
 ├── FieldRule.php                 # value object stored in entity field definitions
 └── Constraints/
-    ├── LegacyEmail.php + LegacyEmailValidator.php
+    ├── (email uses Symfony's Regex constraint)
     ├── NorwegianOrganizationNumber.php + ...Validator.php
     └── NorwegianSsn.php + ...Validator.php
 ```
@@ -103,10 +133,10 @@ src/modules/phpgwapi/services/Validation/      (or another shared location)
 
 ```php
 // Returns the normalised value or throws ValidationFailedException
-$orgnr = Validator::clean('org_number', $value, required: true);
+$orgnr = Validator::clean(FieldRule::orgNumber(), $value, required: true);
 
 // Returns list<string> of untranslated messages with %field% placeholder
-$errors = Validator::check('email', $value);
+$errors = Validator::check(FieldRule::email(), $value);
 ```
 
 - `clean()` mirrors legacy semantics (return cleaned value, throw on error) so
@@ -144,8 +174,12 @@ Current rule (`sfValidatorNorwegianOrganizationNumber`):
    left / 2..7 cycling from the right; remainder 0 → control 0; computed 10 →
    always invalid).
 5. **`000000000` is explicitly accepted** (bypasses checksum).
-6. No trimming; `" 123456789"` is invalid. Other lengths (7, 8, 10, 11…) invalid.
-7. Empty value + `required=false` → accepted, returns empty value (`null`).
+6. No trimming; `" 123456789"` is invalid. The legacy `$` regex anchor also
+   accepts a final newline after a 5-, 6- or 9-digit value. For a 9-digit
+   value, the newline also bypasses the checksum; preserve this quirk.
+   Other digit lengths (7, 8, 10, 11…) are invalid.
+7. Empty value + `required=false` → accepted, returns `''` (inherited from
+   `sfValidatorString`).
 
 These are **intentional business exceptions** (legacy/foreign/internal
 identifiers and placeholder orgs) and must be kept as-is. Document them in the
@@ -173,7 +207,8 @@ Legacy regex: `/^([^@\s]+)@((?:[-a-z0-9]+\.)+[a-z]{2,})$/i`.
 Symfony `Assert\Email` (html5 mode) differs (e.g. accepts dotless/IDN hosts
 differently). Use a `LegacyEmail` constraint with the same regex, or compose
 `Assert\Regex` with the legacy pattern. Do **not** switch to `Assert\Email`
-semantics in this migration.
+semantics in this migration. As with organization numbers, the `$` anchor
+accepts a final newline.
 
 ### 4.4 File
 
@@ -187,87 +222,92 @@ validator options used at the call sites first).
 
 ### Phase 0 — Preparation
 
-- [ ] Re-run the inventory grep (§2) and update the tables above.
-- [ ] Confirm whether any custom/template overrides (`inc/custom/*`) or
-      external plugins call `sfValidator*`.
-- [ ] Record each direct call site's dependency on the return value.
+- [x] Re-run the inventory grep (§2) and update the tables above.
+- [x] Check repository-owned custom/template overrides (`inc/custom/*`).
+- [ ] Confirm whether separately installed external plugins call `sfValidator*`.
+- [x] Record each direct call site's dependency on the return value.
 
 ### Phase 1 — Characterisation tests (against the **legacy** validators)
 
-Create `tests/Validation/LegacyValidatorBehaviourTest.php` driven by data
-providers, run it against the current `sfValidator*` classes first so it
-documents today's behaviour. The same data sets will later run against the new
-constraints.
+Characterisation cases were first run against both implementations; the
+remaining regression cases live in `tests/services/ValidatorBehaviourTest.php`,
+`ValidatorSharedLoopsTest.php`, `ValidatorUploadTest.php`,
+`ValidatorCheckoutTest.php`, and `ValidatorSessionTest.php`.
 
 Organization number — **must pass**:
-- [ ] Valid 9-digit with correct mod11 (e.g. a known real org number).
-- [ ] **`000000000` accepted.**
-- [ ] **Any 5-digit value accepted (e.g. `12345`, `00000`).**
-- [ ] **Any 6-digit value accepted (e.g. `123456`, `000000`).**
-- [ ] Empty string / `null` accepted when `required=false`.
+- [x] Valid 9-digit with correct mod11.
+- [x] **`000000000` accepted.**
+- [x] **Any 5-digit value accepted (e.g. `12345`, `00000`).**
+- [x] **Any 6-digit value accepted (e.g. `123456`, `000000`).**
+- [x] Empty string / `null` accepted when `required=false`.
 
 Organization number — **must fail**:
-- [ ] 9-digit with wrong control digit.
-- [ ] 9-digit where computed control is 10.
-- [ ] 7, 8, 10 and 11-digit values.
-- [ ] Values with spaces, letters or leading/trailing whitespace.
-- [ ] Empty value when `required=true`.
+- [x] 9-digit with wrong control digit.
+- [x] 9-digit where computed control is 10.
+- [x] 7, 8, 10 and 11-digit values.
+- [x] Values with spaces, letters or leading/trailing whitespace (including the
+      final-newline exception above).
+- [x] Empty value when `required=true`.
 
 SSN:
-- [ ] Valid 11-digit (correct K2) accepted; H-number month (41–52) accepted.
-- [ ] Wrong K2 rejected; wrong K1 but correct K2 **accepted** (documents quirk).
-- [ ] 6-digit rejected with `full_required=true` **and** `false`.
-- [ ] Day 00/32, month 00/13, D-number day (41–71) rejected.
+- [x] Valid 11-digit (correct K2) accepted; H-number month (41–52) accepted.
+- [x] Wrong K2 rejected; wrong K1 but correct K2 **accepted** (documents quirk).
+- [x] 6-digit rejected with `full_required=true` **and** `false`.
+- [x] Day 00/32, month 00/13, D-number day (41–71) rejected.
 
 Email:
-- [ ] Legacy regex accept/reject matrix (simple, subdomains, plus-tag,
+- [x] Legacy regex accept/reject matrix (simple, subdomains, plus-tag,
       uppercase, missing TLD, whitespace, double `@`).
 
 Shared loop:
-- [ ] Optional empty field produces no error.
-- [ ] Invalid field produces translated message with `%field%` substituted.
-- [ ] Nested field errors keep their nested key path.
+- [x] Optional empty field produces no error.
+- [x] Invalid field produces translated message with `%field%` substituted.
+- [x] Nested field errors keep their nested key path.
 
 ### Phase 2 — Add dependency and validation layer
 
-- [ ] `composer require symfony/validator:^7.4` (verify lock resolves on PHP 8.2
-      and that the PHP 8.5 image still builds).
-- [ ] Implement facade, exception and `FieldRule` (§3).
-- [ ] Implement `NorwegianOrganizationNumber` constraint that
+- [x] Add `symfony/validator:^7.4` to Composer and update the lock.
+- [ ] Verify the lock resolves on PHP 8.4.
+- [x] Verify the PHP 8.5 image still builds (user-confirmed).
+- [x] Implement facade, exception and `FieldRule` (§3).
+- [x] Implement `NorwegianOrganizationNumber` constraint that
       **deliberately accepts 5-digit, 6-digit and `000000000`**, with a docblock
       explaining these are intentional business exceptions.
-- [ ] Implement `NorwegianSsn` constraint preserving §4.2 exactly.
-- [ ] Implement `LegacyEmail` constraint with the legacy regex.
-- [ ] Implement `ValidatedUpload` + file rule.
-- [ ] Run the Phase 1 data sets against the new constraints — results must be
+- [x] Implement `NorwegianSsn` constraint preserving §4.2 exactly.
+- [x] Implement the legacy email regex with Symfony's `Regex` constraint.
+- [x] Implement `ValidatedUpload` + file rule.
+- [x] Run the Phase 1 data sets against the new constraints — results must be
       identical to the legacy run (same accept/reject, same returned value, same
       message key).
 
 ### Phase 3 — Shared loops (dual-mode)
 
-- [ ] `booking_socommon::_validate()` accepts `validator` (new) and
+These checks were completed before the temporary legacy mode was removed in
+Phase 6.
+
+- [x] `booking_socommon::_validate()` accepts `validator` (new) and
       `sf_validator` (legacy).
-- [ ] Same for `phpgwapi` model and `rental` model base classes.
-- [ ] Shared-loop tests from Phase 1 pass for both keys.
+- [x] Same for `phpgwapi` model and `rental` model base classes.
+- [x] Shared-loop tests from Phase 1 pass for both keys.
 
 ### Phase 4 — Migrate field definitions (module by module)
 
-- [ ] booking `so*` classes.
-- [ ] eventplanner models.
-- [ ] rental `application` model.
+- [x] booking `so*` classes.
+- [x] eventplanner models.
+- [x] rental `application` model.
 - [ ] After each module: run its tests + manual smoke test of create/edit forms
       with an invalid email, a 5-digit org, a 6-digit org, `000000000`, and an
       invalid SSN.
 
 ### Phase 5 — Migrate direct call sites
 
-- [ ] booking: `sodelegate`, `souser`, `uiapplication`, `sodocument`,
+- [x] booking: `sodelegate`, `souser`, `uiapplication`, `sodocument`,
       `sodocumentation`.
-- [ ] bookingfrontend: `UserHelper`, `uiorganization`, `MinId2`,
+- [x] bookingfrontend: `UserHelper`, `uiorganization`, `MinId2`,
       `OrganizationService`, `ApplicationService`.
-- [ ] eventplannerfrontend: `hook_helper`, `bouser`.
-- [ ] property: `uilocation`.
-- [ ] Replace every `catch (sfValidatorError $e)` with
+- [x] eventplannerfrontend: `hook_helper`, `bouser`.
+- [x] property: `uilocation`.
+- [x] Replace every `catch (sfValidatorError $e)` with
       `catch (ValidationFailedException $e)`; verify messages still go through
       `lang()` where they did before.
 - [ ] Session org-number flows (login/MinId/ID-porten) re-tested with 5-, 6-
@@ -275,19 +315,29 @@ Shared loop:
 
 ### Phase 6 — Remove legacy code
 
-- [ ] Grep shows zero `sfValidator` / `sf_validator` references outside the
-      vendor directory.
-- [ ] Remove `sf_validator` support from the three shared loops.
-- [ ] Remove the `sfValidator` special case in `booking_ofbooking::createObject()`.
-- [ ] Delete `src/modules/booking/inc/vendor/symfony/validator/`.
-- [ ] Remove now-unused `sfValidator*` translation keys only if not referenced.
+- [x] Grep shows zero `sfValidator` / `sf_validator` references in application
+      source outside the vendor directory.
+- [x] Remove `sf_validator` support from the three shared loops.
+- [x] Remove the `sfValidator` special case in `booking_ofbooking::createObject()`.
+- [x] Delete `src/modules/booking/inc/vendor/symfony/validator/`.
+- [x] Check for now-unused `sfValidator*` translation keys; none were found.
 
 ### Phase 7 — Verification
 
-- [ ] Full test suite on PHP 8.2 (host) and PHP 8.5 (`html-slim` image).
-- [ ] `composer phpcompat` shows no new findings.
-- [ ] `vendor/bin/phpcs --standard=PHPCompatibility --runtime-set testVersion 8.5-8.5 src/modules/booking src/modules/bookingfrontend src/modules/eventplanner src/modules/eventplannerfrontend src/modules/rental`
-- [ ] Final regression: 5-digit org ✅, 6-digit org ✅, `000000000` ✅,
+- [ ] Resolve duplicate `CreateObject()` declarations that prevent the combined
+      PHPUnit suite from loading.
+- [ ] Remove the remaining PHP 8.5 reflection accessibility deprecations in
+      `tests/services/ModernImapMimeTest.php` once file access is available.
+- [ ] Investigate and rerun the other failing test files, including the four
+      failures still present in the targeted rerun.
+- [ ] Full test suite on PHP 8.4 and PHP 8.5 (`html-slim` image).
+- [ ] Review the 18 Composer security advisories affecting five packages and
+      determine whether any are related to this migration. Address dependency
+      remediation separately where appropriate.
+- [x] `composer phpcompat` shows no new findings (the full scan still fails on
+      pre-existing errors and warnings in unchanged files).
+- [x] `vendor/bin/phpcs --standard=PHPCompatibility --runtime-set testVersion 8.5-8.5 src/modules/booking src/modules/bookingfrontend src/modules/eventplanner src/modules/eventplannerfrontend src/modules/rental` (three existing warnings, no errors).
+- [x] Final regression: 5-digit org ✅, 6-digit org ✅, `000000000` ✅,
       valid 9-digit ✅, invalid 9-digit ❌, 7/8-digit ❌.
 
 ## 6. Risks and mitigations

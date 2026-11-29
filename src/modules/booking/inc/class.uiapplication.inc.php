@@ -3011,9 +3011,9 @@ class booking_uiapplication extends booking_uicommon
 	{
 		try
 		{
-			$organization_number = createObject('booking.sfValidatorNorwegianOrganizationNumber')->clean($partial2['customer_organization_number']);
+			$organization_number = \App\Validation\FieldRule::orgNumber()->clean($partial2['customer_organization_number']);
 		}
-		catch (sfValidatorError $e)
+		catch (\App\Validation\ValidationFailedException $e)
 		{
 			return false;
 		}

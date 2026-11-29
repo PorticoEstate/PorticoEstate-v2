@@ -26,7 +26,7 @@
 				'to_' => array('type' => 'string', 'required' => true),
 				'cost' => array('type' => 'decimal', 'required' => true),
 				'contact_name' => array('type' => 'string', 'required' => true, 'query' => true),
-				'contact_email' => array('type' => 'string', 'sf_validator' => createObject('booking.sfValidatorEmail', array(), array(
+				'contact_email' => array('type' => 'string', 'validator' => \App\Validation\FieldRule::email(array(), array(
 					'invalid' => '%field% is invalid'))),
 				'contact_phone' => array('type' => 'string'),
 				'completed' => array('type' => 'int', 'required' => true, 'nullable' => false,
@@ -44,9 +44,9 @@
 					'query' => true),
 				'customer_organization_id' => array('type' => 'int', 'required' => False),
 				'customer_identifier_type' => array('type' => 'string', 'required' => False),
-				'customer_ssn' => array('type' => 'string', 'sf_validator' => createObject('booking.sfValidatorNorwegianSSN'),
+				'customer_ssn' => array('type' => 'string', 'validator' => \App\Validation\FieldRule::ssn(),
 					'required' => false),
-				'customer_organization_number' => array('type' => 'string', 'sf_validator' => createObject('booking.sfValidatorNorwegianOrganizationNumber', array(), array(
+				'customer_organization_number' => array('type' => 'string', 'validator' => \App\Validation\FieldRule::orgNumber(array(), array(
 					'invalid' => '%field% is invalid'))),
 				'customer_internal' => array('type' => 'int', 'required' => true),
 				'include_in_list' => array('type' => 'int', 'required' => true, 'nullable' => false, 'default' => '0'),

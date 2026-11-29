@@ -659,7 +659,7 @@ class ModernImapMimeTest extends TestCase
 			null,
 			\Webklex\PHPIMAP\IMAP::ST_UID
 		)->willReturn($response);
-		$config = new \Webklex\PHPIMAP\Config(['options' => []]);
+		$config = new \Webklex\PHPIMAP\Config(['options' => ['rfc822' => false]]);
 		$client = $this->getMockBuilder(\stdClass::class)->addMethods(['openFolder', 'getConnection', 'getConfig'])->getMock();
 		$client->expects($this->once())->method('openFolder')->with('INBOX');
 		$client->method('getConnection')->willReturn($protocol);
@@ -670,7 +670,8 @@ class ModernImapMimeTest extends TestCase
 		]]);
 		try
 		{
-			$this->assertSame([42], \ModernIMAPWrapper::imap_prefetch_message_metadata('prefetch-test', [42, 42, 43], 1));
+			$result = \ModernIMAPWrapper::imap_prefetch_message_metadata('prefetch-test', [42, 42, 43], 1);
+			$this->assertSame([42], $result);
 			$header = \ModernIMAPWrapper::imap_header('prefetch-test', 42, 0, 0, '', 1);
 			$this->assertSame('Batch header', $header->subject);
 			$this->assertSame(' ', $header->Unseen);
@@ -707,14 +708,15 @@ class ModernImapMimeTest extends TestCase
 		$client = $this->getMockBuilder(\stdClass::class)->addMethods(['openFolder', 'getConnection', 'getConfig'])->getMock();
 		$client->expects($this->once())->method('openFolder')->with('INBOX');
 		$client->method('getConnection')->willReturn($protocol);
-		$client->method('getConfig')->willReturn(new \Webklex\PHPIMAP\Config(['options' => []]));
+		$client->method('getConfig')->willReturn(new \Webklex\PHPIMAP\Config(['options' => ['rfc822' => false]]));
 		$property->setValue(null, ['sort-test' => [
 			'client' => $client,
 			'folder' => (object) ['path' => 'INBOX'],
 		]]);
 		try
 		{
-			$this->assertSame([42], \ModernIMAPWrapper::imap_sort('sort-test', '3', '0', 1));
+			$result = \ModernIMAPWrapper::imap_sort('sort-test', '3', '0', 1);
+			$this->assertSame([42], $result);
 		}
 		finally
 		{

@@ -2,10 +2,13 @@
 
 namespace
 {
-	function include_class($module, $class): bool
+	if (!function_exists('include_class'))
 	{
-		require_once __DIR__ . '/../../src/modules/' . $module . '/inc/class.' . $class . '.inc.php';
-		return true;
+		function include_class($module, $class): bool
+		{
+			require_once __DIR__ . '/../../src/modules/' . $module . '/inc/class.' . $class . '.inc.php';
+			return true;
+		}
 	}
 }
 

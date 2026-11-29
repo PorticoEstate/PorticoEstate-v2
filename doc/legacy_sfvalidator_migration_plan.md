@@ -3,8 +3,9 @@
 Status: **In progress**
 
 Current verification: PHP 8.5 characterization and dual-mode loop tests pass.
-The current migration-specific suite passes 75 tests with 109 assertions,
-including checkout and session-helper coverage.
+The earlier migration-specific suite passed 75 tests with 109 assertions,
+including checkout and session-helper coverage. A fresh rerun of the six primary
+migration test files passes 45 tests with 63 assertions.
 The PHP 8.5 image build was confirmed by the user.
 The project now requires PHP 8.4 or later; the user confirmed testing on PHP
 8.4. The pre-existing locked `illuminate/*` 13.x packages require PHP 8.3 or
@@ -12,14 +13,15 @@ later and therefore were incompatible with the previous PHP 8.2 minimum.
 The PHP 8.5 module compatibility scan reported three warnings in unchanged
 files and no errors. The full `composer phpcompat` scan reports existing errors
 and warnings in unchanged files; a scan of all changed application PHP files
-reports none. The combined PHPUnit suite currently fails to load
-because existing test files redeclare `CreateObject()`. An earlier per-file run of 84
-test files produced 19 failing files, including unrelated PHP 8.5
-deprecations, stale mocks and assertion failures; the validator tests passed.
-Obsolete reflection accessibility calls were subsequently removed from
-accessible application and test files. The reflection deprecations in
-`tests/services/ModernImapMimeTest.php` remain because inspection of that file
-was denied; the full per-file run has not been repeated.
+reports none. The combined PHPUnit suite previously failed to load because test
+framework helpers were redeclared across test files. The redeclarations are now
+guarded in the affected email and transport test files, and the suite proceeds
+past test discovery. It still has unrelated
+baseline failures and PHP 8.5 deprecations; an earlier per-file run of 84 test
+files produced 19 failing files, including stale mocks and assertion failures.
+Obsolete reflection accessibility calls were removed from
+`tests/services/ModernImapMimeTest.php`. Its remaining focused failures are
+described in Phase 7.
 An upload whose temporary file is missing or unreadable now fails validation
 immediately instead of being accepted and failing later during save.
 New upload directories also respect the process umask; unlike the legacy
@@ -324,10 +326,11 @@ Phase 6.
 
 ### Phase 7 — Verification
 
-- [ ] Resolve duplicate `CreateObject()` declarations that prevent the combined
-      PHPUnit suite from loading.
-- [ ] Remove the remaining PHP 8.5 reflection accessibility deprecations in
-      `tests/services/ModernImapMimeTest.php` once file access is available.
+- [x] Resolve the duplicate test-harness declarations that prevented the combined
+      PHPUnit suite from loading. Relevant `CreateObject()` and `include_class()`
+      declarations are now guarded or have compatible signatures.
+- [x] Remove the remaining PHP 8.5 reflection accessibility deprecations in
+      `tests/services/ModernImapMimeTest.php`.
 - [ ] Investigate and rerun the other failing test files, including the four
       failures still present in the targeted rerun.
 - [ ] Full test suite on PHP 8.4 and PHP 8.5 (`html-slim` image).

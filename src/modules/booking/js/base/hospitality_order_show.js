@@ -35,6 +35,20 @@ $(document).ready(function ()
 				]
 			},
 			{
+				key: 'tax_code',
+				label: lang['tax code'],
+				attrs: [
+					{ name: 'style', value: "text-align:center;" }
+				]
+			},
+			{
+				key: 'tax_percent',
+				label: lang['percent'],
+				attrs: [
+					{ name: 'style', value: "text-align:center;" }
+				]
+			},
+			{
 				key: 'ex_tax_price',
 				label: lang['unit cost'],
 				attrs: [
@@ -170,20 +184,28 @@ function calculate_hospitality_orders(orders)
 		for (var line of order.lines)
 		{
 			if (!line || line.amount === null || line.amount === '' ||
+				line.unit_price === null || line.unit_price === '' ||
 				line.tax_percent === null || line.tax_percent === '' ||
-				!Number.isFinite(Number(line.amount)) || !Number.isFinite(Number(line.tax_percent)))
+				!Number.isFinite(Number(line.amount)) || !Number.isFinite(Number(line.tax_percent)) ||
+				!Number.isFinite(Number(line.unit_price)))
 			{
 				return null;
 			}
 			var amountOre = Math.round(Number(line.amount) * 100);
-			inclusiveTotal += amountOre + Math.round(amountOre * Number(line.tax_percent) / 100);
+			var inclusiveAmountOre = amountOre + Math.round(amountOre * Number(line.tax_percent) / 100);
+			if (Number(order.billed || 0) === 0)
+			{
+				inclusiveTotal += inclusiveAmountOre;
+			}
 			lines.push({
 				name: line.article_name,
 				lang_unit: line.unit,
 				ex_tax_price: line.unit_price,
-				tax: line.tax_percent,
+				tax_code: line.tax_code,
+				tax_percent: line.tax_percent,
+				tax: (Number(line.unit_price) * Number(line.tax_percent) / 100).toFixed(2),
 				selected_quantity: line.quantity,
-				selected_sum: line.amount
+				selected_sum: (inclusiveAmountOre / 100).toFixed(2)
 			});
 		}
 	}
@@ -232,7 +254,7 @@ function set_hospitality_sum(xTable)
 	var tableFooterTr = document.createElement('tr');
 	var tableFooterTrTd = document.createElement('td');
 
-	tableFooterTrTd.setAttribute('colspan', 5);
+	tableFooterTrTd.setAttribute('colspan', 7);
 	tableFooterTrTd.innerHTML = "Sum:";
 	tableFooterTr.appendChild(tableFooterTrTd);
 	var tableFooterTrTd2 = document.createElement('td');

@@ -198,6 +198,6 @@
 		var reservation_id = '<xsl:value-of select="reservation/reservation_id"/>';
 		var application_id = '<xsl:value-of select="reservation/application_id"/>';
 		var initialSelection = <xsl:value-of select="reservation/resources_json"/>;
-		var lang = <xsl:value-of select="php:function('js_lang', 'Name', 'Resource Type', 'phone', 'email', 'quantity', 'from', 'to', 'tax', 'article', 'unit', 'unit cost', 'Selected', 'Sum', 'Unable to calculate hospitality cost')"/>;
+		var lang = <xsl:value-of select="php:function('js_lang', 'Name', 'Resource Type', 'phone', 'email', 'quantity', 'from', 'to', 'tax', 'tax code', 'percent', 'article', 'unit', 'unit cost', 'Selected', 'Sum', 'Unable to calculate hospitality cost')"/>;
 	</script>
 </xsl:template>

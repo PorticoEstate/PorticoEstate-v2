@@ -1271,21 +1271,10 @@ class booking_uievent extends booking_uicommon
 		if ($_SERVER['REQUEST_METHOD'] == 'POST' && !empty($config['activate_application_articles']) && !empty($event['application_id']))
 		{
 			$orders = (new HospitalityOrderRepository())->getOrdersWithLinesByApplication((int)$event['application_id']);
-			foreach ($orders as $order)
+			$hospitality_cost_ore = HospitalityOrderDiff::ordersInclOre($orders);
+			if ($hospitality_cost_ore === null)
 			{
-				if ($order['status'] === 'cancelled')
-				{
-					continue;
-				}
-				foreach ($order['lines'] as $line)
-				{
-					if (!is_numeric($line['amount']) || !is_numeric($line['tax_percent']))
-					{
-						$errors['cost'] = lang('Unable to calculate hospitality cost');
-						break 2;
-					}
-					$hospitality_cost_ore += HospitalityOrderDiff::lineInclOre((float)$line['amount'], (float)$line['tax_percent']);
-				}
+				$errors['cost'] = lang('Unable to calculate hospitality cost');
 			}
 		}
 

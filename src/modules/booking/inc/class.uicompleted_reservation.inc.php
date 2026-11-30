@@ -2,6 +2,8 @@
 
 use App\Database\Db;
 use App\modules\phpgwapi\services\Settings;
+use App\modules\booking\repositories\HospitalityOrderRepository;
+use App\modules\booking\services\HospitalityOrderDiff;
 
 phpgw::import_class('booking.uicommon');
 phpgw::import_class('booking.sopermission');
@@ -748,6 +750,8 @@ JS;
 		}
 
 		$_reservation = createObject("booking.so{$reservation['reservation_type']}")->read_single($reservation['reservation_id']);
+		$reservation['application_id'] = (int)($_reservation['application_id'] ?? 0);
+		$config = CreateObject('phpgwapi.config', 'booking')->read();
 
 		$errors = array();
 		if ($_SERVER['REQUEST_METHOD'] == 'POST')
@@ -764,12 +768,21 @@ JS;
 				$reservation['organization_id'] = null;
 			}
 
+			$hospitality_cost_ore = 0;
+			if (!empty($config['activate_application_articles']) && $reservation['application_id'])
+			{
+				$orders = (new HospitalityOrderRepository())->getOrdersWithLinesByApplication($reservation['application_id']);
+				$hospitality_cost_ore = HospitalityOrderDiff::ordersInclOre($orders);
+				if ($hospitality_cost_ore === null)
+				{
+					$errors['cost'] = lang('Unable to calculate hospitality cost');
+				}
+			}
+
 			if (!$errors)
 			{
 				try
 				{
-					$receipt = $this->bo->update($reservation);
-
 					/**
 					 * Start dealing with the purchase_order..
 					 */
@@ -816,14 +829,20 @@ JS;
 						$sopurchase_order = createObject('booking.sopurchase_order');
 						$purchase_order_id = $sopurchase_order->add_purchase_order($purchase_order);
 						$purchase_order_result =  $sopurchase_order->get_single_purchase_order($purchase_order_id);
-						if ($purchase_order_result['sum'] && $purchase_order_result['sum'] != $_reservation['cost'])
+						if (isset($purchase_order_result['sum']))
 						{
-							$this->add_cost_history($_reservation, lang('cost is set'), $purchase_order_result['sum']);
-							$_reservation['cost'] = $purchase_order_result['sum'];
-							createObject("booking.bo{$reservation['reservation_type']}")->update($_reservation);
+							$reservation['cost'] = (float)$purchase_order_result['sum'] + $hospitality_cost_ore / 100;
 						}
 					}
 					/** END purchase order */
+
+					$receipt = $this->bo->update($reservation);
+					if ($reservation['cost'] != $_reservation['cost'])
+					{
+						$this->add_cost_history($_reservation, lang('cost is set'), $reservation['cost']);
+						$_reservation['cost'] = $reservation['cost'];
+						createObject("booking.bo{$reservation['reservation_type']}")->update($_reservation);
+					}
 
 					$this->redirect_to('show', array('id' => $reservation['id']));
 				}
@@ -852,7 +871,6 @@ JS;
 		$this->flash_form_errors($errors);
 		$this->install_customer_identifier_ui($reservation);
 
-		$config = CreateObject('phpgwapi.config', 'booking')->read();
 		if (!empty($config['activate_application_articles']))
 		{
 			phpgwapi_js::getInstance()->validate_file('alertify', 'alertify.min', 'phpgwapi');
@@ -862,6 +880,7 @@ JS;
 			self::add_javascript('phpgwapi', 'dateformatter', 'dateformatter.js');
 		}
 		self::add_javascript('booking', 'base', 'completed_reservation_edit.js');
+		self::add_javascript('booking', 'base', 'hospitality_order_show.js');
 
 		$reservation['resources_json'] = json_encode(array_map('intval', $_reservation['resources']));
 

@@ -349,7 +349,7 @@ function set_mandatory(xTable)
 		tr = mandatory[i].parentNode.parentNode;
 		tax_code_element = tr.childNodes[5];
 		tax_code_element.id = 'tax_code_element_' + i;
-		tax_code_element.classList.add("bg-light");
+		tax_code_element.classList.add("bg-light", "article-editable-cell");
 
 		$('#tax_code_element_' + i).on("click", function (event)
 		{
@@ -398,7 +398,7 @@ function set_mandatory(xTable)
 
 		unit_price_element = tr.childNodes[7];
 		unit_price_element.id = 'unit_price_element_' + i;
-		unit_price_element.classList.add("bg-light");
+		unit_price_element.classList.add("bg-light", "article-editable-cell");
 
 		$('#unit_price_element_' + i).on("click", function (event)
 		{

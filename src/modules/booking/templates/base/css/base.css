@@ -3,6 +3,48 @@
 }
 .clr { clear: both;}
 
+#articles_container td.article-editable-cell {
+	position: relative;
+	padding-inline-end: 1.6em;
+	outline: 1px dashed #596b7b;
+	outline-offset: -4px;
+	cursor: pointer;
+}
+
+#articles_container td.article-editable-cell::after {
+	content: "\270e";
+	position: absolute;
+	inset-inline-end: 0.4em;
+	top: 50%;
+	transform: translateY(-50%);
+	font-size: 0.8em;
+	color: #334155;
+	pointer-events: none;
+}
+
+#articles_container td.article-editable-cell:hover {
+	outline: 2px solid #075985;
+}
+
+#articles_container .pure-table tr.table-success > td:not(.article-editable-cell) {
+	background-color: #e7f3e8;
+	color: #183b20;
+}
+
+#articles_container .pure-table tr.table-danger > td:not(.article-editable-cell) {
+	background-color: #fbe9e7;
+	color: #6a1b16;
+}
+
+#articles_container .pure-table td.article-editable-cell {
+	background-color: #edf5ff;
+	color: #163b64;
+}
+
+#articles_container .pure-table td.article-editable-cell:hover {
+	background-color: #dcecff;
+}
+
 #inactive {
 	background-color: #ff5555;
 	width: 10em;

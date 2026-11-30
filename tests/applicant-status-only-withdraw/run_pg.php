@@ -16,8 +16,8 @@
  * database is written. Every App\ class is loaded from STATUS_ROOT and nowhere else (a class missing there is a
  * failure), so the result is about that tree only.
  *
- * Replaced: Sessions (one session id), the user helper (login on/off, no ssn lookup), REDIS_HOST (disabled.invalid) and
- * WebSocketHelper. WebSocketHelper is a RECORDER: forkNotification() is what ApplicationCommentsService calls once per
+ * Replaced: Sessions (one session id), the user helper (login on/off, no ssn lookup), REDIS_HOST (disabled.invalid), MailDiskWriter
+ * (group KA) and WebSocketHelper. WebSocketHelper is a RECORDER: forkNotification() is what ApplicationCommentsService calls once per
  * committed comment to send the admin mail and the case-officer notification (it runs them in a forked child), so a count
  * of its calls is a count of mail/notification dispatches, and the recorder runs none of them: no mail path is entered
  * (MAIL_TO_DISK / SMTP_HOST are not touched). triggerPartialApplicationsUpdate() is counted too.
@@ -63,8 +63,18 @@
  *      validate_ssn_login(): cached session data, test_ssn, the proxy's UID/OIDC_pid): a client-sent ssn in the checkout body, under
  *      four spellings, is not read (KC10-KC12, KV5). The Vipps client is a STAND-IN (isConfigured/initiatePayment)
  *      that records the ssn the database held at the moment payment was initiated; nothing calls Vipps. PATCH→checkout and
- *      initiate→PATCH are composed (K1 and K2 as they were reached). NOT run: the Vipps CALLBACK (approveVippsPayment,
- *      VippsService::approveApplications): read, it writes status/session_id only, so it works on the identity stored at initiate.
+ *      initiate→PATCH are composed (K1 and K2 as they were reached).
+ *      KA/KB: K2 END TO END, through the Vipps CALLBACK (CheckoutController::checkVippsPaymentStatus → VippsService::processPaymentStatus →
+ *      approveApplications, the legacy booking.* chain: boapplication, souser::collect_users, boevent). initiate → PATCH (the ssn AND a date) →
+ *      callback: the bb_event's ssn and the ssn collect_users() was called with are the SESSION's (KA6, KA7), not the PATCHed one and not one
+ *      on the callback request; and, PINNED as a RECORD (operator-accepted risk 51113), the event carries the PATCHed DATE (KA3, KA8).
+ *      KB: a line ADDED after the initiate is finalised by the callback through checkoutPartials(..., skipContactUpdate = true), which
+ *      stamps nothing: its customer_ssn is NULL (KB3, PINNED as a RECORD: a NULL, not a foreign identity; a later fix is deliberate).
+ *      Real: the controller, the REAL VippsService (only its HTTP client is a stand-in: it answers POST /ecomm/v2/payments and GET .../details),
+ *      the legacy classes (loaded from STATUS_ROOT through PHPGW_SERVER_ROOT, on the scratch database: Db::set_config points the legacy
+ *      classes' own second connection there). Stand-ins: the HTTP client, the service's EmailService (a recorder, called once per finalised
+ *      line) and MailDiskWriter (a recorder: the host's PHP has no MAIL_TO_DISK, so KA0 shows Send::msg() lands in it). The approve's own
+ *      notification mail is NOT composed here (EmailService returns while smtp_server is empty, and the harness does not set it).
  *   S  source: the guards sit where they must (inside the transaction that writes; the lock is FOR UPDATE).
  *
  * Env: HD_PG_PASS (required) · HD_PG_HOST 127.0.0.1 · HD_PG_PORT 5435 · HD_PG_USER postgres ·
@@ -89,6 +99,36 @@ namespace App\modules\phpgwapi\security
 		public function get_session_id(): string
 		{
 			return self::$id;
+		}
+	}
+}
+
+namespace App\modules\phpgwapi\services
+{
+	/**
+	 * Recorder: «mail is captured» is true, so Send::msg() and MailerSmtp::postSend() never reach an SMTP server, and what they
+	 * would have written to storage/emails is an array entry here. Nothing is written to disk. Group KA runs the legacy approve
+	 * chain, whose last step is a notification mail; the count is asserted there. (MAIL_TO_DISK / SMTP_HOST are not touched.)
+	 */
+	final class MailDiskWriter
+	{
+		/** @var list<array<string, mixed>> */
+		public static array $captured = [];
+
+		public static function isEnabled(): bool
+		{
+			return true;
+		}
+
+		public static function getPath(): string
+		{
+			return '/dev/null';
+		}
+
+		public static function capture($to, $subject, $body, $from = '', $cc = '', $bcc = '', $content_type = '', $attachments = [])
+		{
+			self::$captured[] = compact('subject', 'content_type');
+			return true;
 		}
 	}
 }
@@ -134,6 +174,7 @@ namespace
 	use App\modules\bookingfrontend\repositories\ArticleRepository;
 	use App\modules\bookingfrontend\services\applications\ApplicationCommentsService;
 	use App\modules\bookingfrontend\services\applications\ApplicationService;
+	use App\modules\bookingfrontend\services\applications\VippsService;
 	use Slim\Psr7\Factory\ResponseFactory;
 	use Slim\Psr7\Factory\ServerRequestFactory;
 	use Slim\Psr7\Factory\StreamFactory;
@@ -218,7 +259,7 @@ namespace
 			// The application's connection, opened before anything can ask Db::getInstance() for one without a DSN.
 			$db = Db::getInstance($dsnFor($scratch), $user, $pass, $opts);
 			$peer = new PDO($dsnFor($scratch), $user, $pass, $opts);
-			$exit = status_run($root, $db, $peer);
+			$exit = status_run($root, $db, $peer, ['host' => $host, 'port' => $port, 'name' => $scratch, 'user' => $user, 'pass' => $pass]);
 		}
 	}
 	catch (Throwable $e)
@@ -258,7 +299,7 @@ namespace
 		return $o;
 	}
 
-	function status_run(string $root, Db $db, PDO $peer): int
+	function status_run(string $root, Db $db, PDO $peer, array $dbConfig): int
 	{
 		$fail = 0;
 		$total = 0;
@@ -398,9 +439,21 @@ namespace
 		$repository = status_make(ApplicationRepository::class, [
 			'db' => $repoDb, 'articleRepository' => $articleRepository, 'userHelper' => $userHelper, 'resourceRepository' => $resourceRepository,
 		]);
+		// The service's mail composer (EmailService: application mail, case-officer mail, SMS) is a RECORDER: the callback's finalisation of
+		// the rest of the cart (group KA) reaches it; it counts the call by name and composes and sends nothing.
+		$emailRecorder = new class {
+			/** @var list<string> */
+			public array $calls = [];
+
+			public function __call(string $method, array $args): bool
+			{
+				$this->calls[] = $method;
+				return true;
+			}
+		};
 		$service = status_make(ApplicationService::class, [
 			'db' => $serviceDb, 'userHelper' => $userHelper, 'userSettings' => ['account_id' => $owner],
-			'articleRepository' => $articleRepository, 'applicationRepository' => $repository,
+			'articleRepository' => $articleRepository, 'applicationRepository' => $repository, 'emailService' => $emailRecorder,
 		]);
 		$helper = status_make(ApplicationHelper::class, ['userHelper' => $userHelper]); // the REAL gate
 		$comments = status_make(ApplicationCommentsService::class, [
@@ -1102,6 +1155,198 @@ namespace
 				$code === 200 && $i['customer_ssn'] === ($loggedIn ? $ssn : null) && $i['session_id'] === $s, "$code " . $show($body) . ' ' . $show($i));
 		}
 		$setLogin(false);
+
+		// ---- KA: the APPROVE, K2 end to end, and «a line added after initiate» (operator ruling 2026-11-25 «Also overwrite at checkout»;
+		// KA1-KA9 are K2 as it is REACHED: initiate → PATCH naming the ssn AND a date → the Vipps callback, CheckoutController::checkVippsPaymentStatus
+		// → VippsService::processPaymentStatus → approveApplications (the LEGACY booking.* chain: boapplication, souser::collect_users, boevent).
+		// What is real: the controller, the REAL VippsService (initiatePayment writes the bb_payment row, the callback reads the payment
+		// details and approves), and the legacy classes, loaded through createObject() from PHPGW_SERVER_ROOT = STATUS_ROOT's src/modules, on the
+		// SCRATCH database (the legacy classes open their own second connection from Db::get_config(), set to the scratch database below).
+		// What is a stand-in: the Vipps HTTP CLIENT only (VippsService::$client: it answers the two calls the flow makes and records them), the
+		// recorder MailDiskWriter above (no mail path can reach SMTP or disk) and the user settings the legacy constructors read.
+		$db->set_config(['db_type' => 'pgsql', 'db_host' => $dbConfig['host'], 'db_port' => $dbConfig['port'], 'db_name' => $dbConfig['name'],
+			'db_user' => $dbConfig['user'], 'db_pass' => $dbConfig['pass']]);
+		require_once "$root/src/helpers/LegacyObjectHandler.php";
+		$peer->exec("INSERT INTO bb_payment_method (id, payment_gateway_name, payment_gateway_mode, is_default) VALUES (1, 'vipps', 'live', 1)");
+		\App\modules\phpgwapi\services\Settings::getInstance()->update('user', ['account_id' => $owner,
+			'preferences' => ['common' => ['dateformat' => 'Y-m-d', 'lang' => 'no', 'timeformat' => '24']]]);
+		// The legacy code is not PHP 8 clean: its warnings (undefined keys in booking/inc/class.*.inc.php, a by-reference argument, the
+		// session Cache) are COUNTED here, not printed, and only for those files; a warning from anywhere else is still the default.
+		$legacyWarnings = [];
+		set_error_handler(static function (int $no, string $str, string $file, int $line) use (&$legacyWarnings): bool {
+			if (($no & (E_WARNING | E_NOTICE | E_USER_WARNING | E_USER_NOTICE)) !== 0
+				&& (str_contains($file, '/modules/booking/inc/') || str_ends_with($file, '/phpgwapi/services/Cache.php')))
+			{
+				$legacyWarnings[basename($file) . ':' . $line . ' ' . $str] = true;
+				return true;
+			}
+			return false;
+		});
+		/** A valid Norwegian number (the check digit sfValidatorNorwegianSSN tests): collect_users() skips an ssn that fails it. */
+		$validSsn = static function (string $prefix): string {
+			for ($tail = 0; $tail < 1000; $tail++)
+			{
+				$ten = $prefix . str_pad((string)$tail, 10 - strlen($prefix), '0', STR_PAD_LEFT);
+				$sum = 0;
+				$w = 2;
+				for ($i = 9; $i >= 0; $i--)
+				{
+					$sum += (int)$ten[$i] * $w;
+					$w = $w + 1 > 7 ? 2 : $w + 1;
+				}
+				$r = 11 - ($sum % 11);
+				$r = $r === 11 ? 0 : $r;
+				if ($r <= 9)
+				{
+					return $ten . $r;
+				}
+			}
+			throw new RuntimeException("no valid ssn with the prefix $prefix");
+		};
+		$ssnS = $validSsn('0101011');
+		$ssnD = $validSsn('0202021');
+		$http = new class {
+			/** @var list<array{string, string}> every call the service made: method, URL */
+			public array $calls = [];
+			public int $amount = 0;
+			public string $orderId = '';
+
+			public function request(string $method, string $url, array $options = [])
+			{
+				$this->calls[] = [$method, $url];
+				if ($method === 'POST' && str_ends_with($url, '/ecomm/v2/payments'))
+				{
+					$this->amount = (int)$options['json']['transaction']['amount'];
+					$this->orderId = (string)$options['json']['transaction']['orderId'];
+					$json = ['orderId' => $this->orderId, 'url' => 'https://vipps.invalid/pay'];
+				}
+				elseif ($method === 'GET' && str_ends_with($url, '/details'))
+				{
+					$json = ['transactionLogHistory' => [['operation' => 'CAPTURE', 'operationSuccess' => true, 'amount' => $this->amount]]];
+				}
+				else
+				{
+					throw new RuntimeException("unexpected Vipps call $method $url");
+				}
+				return new class(json_encode($json)) {
+					public function __construct(private string $body) {}
+
+					public function getBody()
+					{
+						return $this;
+					}
+
+					public function getContents()
+					{
+						return $this->body;
+					}
+				};
+			}
+		};
+		$realVipps = status_make(VippsService::class, ['client' => $http, 'accesstoken' => 'harness-token', 'msn' => '999001', 'base_url' => 'https://vipps.invalid',
+			'proxy' => '', 'debug' => false, 'client_id' => 'cid', 'client_secret' => 'sec', 'subscription_key' => 'sub']);
+		$checkoutReal = status_make(\App\modules\bookingfrontend\controllers\applications\CheckoutController::class,
+			['applicationService' => $service, 'vippsService' => $realVipps]);
+		$initiateReal = static fn(array $data) => $call($checkoutReal, 'initiateVippsPayment', 'POST', '/bookingfrontend/applications/partials/vipps-payment', $data, [], []);
+		$callback = static fn(string $orderId) => $call($checkoutReal, 'checkVippsPaymentStatus', 'POST', '/bookingfrontend/checkout/vipps/payment-status',
+			['payment_order_id' => $orderId], [], []);
+		/** A priced direct-booking line in a fresh session, logged in as $ssnS: the line a Vipps payment is initiated for. */
+		$kaDirectLine = static function () use ($freshSession, $kLine, $peer, $resDirect, $mapping, $setLogin, $userHelper, $ssnS): array {
+			$setLogin(true);
+			$userHelper->ssn = $ssnS;
+			$s = $freshSession();
+			$a = $kLine($s, null);
+			$peer->exec("UPDATE bb_application_resource SET resource_id = $resDirect WHERE application_id = {$a['id']}");
+			$peer->exec("UPDATE bb_purchase_order_line SET article_mapping_id = $mapping WHERE order_id IN (SELECT id FROM bb_purchase_order WHERE application_id = {$a['id']})");
+			return [$s, $a];
+		};
+		$eventsOf = static fn(int $appId): array => $peer->query("SELECT id, customer_ssn, from_ FROM bb_event WHERE application_id = $appId ORDER BY id")->fetchAll(PDO::FETCH_ASSOC);
+		$userSsns = static fn(): array => $peer->query('SELECT customer_ssn FROM bb_user ORDER BY customer_ssn')->fetchAll(PDO::FETCH_COLUMN);
+
+		// ---- the mail barrier of this group. The harness runs on the host's PHP, where MAIL_TO_DISK / SMTP_HOST are not set, so the ONLY thing
+		// between the legacy chain's mail and an SMTP connection is the recorder class declared at the top of this file. KA0 shows it is the class
+		// Send::msg() resolves (a control: a captured mail counts here, and the real MailDiskWriter would have failed this row). The approve's own
+		// notification is NOT composed in this harness: EmailService returns at once while Settings['server']['smtp_server'] is empty (it is: the
+		// scratch database holds no phpgw_config), and the harness does not set it. So «0 mails» below is «the mail path was not entered», not «the
+		// approve sends none».
+		$mailBefore = count(\App\modules\phpgwapi\services\MailDiskWriter::$captured);
+		$sent = (new \App\modules\phpgwapi\services\Send())->msg('email', 'nobody@example.invalid', 'harness control', 'body');
+		$check('K', 'KA0 CONTROL the mail barrier: Send::msg() resolves to the harness\'s recorder (declared in run_pg.php), returns true and the mail is an array entry, not an SMTP connection; the instrument counts a mail',
+			$sent === true && count(\App\modules\phpgwapi\services\MailDiskWriter::$captured) === $mailBefore + 1
+			&& (new ReflectionClass(\App\modules\phpgwapi\services\MailDiskWriter::class))->getFileName() === realpath(__FILE__)
+			&& empty(\App\modules\phpgwapi\services\Settings::getInstance()->get('server')['smtp_server']),
+			$show($sent) . ' ' . (new ReflectionClass(\App\modules\phpgwapi\services\MailDiskWriter::class))->getFileName());
+
+		// ---- K2: initiate → PATCH (the ssn AND a date) → the callback approves
+		$decoy = $makeApp(['status' => 'NEW', 'ssn' => $ssnD]); // somebody else's application holding D, so collect_users(D) WOULD make a user of it
+		[$s, $a] = $kaDirectLine();
+		$dateId = $dateIdOf($a['id']);
+		$dateAtInitiate = (string)$peer->query("SELECT from_ FROM bb_application_date WHERE id = $dateId")->fetchColumn();
+		$http->calls = [];
+		[$code, $body] = $initiateReal($formData());
+		$remote = $http->orderId;
+		$paid = $peer->query('SELECT count(*) FROM bb_payment p JOIN bb_purchase_order o ON o.id = p.order_id WHERE o.application_id = ' . (int)$a['id']
+			. ' AND p.remote_id = ' . $peer->quote($remote))->fetchColumn();
+		$check('K', 'KA1 CONTROL initiate through the REAL VippsService (only its HTTP client is a stand-in): 200, ONE Vipps call (POST /ecomm/v2/payments), a bb_payment row for the line, and the stored ssn is the session\'s',
+			$code === 200 && ($body['redirect_url'] ?? null) === 'https://vipps.invalid/pay' && $http->calls === [['POST', 'https://vipps.invalid/ecomm/v2/payments']]
+			&& $remote !== '' && (int)$paid === 1 && $field($a['id'], 'customer_ssn') === $ssnS, "$code " . $show($body) . ' ' . $show($http->calls) . ' paid ' . $paid . ' ' . $field($a['id'], 'customer_ssn'));
+		[$code] = $patch($a['id'], ['customer_ssn' => $ssnD, 'name' => 'etter initiate',
+			'dates' => [['id' => $dateId, 'from_' => '2099-08-08 10:00:00', 'to_' => '2099-08-08 11:00:00']]]);
+		$check('K', 'KA2 after the initiate a PATCH naming customer_ssn AND a date: 200, the stored ssn is still the session\'s (the line the callback will approve), the rest of the patch is saved',
+			$code === 200 && $field($a['id'], 'customer_ssn') === $ssnS && $field($a['id'], 'name') === 'etter initiate', "$code " . $field($a['id'], 'customer_ssn'));
+		$check('K', 'KA3 PINNED, RECORD (operator-accepted risk 51113): the same PATCH MOVED the date of a line whose payment is already initiated (the Vipps paid-vs-approved window is open: no cart lock)',
+			str_starts_with((string)$peer->query("SELECT from_ FROM bb_application_date WHERE id = $dateId")->fetchColumn(), '2099-08-08') && !str_starts_with($dateAtInitiate, '2099-08-08'),
+			(string)$peer->query("SELECT from_ FROM bb_application_date WHERE id = $dateId")->fetchColumn() . ' was ' . $dateAtInitiate);
+		$check('K', 'KA4 CONTROL before the callback: no bb_event for the line, no bb_user holds the session\'s ssn or the decoy\'s (so what is there after comes from the approve)',
+			$eventsOf($a['id']) === [] && !array_intersect($userSsns(), [$ssnS, $ssnD]), $show($eventsOf($a['id'])) . ' ' . $show($userSsns()));
+		// the callback: the client-sent decoy sits in $_REQUEST/$_POST/$_GET (the only places a request could carry an ssn the code might read)
+		$_REQUEST['customer_ssn'] = $_POST['customer_ssn'] = $_GET['customer_ssn'] = $ssnD;
+		$http->calls = [];
+		[$code, $body] = $callback($remote);
+		unset($_REQUEST['customer_ssn'], $_POST['customer_ssn'], $_GET['customer_ssn']);
+		$events = $eventsOf($a['id']);
+		$check('K', 'KA5 CONTROL the callback APPROVED the line (the instrument reaches approve): 200, «completed», applications_approved, the Vipps details were read, the line is ACCEPTED (no longer a cart line), a bb_event exists',
+			$code === 200 && ($body['status'] ?? null) === 'completed' && ($body['applications_approved'] ?? null) === true
+			&& $http->calls === [['GET', "https://vipps.invalid/ecomm/v2/payments/$remote/details"]] && $statusOf($a['id']) === 'ACCEPTED' && count($events) >= 1,
+			"$code " . $show($body) . ' ' . $show($http->calls) . ' ' . $statusOf($a['id']) . ' events ' . count($events));
+		$check('K', 'KA6 K2: every bb_event the approve made carries the SESSION\'s ssn, not the PATCHed one and not the one on the callback request; the application row too',
+			$events !== [] && count(array_filter($events, static fn($e) => $e['customer_ssn'] === $ssnS)) === count($events) && $field($a['id'], 'customer_ssn') === $ssnS, $show($events));
+		$users = $userSsns();
+		$check('K', 'KA7 K2: collect_users() was called with the SESSION\'s ssn: bb_user now holds it, and does not hold the decoy\'s (the ssn the PATCH and the callback request carried)',
+			in_array($ssnS, $users, true) && !in_array($ssnD, $users, true), $show($users));
+		$check('K', 'KA8 PINNED, RECORD (operator-accepted risk 51113): the bb_event carries the PATCHed DATE (the window of KA3 reaches the event: what was paid for at initiate is not what is approved)',
+			$events !== [] && str_starts_with((string)$events[0]['from_'], '2099-08-08') && !str_starts_with($dateAtInitiate, '2099-08-08'), $show($events));
+		// the control that makes KA7's second half able to fail: with the decoy application in the table, collect_users(D) DOES make a D user
+		CreateObject('booking.souser')->collect_users($ssnD);
+		$check('K', 'KA9 CONTROL collect_users() called with the decoy\'s ssn makes a bb_user of the decoy application (so «no decoy user» in KA7 could have failed)', in_array($ssnD, $userSsns(), true), $show($userSsns()));
+		$setLogin(false);
+
+		// ---- «a line added after initiate»: the callback finalises the REST of the cart through checkoutPartials(..., skipContactUpdate = true),
+		// which stamps nothing. PINNED (pe-pm: accepted as a RECORD, a NULL is not a foreign identity); a later fix is deliberate.
+		[$s, $a] = $kaDirectLine();
+		$http->calls = [];
+		[$code] = $initiateReal($formData());
+		$remote = $http->orderId;
+		[$code2, $body2] = $call($controller, 'createPartial', 'POST', '/bookingfrontend/applications/partials', [
+			'building_id' => $building, 'activity_id' => $activity, 'name' => 'lagt til etter initiate', 'organizer' => 'x',
+			'resources' => [$resOpen], 'dates' => [['from_' => '2099-09-09 10:00:00', 'to_' => '2099-09-09 11:00:00']],
+		], [], []);
+		$added = (int)($body2['id'] ?? 0);
+		$check('K', 'KB1 CONTROL the cart after the initiate: the paid line holds the session\'s ssn, a line ADDED now is in the same cart session with no ssn (the INSERT has no such column)',
+			$code === 200 && $code2 === 201 && $added > 0 && $field($a['id'], 'customer_ssn') === $ssnS && $field($added, 'customer_ssn') === null
+			&& $field($added, 'session_id') === $s && $statusOf($added) === 'NEWPARTIAL1', "$code $code2 " . $show($body2));
+		$setLogin(true);
+		$userHelper->ssn = $ssnS;
+		[$code, $body] = $callback($remote);
+		$check('K', 'KB2 CONTROL the callback ran: 200, «completed»; the paid line is ACCEPTED holding the session\'s ssn, and the ADDED line left the cart (finalised by the callback)',
+			$code === 200 && ($body['status'] ?? null) === 'completed' && $statusOf($a['id']) === 'ACCEPTED' && $field($a['id'], 'customer_ssn') === $ssnS
+			&& $field($added, 'session_id') === null && $statusOf($added) !== 'NEWPARTIAL1', "$code " . $show($body) . ' ' . $statusOf($a['id']) . ' ' . $statusOf($added) . ' ' . $show($field($added, 'session_id')));
+		$check('K', 'KB3 PINNED, RECORD (pe-pm: accepted; a NULL, not a foreign identity): the line added after the initiate is finalised with customer_ssn NULL, not the session\'s: checkVippsPaymentStatus → checkoutPartials(..., skipContactUpdate = true) does not stamp. A later fix is deliberate and turns this red',
+			$field($added, 'customer_ssn') === null, $show($field($added, 'customer_ssn')));
+		$setLogin(false);
+		restore_error_handler();
+		printf("     (KA: %d distinct PHP warnings from the legacy booking/inc code and the session Cache, counted, not printed; %d mail(s) reached the recorder: KA0's control, and NOT the approve's, whose notification returns before composing while smtp_server is empty; the service's EmailService recorder was called: %s)\n",
+			count($legacyWarnings), count(\App\modules\phpgwapi\services\MailDiskWriter::$captured), implode(',', $emailRecorder->calls) ?: 'never');
 
 		// ---- KP: PATCH / PUT / POST /partials. The PATCH wrote customer_ssn before; the PUT and the POST never did (controls).
 		$kpCase = 0;

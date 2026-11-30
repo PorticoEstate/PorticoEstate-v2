@@ -19,6 +19,11 @@ default 228db9404, the «Cart only» tip) must be RED: the rows that fail are wh
 PATCH writing customer_ssn, the recurring organisation line K1 keeping it through the checkout, the Vipps window K2). The
 rows that stay green there are CONTROLS (unchanged paths; the PUT and POST never wrote it).
 
+K2 END TO END (groups KA/KB of the harness, the Vipps callback's approve): the harness copies VippsService.php too, so the approve can be mutated; the rows
+MA1-MA3 make the approve read the ssn from elsewhere (the callback request) or not call collect_users(), MB1 is the LATER FIX for a line added after the
+initiate (the callback finalises it with ssn NULL, pinned: KB3 goes red when someone stamps it), E9 is an equivalent way to read the stored ssn.
+The PRE-K row (228db9404) is RED for the K2 rows too: there a PATCH after the initiate rewrote the ssn the callback approves (KA2, KA6, KA7).
+
 The EQUIVALENT rows keep the property (the same rule written another way, the guard in another place that is still
 before the first write) and the harness must stay GREEN on them: it judges what the code does, not how it is spelled.
 
@@ -48,7 +53,8 @@ COMMENTS = "src/modules/bookingfrontend/controllers/applications/CommentsControl
 APPLICATION = "src/modules/bookingfrontend/controllers/applications/ApplicationController.php"
 REPOSITORY = "src/modules/bookingfrontend/repositories/ApplicationRepository.php"
 SERVICE = "src/modules/bookingfrontend/services/applications/ApplicationService.php"
-PHP_FILES = [COMMENTS, APPLICATION, REPOSITORY, SERVICE]
+VIPPS = "src/modules/bookingfrontend/services/applications/VippsService.php"
+PHP_FILES = [COMMENTS, APPLICATION, REPOSITORY, SERVICE, VIPPS]
 
 GUARD = (
     "            if ($newStatus !== 'CANCELLED') {\n"
@@ -121,6 +127,10 @@ ORG_UNSET_LAST = "                    unset($updateData['customer_organization_i
 UPDATE_DATA = "                $updateData = $baseUpdateData;\n"
 SVC_SSN_UNSET = "                    unset($updateData['customer_ssn']);\n"
 # the PUT's UPDATE (ApplicationRepository::updateApplication) has no customer_ssn column; these give it an optional one
+# K2 end to end (groups KA/KB): the Vipps callback's approve (VippsService::approveApplications) and the callback's finalisation of the rest of the cart
+APPROVE_COLLECT = "                CreateObject('booking.souser')->collect_users($application['customer_ssn']);\n"
+APPROVE_EVENT = "            $event = $application;\n"
+SKIP_BRANCH = "                    $this->patchApplicationMainData(['session_id' => null], $app['id']);\n"
 PUT_SET = "        equipment = :equipment,\n        modified = NOW()\n        WHERE id = :id AND session_id = :session_id\";"
 PUT_SET_SSN = "        equipment = :equipment,\n        customer_ssn = COALESCE(:customer_ssn, customer_ssn),\n        modified = NOW()\n        WHERE id = :id AND session_id = :session_id\";"
 PUT_PARAMS = "            ':equipment' => $data['equipment'] ?? null\n        ];\n\n        if ($derivedBuildingName !== null)"
@@ -245,6 +255,17 @@ MUTATIONS = [
      [(SERVICE, SSN_STAMP, "            $baseUpdateData['customer_ssn'] = $data['ssn'] ?? $this->userHelper->ssn;\n")], "red"),
     ("ID17", "an ANONYMOUS checkout takes the ssn from the request body (a logged-in one still uses the session's)",
      [(SERVICE, SSN_STAMP, "            $baseUpdateData['customer_ssn'] = $this->userHelper->ssn ?? ($data['customer_ssn'] ?? null);\n")], "red"),
+    # ---- K2 END TO END: the callback's approve and the rest of the cart (KA, KB) ----
+    ("MA1", "the approve takes the ssn collect_users() is called with from the callback REQUEST when one is sent (the ssn is read from elsewhere)",
+     [(VIPPS, APPROVE_COLLECT, "                CreateObject('booking.souser')->collect_users($_REQUEST['customer_ssn'] ?? $application['customer_ssn']);\n")], "red"),
+    ("MA2", "the approve takes the ssn of the bb_event it makes from the callback REQUEST when one is sent (the event's ssn is read from elsewhere)",
+     [(VIPPS, APPROVE_EVENT, APPROVE_EVENT + "            $event['customer_ssn'] = $_REQUEST['customer_ssn'] ?? $event['customer_ssn'];\n")], "red"),
+    ("MA3", "the approve does not call collect_users() at all (KA7's instrument sees the call: no bb_user is made)",
+     [(VIPPS, APPROVE_COLLECT, "")], "red"),
+    ("MB1", "the callback's finalisation of the rest of the cart stamps the session's ssn (the LATER FIX for «a line added after the initiate is finalised with ssn NULL»): KB3 turns red, so the fix is deliberate",
+     [(SERVICE, SKIP_BRANCH, "                    $this->patchApplicationMainData(['session_id' => null, 'customer_ssn' => $this->userHelper->ssn], $app['id']);\n")], "red"),
+    ("E9", "EQUIVALENT: the approve re-reads the stored ssn from the row before it makes the event (the same value: the property is «the approve works on the STORED ssn», not how it is read)",
+     [(VIPPS, APPROVE_EVENT, APPROVE_EVENT + "            $event['customer_ssn'] = $boapplication->so->read_single($application_id)['customer_ssn'];\n")], "green"),
     ("E6", "EQUIVALENT: the PATCH strip spelled with array_diff_key",
      [(APPLICATION, SSN_PATCH, SSN_PATCH_TAIL + "            $data = array_diff_key($data, ['customer_ssn' => true]);\n")], "green"),
     ("E7", "EQUIVALENT: the recurring branch unsets the ssn and then stamps the session's again",

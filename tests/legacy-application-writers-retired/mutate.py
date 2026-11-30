@@ -28,6 +28,7 @@ COPY = [
     "src/modules/phpgwapi/inc",
     "src/modules/phpgwapi/controllers/StartPoint.php",
     "src/modules/bookingfrontend/inc/class.uiapplication.inc.php",  # row S reads its public_functions
+    "src/modules/booking/inc/class.uiapplication.inc.php",  # row S reads the writes of update_contact_informtation() and the officer's public_functions
 ]
 SP = "src/modules/phpgwapi/controllers/StartPoint.php"
 
@@ -39,7 +40,7 @@ VERB_GUARD = ("\t\tif ($verb === 'GET' || $verb === 'HEAD')\n"
               "\t\t{\n\t\t\treturn null;\n\t\t}\n")
 RESOLVE = ("\t\t$menuaction = $this->resolved_menuaction();\n"
            "\t\tif (!in_array($menuaction, self::RETIRED_LEGACY_WRITERS, true))\n")
-LIST_END = "\t\t'bookingfrontend.uiapplication.add_contact',\n\t];"
+LIST_END = "\t\t'bookingfrontend.uiapplication.update_contact_informtation',\n\t];"
 CHECKOUT = "? $this->legacy_add_target() : '/bookingfrontend/client/checkout'"
 GET_ADD = ("\t\t\t\t// The legacy «new application» form: its submit is retired (retired_legacy_writer), so do not open it\n"
            "\t\t\t\tif ($this->resolved_menuaction() === 'bookingfrontend.uiapplication.add')\n"
@@ -56,11 +57,11 @@ MUTATIONS = [
     ("M2", "remove the retirement from run() (the generic / route)",
      [(RUN_CALL, "")], ["R3 ", "R4 ", "R5b ", "R6 run", "R7 run", "R8 "]),
     ("M3", "retire the case-officer add too (booking.uiapplication.add joins the list)",
-     [(LIST_END, "\t\t'bookingfrontend.uiapplication.add_contact',\n\t\t'booking.uiapplication.add',\n\t];")], ["O1 ", "O2 ", "S "]),
+     [(LIST_END, "\t\t'bookingfrontend.uiapplication.update_contact_informtation',\n\t\t'booking.uiapplication.add',\n\t];")], ["O1 ", "O2 ", "S "]),
     ("M4", "compare the menuaction case-sensitively (no strtolower)",
      [("return strtolower(\"{$this->app}.{$this->class}.{$this->method}\");", "return \"{$this->app}.{$this->class}.{$this->method}\";")], ["R8 "]),
     ("M5", "retire a GET and a HEAD too (no verb guard)",
-     [(VERB_GUARD, "")], ["G2 ", "G3 ", "G4 ", "G5 "]),
+     [(VERB_GUARD, "")], ["G2 ", "G3 ", "G4 ", "G5 ", "G6 "]),
     ("M6", "retire only the POST verb (PUT, PATCH, DELETE and a missing method fall through)",
      [(VERB_GUARD, "\t\tif ($verb !== 'POST')\n\t\t{\n\t\t\treturn null;\n\t\t}\n")], ["R6 "]),
     ("M7", "send add_contact to the Next client home instead of the checkout",
@@ -79,6 +80,11 @@ MUTATIONS = [
      [(TARGET, "return '/bookingfrontend/client/';")], ["A1 "]),   # the R rows compare the POST with the GET, A1 pins the absolute target
     ("M14", "send add_contact to the same target as add (the building or the home page)",
      [(CHECKOUT, "? $this->legacy_add_target() : $this->legacy_add_target()")], ["R2 ", "R4 ", "R5a ", "R6 execute", "R9 POST add_contact"]),
+    # update_contact_informtation, the contact page's submit handler (forum/pe-tasks/54160 A2, fact 54099)
+    ("M15", "do not retire update_contact_informtation (it leaves the list: a POST reaches its handler and writes the body's customer_ssn again)",
+     [(LIST_END, "\t];")], ["R10 ", "S "]),
+    ("M16", "retire the case-officer spelling of update_contact_informtation too (booking.uiapplication.update_contact_informtation joins the list)",
+     [(LIST_END, "\t\t'bookingfrontend.uiapplication.update_contact_informtation',\n\t\t'booking.uiapplication.update_contact_informtation',\n\t];")], ["O4 ", "S "]),
 ]
 
 

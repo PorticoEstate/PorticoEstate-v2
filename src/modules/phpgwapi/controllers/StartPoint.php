@@ -375,13 +375,18 @@ class StartPoint
 	 * Legacy bookingfrontend application WRITERS that no longer run (part of GH issue 1567).
 	 *
 	 * bookingfrontend.uiapplication.add and bookingfrontend.uiapplication.add_contact create and submit applications
-	 * without the «Deaktiver søknad» check of the Next client's paths. They are listed as the full app.class.method this
-	 * controller dispatches, lower-cased, so booking.uiapplication.add (the case-officer add: the same function, another
-	 * module) never matches.
+	 * without the «Deaktiver søknad» check of the Next client's paths. bookingfrontend.uiapplication.update_contact_informtation
+	 * is the submit handler of the legacy contact page (add_contact's page): on a POST it writes the body's customer_ssn
+	 * onto every cart line of the session, where the Next client's checkout stamps the session's own. It is retired with
+	 * that page. A GET to it is not redirected: it is a JSON endpoint whose only caller (the contact page's script) POSTs,
+	 * and a GET writes nothing (the writes sit inside its `REQUEST_METHOD == 'POST'` branch).
+	 * They are listed as the full app.class.method this controller dispatches, lower-cased, so booking.uiapplication.add
+	 * (the case-officer add: the same function, another module) never matches.
 	 */
 	private const RETIRED_LEGACY_WRITERS = [
 		'bookingfrontend.uiapplication.add',
 		'bookingfrontend.uiapplication.add_contact',
+		'bookingfrontend.uiapplication.update_contact_informtation',
 	];
 
 	/**

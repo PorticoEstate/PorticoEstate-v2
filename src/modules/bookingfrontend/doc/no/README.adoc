@@ -29,7 +29,8 @@ inntil 20 aktive bygg). Ressurslisten bruker det eksisterende API-et
 `GET /bookingfrontend/buildings/{id}/resources?results=-1&sort=name&short=1`,
 som bare returnerer aktive ressurser som er synlige i frontend.
 
-Brukeren krysser av ressurser og velger hele uken, ukedager, helg eller dagens visning.
+Brukeren krysser av ressurser og velger hele uken, ukedager, helg eller dagens visning,
+og om én eller to uker skal vises.
 Valgene beholdes når et nytt bygg søkes opp. Listen «Valgte ressurser» viser alle
 valgene med byggnavn og lar brukeren fjerne enkeltressurser. Samme ressurs velges bare én gang,
 selv om den er knyttet til flere bygg.
@@ -41,6 +42,12 @@ Infoskjermen viser da byggnavn og bygg-ID foran ressursnavnet, slik at like navn
 på tvers av bygg ikke blandes. Delte ressurser vises under det første bygget i lenken.
 Lenken inneholder ingen fast dato eller sesjons-ID, og kan lagres som bokmerke
 eller snarvei uten innlogging. Eksisterende infoskjerm-URL-er er uendret.
+
+Ressursvelgeren legger til `&two_weeks=1` i infoskjermens URL når to uker velges,
+slik at neste uke vises under den første. Flagget kan også legges til manuelt.
+Samme ressurs- og dagsvalg brukes for begge ukene; for dagens visning
+vises samme ukedag i neste uke. Uten flagget vises én uke som før.
+JSON-responsen returnerer fortsatt bare den første uken.
 
 Ved utrulling må nye språkstrenger importeres med standard språkoppdatering
 for `bookingfrontend` (bokmål, nynorsk og engelsk).

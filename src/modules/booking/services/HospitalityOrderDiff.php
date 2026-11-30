@@ -196,13 +196,14 @@ final class HospitalityOrderDiff
     }
 
     /**
-     * Unbilled, non-cancelled orders including VAT, or null when an amount or tax rate is unknown.
+     * Non-cancelled orders including VAT, or null when an amount or tax rate is unknown.
+     * Completed reservations exclude billed orders already represented by purchase-order lines.
      */
-    public static function ordersInclOre(array $orders): ?int
+    public static function ordersInclOre(array $orders, bool $excludeBilled = false): ?int
     {
         $total = 0;
         foreach ($orders as $order) {
-            if ($order['status'] === 'cancelled' || !empty($order['billed'])) {
+            if ($order['status'] === 'cancelled' || ($excludeBilled && !empty($order['billed']))) {
                 continue;
             }
             foreach ($order['lines'] as $line) {

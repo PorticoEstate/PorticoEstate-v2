@@ -164,7 +164,7 @@ function hospitality_cost_error()
 	return message && message.charAt(0) !== '!' ? message : 'Unable to calculate hospitality cost.';
 }
 
-function calculate_hospitality_orders(orders)
+function calculate_hospitality_orders(orders, excludeBilled = false)
 {
 	if (!Array.isArray(orders))
 	{
@@ -193,7 +193,7 @@ function calculate_hospitality_orders(orders)
 			}
 			var amountOre = Math.round(Number(line.amount) * 100);
 			var inclusiveAmountOre = amountOre + Math.round(amountOre * Number(line.tax_percent) / 100);
-			if (Number(order.billed || 0) === 0)
+			if (!excludeBilled || Number(order.billed || 0) === 0)
 			{
 				inclusiveTotal += inclusiveAmountOre;
 			}
@@ -318,7 +318,7 @@ function populateTableHospitality(url, container, colDefs)
 		var tbody = table.querySelector('tbody');
 		tbody.innerHTML = '';
 
-		var result = calculate_hospitality_orders(orders);
+		var result = calculate_hospitality_orders(orders, containerElement.dataset.excludeBilled === 'true');
 		if (!result)
 		{
 			var errorRow = document.createElement('tr');

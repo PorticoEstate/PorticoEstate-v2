@@ -87,9 +87,20 @@ test('billed hospitality remains visible without adding it to the cost again', (
 	const result = context.calculate_hospitality_orders([
 		{ status: 'confirmed', billed: '1', lines: [{ amount: '360.00', unit_price: '180.00', tax_percent: 25 }] },
 		{ status: 'pending', billed: 0, lines: [{ amount: '1600.00', unit_price: '160.00', tax_percent: 25 }] }
-	]);
+	], true);
 	assert.equal(result.lines.length, 2);
 	assert.equal(result.inclusiveTotal, 200000);
+});
+
+test('event hospitality includes billed orders from the reported case', () =>
+{
+	const { context } = fixture();
+	const orders = [
+		{ status: 'confirmed', billed: 1, lines: [{ amount: '1600.00', unit_price: '160.00', quantity: '10.00', tax_percent: 25 }] },
+		{ status: 'pending', billed: 1, lines: [{ amount: '360.00', unit_price: '180.00', quantity: '2.00', tax_percent: 25 }] }
+	];
+	assert.equal(context.calculate_hospitality_orders(orders).inclusiveTotal, 245000);
+	assert.equal(context.calculate_hospitality_orders(orders, true).inclusiveTotal, 0);
 });
 
 test('hospitality rows expose article-compatible VAT columns and inclusive sums', () =>

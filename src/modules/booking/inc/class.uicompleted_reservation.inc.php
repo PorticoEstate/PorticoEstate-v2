@@ -772,7 +772,7 @@ JS;
 			if (!empty($config['activate_application_articles']) && $reservation['application_id'])
 			{
 				$orders = (new HospitalityOrderRepository())->getOrdersWithLinesByApplication($reservation['application_id']);
-				$hospitality_cost_ore = HospitalityOrderDiff::ordersInclOre($orders, true);
+				$hospitality_cost_ore = HospitalityOrderDiff::ordersInclOre($orders);
 				if ($hospitality_cost_ore === null)
 				{
 					$errors['cost'] = lang('Unable to calculate hospitality cost');

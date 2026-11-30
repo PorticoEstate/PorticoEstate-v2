@@ -154,11 +154,11 @@ namespace {
 	{
 		throw new \RuntimeException('Billed hospitality was omitted from event cost');
 	}
-	PurchaseOrderStub::$sum = 11387.50;
+	PurchaseOrderStub::$sum = 8937.50;
 	[$saved, $errors] = (new CompletedReservationSaveHarness())->run($billedOrders, true, ['1_1_75_1'], 11387.50);
 	if ($errors !== [] || ($saved['cost'] ?? null) !== 11387.50)
 	{
-		throw new \RuntimeException('Billed hospitality was added twice');
+		throw new \RuntimeException('Billed hospitality was omitted from completed reservation cost');
 	}
 
 	$orders[0]['lines'][0]['tax_percent'] = null;

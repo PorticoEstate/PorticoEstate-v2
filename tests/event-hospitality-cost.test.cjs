@@ -81,15 +81,19 @@ test('manual cost remains the entered total and no hospitality restores the norm
 	assert.equal(label.textContent, 'Cost');
 });
 
-test('billed hospitality remains visible without adding it to the cost again', () =>
+test('billed and unbilled hospitality both contribute to the combined field cost', () =>
 {
-	const { context } = fixture();
+	const { context, container, cost, setPurchase } = fixture();
 	const result = context.calculate_hospitality_orders([
 		{ status: 'confirmed', billed: '1', lines: [{ amount: '360.00', unit_price: '180.00', tax_percent: 25 }] },
 		{ status: 'pending', billed: 0, lines: [{ amount: '1600.00', unit_price: '160.00', tax_percent: 25 }] }
-	], true);
+	]);
 	assert.equal(result.lines.length, 2);
-	assert.equal(result.inclusiveTotal, 200000);
+	assert.equal(result.inclusiveTotal, 245000);
+	container.dataset.inclusiveTotal = String(result.inclusiveTotal);
+	setPurchase({ textContent: '8937.50' });
+	assert.equal(context.update_event_cost(), true);
+	assert.equal(cost.value, '11387.50');
 });
 
 test('event hospitality includes billed orders from the reported case', () =>
@@ -100,7 +104,6 @@ test('event hospitality includes billed orders from the reported case', () =>
 		{ status: 'pending', billed: 1, lines: [{ amount: '360.00', unit_price: '180.00', quantity: '2.00', tax_percent: 25 }] }
 	];
 	assert.equal(context.calculate_hospitality_orders(orders).inclusiveTotal, 245000);
-	assert.equal(context.calculate_hospitality_orders(orders, true).inclusiveTotal, 0);
 });
 
 test('hospitality rows expose article-compatible VAT columns and inclusive sums', () =>

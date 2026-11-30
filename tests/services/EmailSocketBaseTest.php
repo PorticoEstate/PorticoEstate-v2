@@ -43,7 +43,6 @@ class EmailSocketBaseTest extends TestCase
 	{
 		class_alias(SocketBaseCommon::class, 'phpgwapi_common');
 		$property = new \ReflectionProperty(Settings::class, 'instance');
-		$property->setAccessible(true);
 		$original = $property->getValue();
 		$property->setValue(null, new class
 		{

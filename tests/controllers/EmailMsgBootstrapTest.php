@@ -63,7 +63,6 @@ namespace Tests\Controllers
 		protected function setUp(): void
 		{
 			$property = new \ReflectionProperty(Settings::class, 'instance');
-			$property->setAccessible(true);
 			$this->originalSettings = $property->getValue();
 			$property->setValue(null, new class
 			{
@@ -84,7 +83,6 @@ namespace Tests\Controllers
 		private function withSessionCache(callable $check): void
 		{
 			$property = new \ReflectionProperty(Settings::class, 'instance');
-			$property->setAccessible(true);
 			$originalSettings = $property->getValue();
 			$property->setValue(null, new class
 			{
@@ -375,7 +373,6 @@ namespace Tests\Controllers
 			MailMessageTestDouble::$failRequest = false;
 			MailMessage::releaseInstance();
 			$property = new \ReflectionProperty(Settings::class, 'instance');
-			$property->setAccessible(true);
 			$property->setValue(null, $this->originalSettings);
 		}
 
@@ -736,7 +733,6 @@ namespace Tests\Controllers
 		public function testAppSessionAdapterRoundTripsModernCacheData(): void
 		{
 			$property = new \ReflectionProperty(Settings::class, 'instance');
-			$property->setAccessible(true);
 			$original = $property->getValue();
 			$property->setValue(null, new class
 			{
@@ -749,7 +745,6 @@ namespace Tests\Controllers
 			{
 				$mail = new \mail_msg();
 				$method = new \ReflectionMethod(\mail_msg_wrappers::class, 'appSession');
-				$method->setAccessible(true);
 				$data = ['msgball' => ['acctnum' => 3, 'folder' => 'INBOX'], 'body' => 'cached body'];
 				$this->assertTrue($method->invoke($mail, 'mail-session-test', 'email', $data));
 				$this->assertSame($data, $method->invoke($mail, 'mail-session-test', 'email'));

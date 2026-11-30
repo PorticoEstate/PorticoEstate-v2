@@ -103,19 +103,18 @@ class booking_sodocumentation extends booking_socommon
 
 		if (!$document['id'])
 		{
-			$fileValidator = createObject('booking.sfValidatorFile');
 			$files = $document['files'];
 			unset($document['files']);
 			try
 			{
-				if ($this->newFile = $fileValidator->clean($files['name']))
+				if ($this->newFile = \App\Validation\Validator::cleanUpload($files['name']))
 				{
 					$document['name'] = $this->newFile->getOriginalName();
 				}
 			}
-			catch (sfValidatorError $e)
+			catch (\App\Validation\ValidationFailedException $e)
 			{
-				if ($e->getCode() == 'required')
+				if ($e->getReason() === 'required')
 				{
 					$errors['name'] = lang('Missing file for document');
 					return;

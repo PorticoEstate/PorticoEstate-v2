@@ -180,7 +180,6 @@ class Sessions
 		$propertyValues = [];
 		foreach ($publicAndProtectedProperties as $property)
 		{
-			$property->setAccessible(true);
 			$propertyValues[$property->getName()] = $property->getValue($this);
 		}
 

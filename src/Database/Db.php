@@ -146,7 +146,6 @@ class Db
 		$propertyValues = [];
 		foreach ($publicProperties as $property)
 		{
-			$property->setAccessible(true);
 			$propertyValues[$property->getName()] = $property->getValue($this);
 		}
 

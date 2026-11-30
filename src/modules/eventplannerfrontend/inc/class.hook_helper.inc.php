@@ -143,9 +143,9 @@ class eventplannerfrontend_hook_helper
 		{
 			try
 			{
-				$_SESSION['org_id'] = createObject('booking.sfValidatorNorwegianOrganizationNumber')->clean($session_org_id);
+				$_SESSION['org_id'] = \App\Validation\FieldRule::orgNumber()->clean($session_org_id);
 			}
-			catch (sfValidatorError $e)
+			catch (\App\Validation\ValidationFailedException $e)
 			{
 				$_SESSION['org_id'] = -1;
 			}

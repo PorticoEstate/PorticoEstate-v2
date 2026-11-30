@@ -95,7 +95,6 @@ namespace Tests\Controllers
 
 			$ref = new \ReflectionClass(LocationController::class);
 			$prop = $ref->getProperty('formHelper');
-			$prop->setAccessible(true);
 			$prop->setValue($controller, $helper);
 
 			return $controller;
@@ -121,7 +120,6 @@ namespace Tests\Controllers
 
 			$ref = new \ReflectionClass(LocationController::class);
 			$prop = $ref->getProperty('formHelper');
-			$prop->setAccessible(true);
 			$prop->setValue($controller, $helper);
 
 			return $controller;

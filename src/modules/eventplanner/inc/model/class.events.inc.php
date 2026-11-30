@@ -78,7 +78,7 @@ class eventplanner_events extends eventplanner_application
 				'type' => 'string',
 				'required' => true,
 				'query' => true,
-				'sf_validator' => createObject('booking.sfValidatorEmail', array(), array('invalid' => '%field% is invalid')),
+				'validator' => \App\Validation\FieldRule::email(array(), array('invalid' => '%field% is invalid')),
 				'label' => 'contact email',
 				'history' => true,
 			),

@@ -35,6 +35,14 @@
 							<div id="articles_container" class="pure-custom" style="display:inline-block;"></div>
 						</div>
 					</xsl:if>
+					<xsl:if test="reservation/application_id &gt; 0">
+						<div class="pure-control-group">
+							<label for="hospitality_orders_container">
+								<xsl:value-of select="php:function('lang', 'hospitality_orders')" />
+							</label>
+							<div id="hospitality_orders_container" class="pure-custom" style="display:inline-block;"></div>
+						</div>
+					</xsl:if>
 					<div class="pure-control-group">
 						<label>
 							<xsl:value-of select="php:function('lang', 'Cost')" />
@@ -188,7 +196,8 @@
 		var template_set = '<xsl:value-of select="php:function('get_phpgw_info', 'user|preferences|common|template_set')" />';
 		var reservation_type = '<xsl:value-of select="reservation/reservation_type"/>';
 		var reservation_id = '<xsl:value-of select="reservation/reservation_id"/>';
+		var application_id = '<xsl:value-of select="reservation/application_id"/>';
 		var initialSelection = <xsl:value-of select="reservation/resources_json"/>;
-		var lang = <xsl:value-of select="php:function('js_lang', 'Name', 'Resource Type', 'phone', 'email', 'quantity', 'from', 'to', 'tax', 'article', 'unit', 'unit cost', 'Selected', 'Sum')"/>;
+		var lang = <xsl:value-of select="php:function('js_lang', 'Name', 'Resource Type', 'phone', 'email', 'quantity', 'from', 'to', 'tax', 'article', 'unit', 'unit cost', 'Selected', 'Sum', 'Unable to calculate hospitality cost')"/>;
 	</script>
 </xsl:template>

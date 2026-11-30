@@ -649,6 +649,8 @@ JS;
 		{
 			phpgw::no_access('booking', lang('missing entry. Id %1 is invalid', $id));
 		}
+		$source_reservation = createObject("booking.so{$reservation['reservation_type']}")->read_single($reservation['reservation_id']);
+		$reservation['application_id'] = (int)($source_reservation['application_id'] ?? 0);
 		$this->add_default_display_data($reservation);
 		$this->install_customer_identifier_ui($reservation);
 		$show_edit_button = false;
@@ -673,6 +675,10 @@ JS;
 		if (!empty($config['activate_application_articles']))
 		{
 			self::add_javascript('bookingfrontend', 'base', 'purchase_order_show.js');
+		}
+		if ($reservation['application_id'])
+		{
+			self::add_javascript('booking', 'base', 'hospitality_order_show.js');
 		}
 
 		$reservation['tabs'] = phpgwapi_jquery::tabview_generate($tabs, $active_tab);

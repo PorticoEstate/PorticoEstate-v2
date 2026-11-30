@@ -119,6 +119,11 @@ class booking_menu
 						'url' => phpgw::link('/index.php', array('menuaction' => 'booking.uipermission_building.index')),
 						'image' => array('property', 'agreement'),
 					),
+					'infoscreen' => array(
+						'text' => lang('Infoscreen'),
+						'url' => phpgw::link('/bookingfrontend/view/information-screen-picker', []),
+						'image' => array('property', 'location'),
+					),
 					'resources' => array(
 						'text' => lang('Resources'),
 						'url' => phpgw::link('/index.php', array('menuaction' => 'booking.uiresource.index')),

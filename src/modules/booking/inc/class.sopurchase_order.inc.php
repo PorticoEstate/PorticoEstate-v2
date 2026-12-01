@@ -4,6 +4,7 @@ use App\Database\Db;
 use App\Database\Db2;
 use App\modules\phpgwapi\services\Cache;
 use App\modules\phpgwapi\services\Settings;
+use App\modules\booking\services\HospitalityOrderAmount;
 
 class booking_sopurchase_order
 {
@@ -339,7 +340,7 @@ class booking_sopurchase_order
 		}
 
 		$sql = "SELECT bb_purchase_order_line.* , bb_purchase_order.application_id,"
-			. " bb_article_mapping.article_code, bb_article_mapping.article_alternative_code,"
+			. " bb_article_mapping.article_code, bb_article_mapping.article_alternative_code, bb_article_mapping.unit,"
 			. " CASE WHEN
 					(
 						bb_resource.name IS NULL
@@ -372,6 +373,7 @@ class booking_sopurchase_order
 			$tax_code		 = (int)$this->db->f('tax_code');
 
 			$order['lines'][] = array(
+				'line_id'				 => (int)$this->db->f('id'),
 				'order_id'				 => $order_id,
 				'status'				 => (int)$this->db->f('status'),
 				'parent_mapping_id'		 => (int)$this->db->f('parent_mapping_id'),
@@ -384,6 +386,7 @@ class booking_sopurchase_order
 				'tax_code'				 => (int)$this->db->f('tax_code'),
 				'article_code'			 => $this->db->f('article_code', true),
 				'article_alternative_code' => $this->db->f('article_alternative_code', true),
+				'unit'					 => $this->db->f('unit', true),
 				'tax'					 => (float)$this->db->f('tax'),
 				'name'					 => $this->db->f('name', true),
 				'tax_percent'			 => $tax_codes[$tax_code]
@@ -394,6 +397,130 @@ class booking_sopurchase_order
 		}
 
 		return $order;
+	}
+
+	/**
+	 * Update only the existing lines belonging to this reservation. The caller owns the transaction.
+	 * Returns null when there are no lines, so that a manually entered cost can be retained.
+	 */
+	public function update_completed_reservation_lines($application_id, $reservation_type, $reservation_id, $selected, $snapshot, array $fixed_articles)
+	{
+		if (!in_array($reservation_type, array('event', 'allocation'), true))
+		{
+			if ($selected)
+			{
+				throw new InvalidArgumentException('Invalid reservation type');
+			}
+			return null;
+		}
+
+		$stmt = $this->db->prepare("SELECT id FROM bb_purchase_order
+			WHERE reservation_type = :type AND reservation_id = :id AND cancelled IS NULL
+			ORDER BY id FOR UPDATE");
+		$stmt->execute(array(':type' => $reservation_type, ':id' => $reservation_id));
+		$order_ids = $stmt->fetchAll(PDO::FETCH_COLUMN);
+		if ($order_ids)
+		{
+			$ids = implode(',', array_map('intval', $order_ids));
+			$this->db->query("SELECT id FROM bb_purchase_order_line WHERE order_id IN ({$ids}) ORDER BY id FOR UPDATE", __LINE__, __FILE__);
+		}
+		$current = $this->get_purchase_order($application_id, $reservation_type, $reservation_id)['lines'] ?? array();
+		if (!$current && !$selected)
+		{
+			return null;
+		}
+		$expected = hash('sha256', json_encode($current, JSON_THROW_ON_ERROR));
+		if (!is_string($snapshot) || !hash_equals($expected, $snapshot))
+		{
+			throw new InvalidArgumentException('The purchase order has changed. Reload the page and try again.');
+		}
+
+		$lines = array_column($current, null, 'line_id');
+		$updates = array();
+		$fixed_articles = array_map('intval', $fixed_articles);
+		foreach ($selected as $value)
+		{
+			if ($value === '')
+			{
+				continue;
+			}
+			$parts = explode('_', $value);
+			if (count($parts) !== 6 || !ctype_digit($parts[0]) || !ctype_digit($parts[2])
+				|| !ctype_digit($parts[5]) || ($parts[4] !== '' && !ctype_digit($parts[4]))
+				|| !preg_match('/^\d+(?:\.\d{1,2})?$/D', $parts[1])
+				|| !preg_match('/^\d+(?:\.\d{1,2})?$/D', $parts[3]))
+			{
+				throw new InvalidArgumentException('Invalid purchase order line');
+			}
+			$id = (int)$parts[5];
+			if (!isset($lines[$id]) || isset($updates[$id])
+				|| (int)$parts[0] !== $lines[$id]['article_mapping_id']
+				|| (int)$parts[4] !== $lines[$id]['parent_mapping_id'])
+			{
+				throw new InvalidArgumentException('Invalid purchase order line');
+			}
+			if ($lines[$id]['parent_mapping_id'] === 0
+				&& in_array($lines[$id]['article_mapping_id'], $fixed_articles, true)
+				&& (float)$parts[1] !== $lines[$id]['quantity'])
+			{
+				throw new InvalidArgumentException('The quantity of a resource article cannot be changed.');
+			}
+			$updates[$id] = $parts;
+		}
+		if (count($updates) !== count($lines))
+		{
+			throw new InvalidArgumentException('Missing purchase order lines. Reload the page and try again.');
+		}
+
+		$stmt = $this->db->prepare('SELECT id, percent_ FROM fm_ecomva');
+		$stmt->execute();
+		$taxes = array();
+		foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $tax)
+		{
+			$taxes[(int)$tax['id']] = (int)$tax['percent_'];
+		}
+		$update = $this->db->prepare('UPDATE bb_purchase_order_line SET quantity = :quantity, unit_price = :price,
+			overridden_unit_price = :override, amount = :amount, tax_code = :tax_code, tax = :tax WHERE id = :id');
+		$delete = $this->db->prepare('DELETE FROM bb_purchase_order_line WHERE id = :id');
+		foreach ($updates as $id => $parts)
+		{
+			$line = $lines[$id];
+			$quantity = $parts[1];
+			$price = $parts[3];
+			$tax_code = (int)$parts[2];
+			if (!array_key_exists($tax_code, $taxes))
+			{
+				throw new InvalidArgumentException('Invalid tax code');
+			}
+			if ((float)$quantity === 0.0)
+			{
+				$delete->execute(array(':id' => $id));
+				continue;
+			}
+			if ((float)$quantity === $line['quantity'] && (float)$price === $line['unit_price'] && $tax_code === $line['tax_code'])
+			{
+				continue;
+			}
+			$amount = HospitalityOrderAmount::line($quantity, $price, $tax_code, $taxes);
+			if ($amount === null || HospitalityOrderAmount::hundredths($quantity) > HospitalityOrderAmount::MAX_CENTS
+				|| HospitalityOrderAmount::hundredths($price) > HospitalityOrderAmount::MAX_CENTS
+				|| abs($amount['net']) > HospitalityOrderAmount::MAX_CENTS || abs($amount['tax']) > HospitalityOrderAmount::MAX_CENTS)
+			{
+				throw new InvalidArgumentException('Purchase order amount is too large');
+			}
+			$update->execute(array(
+				':quantity' => $quantity, ':price' => $price, ':override' => $price,
+				':amount' => number_format($amount['net'] / 100, 2, '.', ''),
+				':tax_code' => $tax_code, ':tax' => number_format($amount['tax'] / 100, 2, '.', ''), ':id' => $id
+			));
+		}
+		$this->db->query("UPDATE bb_payment SET amount = (SELECT COALESCE(SUM(amount + tax), 0)
+			FROM bb_purchase_order_line WHERE order_id = bb_payment.order_id)
+			WHERE order_id IN ({$ids}) AND payment_method_id = 2 AND status = 'new'
+			AND posted_to_accounting IS NULL AND captured IS NULL", __LINE__, __FILE__);
+		$stmt = $this->db->prepare("SELECT COALESCE(SUM(amount + tax), 0) FROM bb_purchase_order_line WHERE order_id IN ({$ids})");
+		$stmt->execute();
+		return (float)$stmt->fetchColumn();
 	}
 
 	function get_purchase_order_combined($application_id)

@@ -1441,4 +1441,13 @@ allocations generated from season %1 (%2 - %3)	booking	en	Allocations generated 
 application generated from season %1 by %2	booking	en	Application generated from season %1 by %2
 total including hospitality (incl. vat)	booking	en	Total including hospitality (incl. VAT)
 unable to calculate hospitality cost	booking	en	Unable to calculate hospitality cost.
+unable to load articles	booking	en	Unable to load articles.
+invalid reservation type	booking	en	Invalid reservation type.
+invalid purchase order line	booking	en	Invalid purchase order line.
+the quantity of a resource article cannot be changed.	booking	en	The quantity of a resource article cannot be changed.
+the purchase order has changed. reload the page and try again.	booking	en	The purchase order has changed. Reload the page and try again.
+missing purchase order lines. reload the page and try again.	booking	en	Missing purchase order lines. Reload the page and try again.
+invalid tax code	booking	en	Invalid tax code.
+purchase order amount is too large	booking	en	Purchase order amount is too large.
+this reservation has already been exported.	booking	en	This reservation has already been exported.
 infoscreen	booking	en	Infoscreen

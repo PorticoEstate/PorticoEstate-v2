@@ -1442,4 +1442,13 @@ allocations generated from season %1 (%2 - %3)	booking	no	Tildelinger generert f
 application generated from season %1 by %2	booking	no	Søknad generert fra sesong %1 av %2
 total including hospitality (incl. vat)	booking	no	Totalt inkludert bevertning (inkl. mva.)
 unable to calculate hospitality cost	booking	no	Kan ikke beregne kostnaden for bevertning.
+unable to load articles	booking	no	Kan ikke laste inn artikler.
+invalid reservation type	booking	no	Ugyldig reservasjonstype.
+invalid purchase order line	booking	no	Ugyldig ordrelinje.
+the quantity of a resource article cannot be changed.	booking	no	Mengden for en ressursartikkel kan ikke endres.
+the purchase order has changed. reload the page and try again.	booking	no	Ordren er endret. Last siden på nytt og prøv igjen.
+missing purchase order lines. reload the page and try again.	booking	no	Ordrelinjer mangler. Last siden på nytt og prøv igjen.
+invalid tax code	booking	no	Ugyldig mva-kode.
+purchase order amount is too large	booking	no	Ordrebeløpet er for stort.
+this reservation has already been exported.	booking	no	Denne reservasjonen er allerede eksportert.
 infoscreen	booking	no	Infoskjerm

@@ -15,7 +15,22 @@ function populateTableChkArticles(selection, resources, application_id, reservat
 		edit: edit,
 		resources: resources
 	};
+	if (typeof completed_reservation_id !== 'undefined')
+	{
+		oArgs.completed_reservation_id = completed_reservation_id;
+	}
 	var url = phpGWLink('index.php', oArgs, true);
+	if (typeof completed_reservation_id !== 'undefined')
+	{
+		$(document).on('ajaxComplete', function (event, xhr, settings)
+		{
+			if (settings.url === url && (xhr.status < 200 || xhr.status >= 300
+				|| !xhr.responseJSON || !Array.isArray(xhr.responseJSON.data)))
+			{
+				$('#articles_container').text(lang['Unable to load articles']);
+			}
+		});
+	}
 
 	var container = 'articles_container';
 	var colDefsRegulations = [
@@ -184,6 +199,17 @@ function populateTableChkArticles(selection, resources, application_id, reservat
 			value: 'parent_mapping_id'
 		}
 	];
+	if (typeof completed_reservation_id !== 'undefined')
+	{
+		colDefsRegulations.push(
+			{attrs: [{name: 'style', value: 'display:none;'}], object: [
+				{type: 'input', attrs: [{name: 'type', value: 'hidden'}, {name: 'class', value: 'order_line_id'}]}
+			], value: 'line_id'},
+			{attrs: [{name: 'style', value: 'display:none;'}], object: [
+				{type: 'input', attrs: [{name: 'type', value: 'hidden'}, {name: 'name', value: 'order_snapshot'}]}
+			], value: 'order_snapshot'}
+		);
+	}
 
 	populateTableArticles(url, container, colDefsRegulations);
 
@@ -223,8 +249,13 @@ var post_handle_order_table = function ()
 
 	var tr = $('#articles_container').find('tr')[1];
 
-	if (!tr || typeof (tr) == 'undefined')
+	if (!tr || (typeof completed_reservation_id !== 'undefined' && !tr.querySelector('.mandatory')))
 	{
+		if (typeof completed_reservation_id !== 'undefined')
+		{
+			document.getElementById('field_cost').readOnly = false;
+			document.querySelector('#form input[type="submit"]').disabled = false;
+		}
 		return;
 	}
 
@@ -234,6 +265,10 @@ var post_handle_order_table = function ()
 
 	set_mandatory(xTable);
 	set_sum(xTable);
+	if (typeof completed_reservation_id !== 'undefined')
+	{
+		document.querySelector('#form input[type="submit"]').disabled = false;
+	}
 };
 
 /**
@@ -343,6 +378,13 @@ function set_mandatory(xTable)
 	for (var i = 0; i < mandatory.length; i++)
 	{
 		tr = mandatory[i].parentNode.parentNode;
+		if (typeof completed_reservation_id !== 'undefined' && !tr.getElementsByClassName('order_line_id')[0].value)
+		{
+			tr.childNodes[0].replaceChildren();
+			tr.childNodes[9].replaceChildren();
+			tr.childNodes[13].replaceChildren();
+			continue;
+		}
 		tax_code_element = tr.childNodes[5];
 		tax_code_element.id = 'tax_code_element_' + i;
 		tax_code_element.classList.add("bg-light", "article-editable-cell");
@@ -405,7 +447,7 @@ function set_mandatory(xTable)
 
 			$.getJSON(requestURL, function (result)
 			{
-				if (result !== null && result.length > 0)
+				if (result !== null && (result.length > 0 || typeof completed_reservation_id !== 'undefined'))
 				{
 					//Create and append select list
 					var unit_price_select = document.createElement("select");
@@ -483,6 +525,11 @@ function set_mandatory(xTable)
 			tr.childNodes[9].childNodes[0].setAttribute('style', 'display:none;');//quantity
 			tr.childNodes[13].childNodes[0].setAttribute('style', 'display:none;');
 
+			if (typeof completed_reservation_id !== 'undefined')
+			{
+				continue;
+			}
+
 			unit = tr.getElementsByClassName("unit")[0];
 
 			if (unit.innerHTML === 'minute')
@@ -531,7 +578,13 @@ function set_mandatory(xTable)
 
 function set_basket(tr)
 {
-	var selected_quantity = parseInt(tr.childNodes[10].innerHTML);
+	var completed = typeof completed_reservation_id !== 'undefined';
+	var lineId = completed ? tr.getElementsByClassName('order_line_id')[0].value : '';
+	if (completed && !lineId)
+	{
+		return;
+	}
+	var selected_quantity = completed ? parseFloat(tr.childNodes[10].innerHTML) : parseInt(tr.childNodes[10].innerHTML);
 	if (isNaN(selected_quantity))
 	{
 		selected_quantity = 0;
@@ -554,13 +607,18 @@ function set_basket(tr)
 	}
 	var ex_tax_price = tr.childNodes[7].innerHTML;
 	var target = tr.childNodes[11].childNodes[0];
-	if (selected_quantity === 0)
+	if (completed && !tr.dataset.originalValues)
+	{
+		tr.dataset.originalValues = [selected_quantity, tax_code, ex_tax_price].join('_');
+		tr.dataset.originalSum = tr.childNodes[12].innerHTML;
+	}
+	if (selected_quantity === 0 && !completed)
 	{
 		target.value = null;
 	}
 	else
 	{
-		target.value = id + '_' + selected_quantity + '_' + tax_code + '_' + ex_tax_price + '_' + parent_mapping_id;
+		target.value = id + '_' + selected_quantity + '_' + tax_code + '_' + ex_tax_price + '_' + parent_mapping_id + (completed ? '_' + lineId : '');
 	}
 
 	var elem = tr.childNodes[10];
@@ -568,7 +626,23 @@ function set_basket(tr)
 	elem.innerText = selected_quantity;
 
 	var sum_cell = tr.childNodes[12];
-	sum_cell.innerText = (selected_quantity * parseFloat(price)).toFixed(2);
+	if (completed)
+	{
+		if (tr.dataset.originalValues === [selected_quantity, tax_code, ex_tax_price].join('_'))
+		{
+			sum_cell.innerText = tr.dataset.originalSum;
+		}
+		else
+		{
+			var raw = Math.round(selected_quantity * 100) * Math.round(parseFloat(ex_tax_price) * 100);
+			var percent = parseFloat(tr.childNodes[6].innerHTML);
+			sum_cell.innerText = ((Math.floor((raw + 50) / 100) + Math.floor((raw * percent + 5000) / 10000)) / 100).toFixed(2);
+		}
+	}
+	else
+	{
+		sum_cell.innerText = (selected_quantity * parseFloat(price)).toFixed(2);
+	}
 
 	//	var xTable = tr.parentNode.parentNode;
 
@@ -578,7 +652,7 @@ function set_basket(tr)
 function add_to_bastet(element)
 {
 	var tr = element.parentNode.parentNode;
-	if (tr.rowIndex == 1)
+	if (tr.rowIndex == 1 && typeof completed_reservation_id === 'undefined')
 	{
 		return;
 	}
@@ -600,10 +674,10 @@ function add_to_bastet(element)
 
 	if (temp)
 	{
-		selected_quantity = parseInt(temp.split("_")[1]);
+		selected_quantity = parseFloat(temp.split("_")[1]);
 	}
 
-	selected_quantity = selected_quantity + parseInt(quantity);
+	selected_quantity = selected_quantity + parseFloat(quantity);
 
 	/**
 	 * Reset quantity
@@ -665,7 +739,10 @@ function set_sum(xTable)
 		{
 			tr.classList.add("table-success");
 			var cell = $(selected_sum[i]).parents().children()[13];
-			$(cell).children()[0].removeAttribute('disabled');
+			if (typeof completed_reservation_id === 'undefined' || !tr.getElementsByClassName('mandatory')[0].value)
+			{
+				$(cell).children()[0].removeAttribute('disabled');
+			}
 
 			temp_total_sum = parseFloat(temp_total_sum) + parseFloat(selected_sum[i].innerHTML);
 			selected_sum[i].innerHTML = parseFloat(selected_sum[i].innerHTML).toFixed(2);

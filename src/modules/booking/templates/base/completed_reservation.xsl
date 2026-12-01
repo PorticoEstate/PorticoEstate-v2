@@ -27,15 +27,53 @@
 						<xsl:value-of select="php:function('lang', 'reservation')"/> #<xsl:value-of select="reservation/id"/>
 					</h2>
 
-					<xsl:if test="config/activate_application_articles">
+					<xsl:if test="config/activate_application_articles != '' and config/activate_application_articles != '0'">
 						<div class="pure-control-group">
 							<label>
 								<xsl:value-of select="php:function('lang', 'Articles')" />
 							</label>
-							<div id="articles_container" class="pure-custom" style="display:inline-block;"></div>
+							<div id="articles_container" class="pure-custom" style="max-width:100%; overflow-x:auto;">
+								<table width="100%">
+									<xsl:attribute name="class">
+										<xsl:choose>
+											<xsl:when test="php:function('get_phpgw_info', 'user|preferences|common|template_set') = 'bootstrap'">table table-bordered table-hover table-sm</xsl:when>
+											<xsl:otherwise>pure-table pure-table-bordered</xsl:otherwise>
+										</xsl:choose>
+									</xsl:attribute>
+									<thead><tr>
+										<th><xsl:value-of select="php:function('lang', 'article')"/></th>
+										<th><xsl:value-of select="php:function('lang', 'unit')"/></th>
+										<th><xsl:value-of select="php:function('lang', 'unit cost')"/></th>
+										<th><xsl:value-of select="php:function('lang', 'tax')"/></th>
+										<th><xsl:value-of select="php:function('lang', 'quantity')"/></th>
+										<th><xsl:value-of select="php:function('lang', 'Sum')"/></th>
+									</tr></thead>
+									<tbody>
+										<xsl:choose>
+											<xsl:when test="reservation/articles">
+												<xsl:for-each select="reservation/articles">
+													<tr>
+														<td><xsl:value-of select="name"/></td>
+														<td style="text-align:center;"><xsl:value-of select="lang_unit"/></td>
+														<td style="text-align:right;"><xsl:value-of select="ex_tax_price"/></td>
+														<td style="text-align:right;"><xsl:value-of select="tax"/></td>
+														<td style="text-align:right;"><xsl:value-of select="selected_quantity"/></td>
+														<td class="selected_sum" style="text-align:right;"><xsl:value-of select="selected_sum"/></td>
+													</tr>
+												</xsl:for-each>
+											</xsl:when>
+											<xsl:otherwise><tr><td colspan="6"><xsl:value-of select="php:function('lang', 'no_results')"/></td></tr></xsl:otherwise>
+										</xsl:choose>
+									</tbody>
+									<xsl:if test="reservation/articles"><tfoot><tr>
+										<td colspan="5"><xsl:value-of select="php:function('lang', 'Sum')"/>:</td>
+										<td id="sum_price_table" style="text-align:right;"><xsl:value-of select="reservation/article_total"/></td>
+									</tr></tfoot></xsl:if>
+								</table>
+							</div>
 						</div>
 					</xsl:if>
-					<xsl:if test="reservation/application_id &gt; 0">
+					<xsl:if test="(not(config/activate_application_articles) or config/activate_application_articles = '' or config/activate_application_articles = '0') and reservation/application_id &gt; 0">
 						<div class="pure-control-group">
 							<label for="hospitality_orders_container">
 								<xsl:value-of select="php:function('lang', 'hospitality_orders')" />
@@ -171,7 +209,7 @@
 		</div>
 	</div>
 	<div class="form-buttons">
-		<xsl:if test="reservation/exported=php:function('lang', 'No') or reservation/exported = ''">
+		<xsl:if test="not(reservation/export_file_id/href)">
 			<xsl:if test="show_edit_button = 1">
 				<button onclick="window.location.href='{reservation/edit_link}'" class="pure-button pure-button-primary">
 					<xsl:value-of select="php:function('lang', 'Edit')" />

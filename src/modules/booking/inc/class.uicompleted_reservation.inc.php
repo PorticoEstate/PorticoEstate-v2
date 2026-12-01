@@ -2,8 +2,6 @@
 
 use App\Database\Db;
 use App\modules\phpgwapi\services\Settings;
-use App\modules\booking\repositories\HospitalityOrderRepository;
-use App\modules\booking\services\HospitalityOrderDiff;
 
 phpgw::import_class('booking.uicommon');
 phpgw::import_class('booking.sopermission');
@@ -676,9 +674,16 @@ JS;
 
 		if (!empty($config['activate_application_articles']))
 		{
-			self::add_javascript('bookingfrontend', 'base', 'purchase_order_show.js');
+			$article_bo = createObject('booking.boarticle_mapping');
+			$purchase_order = createObject('booking.sopurchase_order')->get_purchase_order(
+				$reservation['application_id'], $reservation['reservation_type'], $reservation['reservation_id']
+			);
+			$reservation['articles'] = $article_bo->completed_reservation_articles(
+				$article_bo->get_articles($source_reservation['resources']), $purchase_order['lines'] ?? array()
+			);
+			$reservation['article_total'] = number_format(array_sum(array_column($reservation['articles'], 'selected_sum')), 2, '.', '');
 		}
-		if ($reservation['application_id'])
+		elseif ($reservation['application_id'])
 		{
 			self::add_javascript('booking', 'base', 'hospitality_order_show.js');
 		}
@@ -743,7 +748,7 @@ JS;
 			$this->redirect_to('show', array('id' => Sanitizer::get_var('id', 'int')));
 		}
 
-		if (((int)$reservation['exported']) !== 0)
+		if (!empty($reservation['export_file_id']))
 		{
 			//Cannot edit already exported reservation
 			$this->redirect_to('show', array('id' => $reservation['id']));
@@ -768,73 +773,38 @@ JS;
 				$reservation['organization_id'] = null;
 			}
 
-			$hospitality_cost_ore = 0;
-			if (!empty($config['activate_application_articles']) && $reservation['application_id'])
-			{
-				$orders = (new HospitalityOrderRepository())->getOrdersWithLinesByApplication($reservation['application_id']);
-				$hospitality_cost_ore = HospitalityOrderDiff::ordersInclOre($orders);
-				if ($hospitality_cost_ore === null)
-				{
-					$errors['cost'] = lang('Unable to calculate hospitality cost');
-				}
-			}
-
 			if (!$errors)
 			{
+				$db = Db::getInstance();
 				try
 				{
-					/**
-					 * Start dealing with the purchase_order..
-					 */
-					$purchase_order = array(
-						'application_id' => $_reservation['application_id'],
-						'status' => 0,
-						'reservation_type' => $reservation['reservation_type'],
-						'reservation_id' => $reservation['reservation_id'],
-						'customer_id' => -1,
-						'lines' => array()
-					);
-
-					$selected_articles = (array)Sanitizer::get_var('selected_articles');
-
-					foreach ($selected_articles as $selected_article)
+					$db->transaction_begin();
+					$stmt = $db->prepare('SELECT export_file_id, exported FROM bb_completed_reservation WHERE id = :id FOR UPDATE');
+					$stmt->execute(array(':id' => $reservation['id']));
+					$locked = $stmt->fetch(PDO::FETCH_ASSOC);
+					if (!$locked || !empty($locked['export_file_id']))
 					{
-						$_article_info = explode('_', $selected_article);
-
-						if (empty($_article_info[0]))
-						{
-							continue;
-						}
-
-						/**
-						 * the value selected_articles[]
-						 * <mapping_id>_<quantity>_<tax_code>_<ex_tax_price>_<parent_mapping_id>
-						 */
-						$purchase_order['lines'][] = array(
-							'article_mapping_id'	=> $_article_info[0],
-							'quantity'				=> $_article_info[1],
-							'tax_code'				=> $_article_info[2],
-							'ex_tax_price'			=> $_article_info[3],
-							'parent_mapping_id'		=> !empty($_article_info[4]) ? $_article_info[4] : null
-						);
+						throw new InvalidArgumentException('This reservation has already been exported.');
 					}
-
-					if (!empty($purchase_order['lines']))
+					$reservation['exported'] = $locked['exported'];
+					if (!empty($config['activate_application_articles']))
 					{
-						if (empty($purchase_order['application_id']))
-						{
-							$purchase_order['application_id'] = -1;
-						}
-
 						$sopurchase_order = createObject('booking.sopurchase_order');
-						$purchase_order_id = $sopurchase_order->add_purchase_order($purchase_order);
-						$purchase_order_result =  $sopurchase_order->get_single_purchase_order($purchase_order_id);
-						if (isset($purchase_order_result['sum']))
+						$articles = createObject('booking.boarticle_mapping')->get_articles($_reservation['resources']);
+						$fixed_articles = array_column(array_filter($articles, static function ($article)
 						{
-							$reservation['cost'] = (float)$purchase_order_result['sum'] + $hospitality_cost_ore / 100;
+							return isset($article['resource_id']);
+						}), 'id');
+						$total = $sopurchase_order->update_completed_reservation_lines(
+							$reservation['application_id'], $reservation['reservation_type'], $reservation['reservation_id'],
+							(array)Sanitizer::get_var('selected_articles'), Sanitizer::get_var('order_snapshot', 'string', 'POST'),
+							$fixed_articles
+						);
+						if ($total !== null)
+						{
+							$reservation['cost'] = $total;
 						}
 					}
-					/** END purchase order */
 
 					$receipt = $this->bo->update($reservation);
 					if ($reservation['cost'] != $_reservation['cost'])
@@ -843,12 +813,35 @@ JS;
 						$_reservation['cost'] = $reservation['cost'];
 						createObject("booking.bo{$reservation['reservation_type']}")->update($_reservation);
 					}
-
+					if (!empty($locked['exported']))
+					{
+						$export_id = (int)$locked['exported'];
+						$db->query("SELECT id FROM bb_completed_reservation_export WHERE id = {$export_id} FOR UPDATE", __LINE__, __FILE__);
+						$db->query("UPDATE bb_completed_reservation_export SET
+							total_cost = (SELECT COALESCE(SUM(cost), 0) FROM bb_completed_reservation WHERE exported = {$export_id}),
+							total_items = (SELECT COUNT(*) FROM bb_completed_reservation WHERE exported = {$export_id} AND cost > 0)
+							WHERE id = {$export_id}", __LINE__, __FILE__);
+					}
+					if (!$db->transaction_commit())
+					{
+						throw new RuntimeException('Transaction failed.');
+					}
 					$this->redirect_to('show', array('id' => $reservation['id']));
 				}
 				catch (booking_unauthorized_exception $e)
 				{
+					$db->transaction_abort();
 					$errors['global'] = lang('Could not update object due to insufficient permissions');
+				}
+				catch (InvalidArgumentException $e)
+				{
+					$db->transaction_abort();
+					$errors['global'] = lang($e->getMessage());
+				}
+				catch (Throwable $e)
+				{
+					$db->transaction_abort();
+					throw $e;
 				}
 			}
 		}
@@ -880,7 +873,6 @@ JS;
 			self::add_javascript('phpgwapi', 'dateformatter', 'dateformatter.js');
 		}
 		self::add_javascript('booking', 'base', 'completed_reservation_edit.js');
-		self::add_javascript('booking', 'base', 'hospitality_order_show.js');
 
 		$reservation['resources_json'] = json_encode(array_map('intval', $_reservation['resources']));
 

@@ -1,0 +1,180 @@
+<?php
+
+require __DIR__ . '/../src/modules/booking/services/HospitalityOrderAmount.php';
+require __DIR__ . '/../src/modules/booking/inc/class.sopurchase_order.inc.php';
+
+class phpgw { public static function import_class($name) {} }
+class phpgwapi_bocommon {}
+function include_class(...$args) {}
+function lang($value) { return $value; }
+function get_phpgw_info($key) { return 'pure'; }
+function js_lang(...$keys) { return '{}'; }
+require __DIR__ . '/../src/modules/booking/inc/class.boarticle_mapping.inc.php';
+require __DIR__ . '/../src/modules/phpgwapi/inc/class.xmlhelper.inc.php';
+
+class ArticleHarness extends booking_boarticle_mapping
+{
+	public function __construct() {}
+	public function group(array $articles, array $lines): array
+	{
+		return $this->completed_reservation_articles($articles, $lines);
+	}
+}
+
+class FakeStatement
+{
+	public function __construct(private FakeDatabase $db, private string $sql) {}
+	public function execute(array $params = []): void
+	{
+		if (str_starts_with($this->sql, 'UPDATE bb_purchase_order_line'))
+		{
+			$this->db->writes[$params[':id']] = $params;
+		}
+		elseif (str_starts_with($this->sql, 'DELETE FROM bb_purchase_order_line'))
+		{
+			$this->db->deletes[] = $params[':id'];
+		}
+	}
+	public function fetchAll(int $mode): array
+	{
+		return str_contains($this->sql, 'fm_ecomva')
+			? [['id' => 9, 'percent_' => 25], ['id' => 75, 'percent_' => 25]]
+			: [10, 11];
+	}
+	public function fetchColumn(): string { return '1412.50'; }
+}
+
+class FakeDatabase
+{
+	public array $writes = [];
+	public array $deletes = [];
+	public array $queries = [];
+	public function prepare(string $sql): FakeStatement { return new FakeStatement($this, $sql); }
+	public function query(string $sql, ...$args): void { $this->queries[] = $sql; }
+}
+
+class PurchaseHarness extends booking_sopurchase_order
+{
+	public function __construct(public FakeDatabase $fake, public array $lines) { $this->db = $fake; }
+	public function get_purchase_order($application_id = 0, $reservation_type = '', $reservation_id = 0, $collection = false)
+	{
+		return ['lines' => $this->lines];
+	}
+}
+
+$lines = [
+	['line_id' => 101, 'order_id' => 10, 'article_mapping_id' => 948, 'parent_mapping_id' => 0,
+		'quantity' => 1.0, 'unit_price' => 900.0, 'tax_code' => 9, 'tax_percent' => 25,
+		'amount' => 900.0, 'tax' => 225.0, 'name' => 'Room', 'unit' => 'day'],
+	['line_id' => 102, 'order_id' => 11, 'article_mapping_id' => 953, 'parent_mapping_id' => 0,
+		'quantity' => 2.0, 'unit_price' => 100.0, 'tax_code' => 75, 'tax_percent' => 25,
+		'amount' => 200.0, 'tax' => 50.0, 'name' => 'Coffee', 'unit' => 'each'],
+];
+$rows = (new ArticleHarness())->group([
+	['id' => 948, 'parent_mapping_id' => '', 'resource_id' => 1, 'name' => 'Room', 'unit' => 'day']
+], $lines);
+if (count($rows) !== 3 || $rows[1]['id'] !== 'hospitality' || $rows[2]['line_id'] !== 102
+	|| $rows[2]['parent_mapping_id'] !== 0 || $rows[0]['line_id'] !== 101
+	|| $rows[0]['mandatory'] !== 1 || $rows[2]['mandatory'] !== '')
+{
+	throw new RuntimeException('Purchase lines were not grouped by their original mapping and line ID');
+}
+$xsl = new DOMDocument();
+$fragment = file_get_contents(__DIR__ . '/../src/modules/booking/templates/base/completed_reservation.xsl');
+$xsl->loadXML('<xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+	xmlns:php="http://php.net/xsl" xmlns:func="http://exslt.org/functions"
+	xmlns:phpgw="http://www.phpgroupware.org" extension-element-prefixes="func">
+	<func:function name="phpgw:booking_customer_identifier_show"><xsl:param name="entity"/><xsl:param name="label"/><func:result select="\'\'"/></func:function>'
+	. $fragment . '</xsl:stylesheet>');
+$processor = new XSLTProcessor();
+$processor->registerPHPFunctions(['lang', 'get_phpgw_info', 'js_lang', 'ucfirst']);
+$processor->importStylesheet($xsl);
+foreach ([$rows, []] as $articleRows)
+{
+	$xml = new DOMDocument();
+	$xml->loadXML(phpgwapi_xmlhelper::toXML(['data' => [
+		'reservation' => ['articles' => $articleRows, 'article_total' => '1375.00', 'resources_json' => '[]', 'application_id' => 1],
+		'config' => ['activate_application_articles' => 1]
+	]], 'PHPGW'));
+	$html = new DOMDocument();
+	$html->loadHTML($processor->transformToXML($xml), LIBXML_NOERROR | LIBXML_NOWARNING);
+	$xpath = new DOMXPath($html);
+	$rendered = $xpath->query('//*[@id="articles_container"]//tbody/tr');
+	if ($articleRows && ($rendered->length !== 3 || trim($rendered->item(1)->textContent) !== 'hospitality'
+		|| $xpath->query('//*[@id="sum_price_table"]')->item(0)->textContent !== '1375.00'))
+	{
+		throw new RuntimeException('The completed reservation show table does not render all grouped lines');
+	}
+	if (!$articleRows && ($rendered->length !== 1 || trim($rendered->item(0)->textContent) !== 'no_results'))
+	{
+		throw new RuntimeException('The completed reservation show table does not handle empty orders');
+	}
+	if ($xpath->query('//*[@id="hospitality_orders_container"]')->length)
+	{
+		throw new RuntimeException('The completed reservation show table duplicates hospitality orders');
+	}
+}
+$xml = new DOMDocument();
+$xml->loadXML(phpgwapi_xmlhelper::toXML(['data' => [
+	'reservation' => ['application_id' => 1, 'resources_json' => '[]'], 'config' => []
+]], 'PHPGW'));
+$html = new DOMDocument();
+$html->loadHTML($processor->transformToXML($xml), LIBXML_NOERROR | LIBXML_NOWARNING);
+$xpath = new DOMXPath($html);
+if ($xpath->query('//*[@id="hospitality_orders_container"]')->length !== 1)
+{
+	throw new RuntimeException('Hospitality display must remain available when articles are disabled');
+}
+$duplicate = $lines[0];
+$duplicate['line_id'] = 104;
+$duplicate['order_id'] = 11;
+$rows = (new ArticleHarness())->group([
+	['id' => 948, 'parent_mapping_id' => '', 'name' => 'Room', 'unit' => 'day']
+], [$lines[0], $duplicate]);
+if (array_column($rows, 'line_id') !== [101, 104])
+{
+	throw new RuntimeException('Lines from different orders were merged');
+}
+
+$db = new FakeDatabase();
+$orders = new PurchaseHarness($db, $lines);
+$snapshot = hash('sha256', json_encode($lines, JSON_THROW_ON_ERROR));
+$total = $orders->update_completed_reservation_lines(1, 'event', 3,
+	['948_1_9_900.00_0_101', '953_2.3_75_100.00_0_102'], $snapshot, [948]);
+if ($total !== 1412.50 || count($db->writes) !== 1 || $db->writes[102][':amount'] !== '230.00'
+	|| $db->writes[102][':tax'] !== '57.50')
+{
+	throw new RuntimeException('The original purchase line or total was not updated correctly');
+}
+if (!str_contains(end($db->queries), "payment_method_id = 2 AND status = 'new'"))
+{
+	throw new RuntimeException('Payment updates were not restricted to unprocessed invoices');
+}
+$parentDb = new FakeDatabase();
+(new PurchaseHarness($parentDb, $lines))->update_completed_reservation_lines(1, 'event', 3,
+	['948_1_9_800.00_0_101', '953_2_75_100.00_0_102'], $snapshot, [948]);
+if (($parentDb->writes[101][':amount'] ?? null) !== '800.00')
+{
+	throw new RuntimeException('A fixed resource line must still allow price changes');
+}
+
+foreach ([
+	[['948_1_9_900.00_0_101'], $snapshot],
+	[['948_1_9_900.00_0_101', '953_2_75_100.00_0_999'], $snapshot],
+	[['948_2_9_900.00_0_101', '953_2_75_100.00_0_102'], $snapshot],
+	[['948_0_9_900.00_0_101', '953_2_75_100.00_0_102'], $snapshot],
+	[['948_1_9_900.00_0_101', '953_2_75_100.00_0_102'], str_repeat('0', 64)]
+] as [$selected, $hash])
+{
+	try
+	{
+		$orders->update_completed_reservation_lines(1, 'event', 3, $selected, $hash, [948]);
+		throw new RuntimeException('Invalid or stale purchase lines were accepted');
+	}
+	catch (InvalidArgumentException $expected) {}
+}
+if ((new PurchaseHarness(new FakeDatabase(), []))->update_completed_reservation_lines(1, 'event', 3, [], null, [948]) !== null)
+{
+	throw new RuntimeException('Empty orders must preserve manual costs');
+}
+echo "Completed reservation purchase lines: passed\n";

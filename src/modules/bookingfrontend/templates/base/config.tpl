@@ -4,6 +4,10 @@
 </div>
 <form method="POST" action="{action_url}">
 	<table class="pure-table pure-table-bordered pure-table-striped pure-form">
+		<colgroup>
+			<col/>
+			<col style="width: 16rem"/>
+		</colgroup>
 		<tr class="th">
 			<td colspan="2">&nbsp;<b>{title}</b></td>
 		</tr>
@@ -222,8 +226,10 @@
 			</td>
 		</tr>
 		<tr>
-			<td>{lang_tips_while_waiting_text}:<br/><small>{lang_tips_while_waiting_text_note}</small></td>
-			<td>{hook_bookingfrontend_processing_time_info}</td>
+			<td colspan="2">
+				{lang_tips_while_waiting_text}:<br/><small>{lang_tips_while_waiting_text_note}</small>
+				{hook_bookingfrontend_processing_time_info}
+			</td>
 		</tr>
 
 		<!-- END body -->

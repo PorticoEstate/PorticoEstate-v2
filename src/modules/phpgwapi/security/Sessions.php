@@ -71,6 +71,17 @@ class Sessions
 	private $Log;
 	private $_history_id;
 
+	/**
+	 * The frontends that log every visitor in as a guest account of their own:
+	 * each one's LoginHelper creates the session with its config's anonymous_user
+	 */
+	public const GUEST_FRONTENDS = array(
+		'activitycalendarfrontend',
+		'bookingfrontend',
+		'eventplannerfrontend',
+		'registration',
+	);
+
 	private static $instance;
 	private static $sort_by;
 	private static $order_by;
@@ -103,13 +114,15 @@ class Sessions
 		$this->_use_cookies = false;
 		$this->_phpgw_set_cookie_params();
 
+		// Only an id this server issued starts a session: one the client made up gets a new id.
+		// Also in api_mode, where the id comes from the request instead of a cookie
+		ini_set('session.use_strict_mode', '1');
+
 		if (!empty($this->serverSettings['usecookies']) && !\Sanitizer::get_var('api_mode', 'bool'))
 		{
 			$this->_use_cookies = true;
 			// Add these settings
-			ini_set('session.use_strict_mode', 1);
 			ini_set('session.use_only_cookies', 1);
-			ini_set('session.use_strict_mode', '1');
 			//		ini_set('session.cookie_samesite', 'Lax');  // or 'Strict'
 
 		}
@@ -132,15 +145,11 @@ class Sessions
 
 		if (!$this->_sessionid)
 		{
-			// Check for standard session ID in GET/POST
+			// Check for standard session ID in GET/POST. On a bookingfrontend route the session
+			// name is bookingfrontendsession, so this is also where the client's
+			// ?bookingfrontendsession= is read; no other route may take that parameter
 			$this->_sessionid = \Sanitizer::get_var(session_name(), 'string', 'GET')
 				?? \Sanitizer::get_var(session_name(), 'string', 'POST');
-
-			// Check for bookingfrontendsession parameter in GET for special frontend use cases
-			if (!$this->_sessionid && \Sanitizer::get_var('bookingfrontendsession', 'string', 'GET'))
-			{
-				$this->_sessionid = \Sanitizer::get_var('bookingfrontendsession', 'string', 'GET');
-			}
 		}
 	}
 
@@ -195,6 +204,25 @@ class Sessions
 	public function get_session_id()
 	{
 		return $this->_sessionid;
+	}
+
+	/**
+	 * The session id the bookingfrontend client passes as ?bookingfrontendsession=
+	 * (the Next server-side fetches and the links to the legacy bookingfrontend pages)
+	 *
+	 * Honoured only when this request runs under the bookingfrontend's own session name,
+	 * i.e. on a /bookingfrontend route, where the parameter is just that session's name.
+	 * On any other route it would let a citizen's session authenticate the backend
+	 *
+	 * @return string the id, or '' when absent or not honoured on this route
+	 */
+	public function get_bookingfrontend_session_param(): string
+	{
+		if (session_name() !== 'bookingfrontendsession')
+		{
+			return '';
+		}
+		return (string)\Sanitizer::get_var('bookingfrontendsession', 'string', 'GET');
 	}
 
 	public function set_session_id($sessionid)
@@ -369,6 +397,36 @@ class Sessions
 		/* we kill this for security reasons */
 		//		unset($this->serverSettings['default_domain']);
 
+		/*
+		 * A login gets a session id of its own. The id the client arrived with may have been
+		 * handed to it by someone else (a link with ?sessionphpgwsessid=, a planted cookie),
+		 * who would then share the session. A frontend's guest keeps its id: it is anyone's.
+		 * A login that cannot get a new id is refused: it is never registered under the old one
+		 */
+		if (
+			$session_flags == 'N'
+			&& !$this->guest_frontends_of($this->_account_lid)
+			&& !$this->start_session_under_new_id()
+		)
+		{
+			// Same answer as a failed authentication: the login page's "bad login or password", or the API's 401
+			$this->reason		= 'no new session id';
+			$this->cd_reason	= 5;
+
+			// Not in the access log: its failed logins count towards blocking the user, and this one had the right password
+			if (is_object($this->Log))
+			{
+				$this->Log->message(array(
+					'text' => 'W-LoginFailure, account loginid %1 got no new session id, login refused',
+					'p1'   => $this->_account_lid,
+					'line' => __LINE__,
+					'file' => __FILE__
+				));
+				$this->Log->commit();
+			}
+			return false;
+		}
+
 		/* init the crypto object */
 		$this->_key = md5($this->_sessionid . $this->serverSettings['encryptkey']);
 		$this->_iv  = $this->serverSettings['mcrypt_iv'];
@@ -455,12 +513,6 @@ class Sessions
 		if (empty($sessionid) || !$sessionid)
 		{
 			$sessionid = $this->get_session_id();
-
-			// Additional check for bookingfrontendsession parameter if no session ID found
-			if (!$sessionid && \Sanitizer::get_var('bookingfrontendsession', 'string', 'GET'))
-			{
-				$sessionid = \Sanitizer::get_var('bookingfrontendsession', 'string', 'GET');
-			}
 		}
 
 		if (!$sessionid)
@@ -480,6 +532,25 @@ class Sessions
 
 		$lid_data = explode('#', $session['session_lid']);
 		$this->_account_lid = $lid_data[0];
+
+		/*
+		 * A frontend's guest session never authenticates the backend, however its id arrives.
+		 * Nor does any session under another session name than the one it was created under:
+		 * a SOAP client's or a frontend's session is minted for anyone on a public URL.
+		 * A session that carries no name (from before it was recorded, or minted by a node that
+		 * does not record it) is refused too: the code is the barrier, not a purge of the store
+		 */
+		if (
+			!$this->is_allowed_on_this_route($this->_account_lid)
+			|| !isset($session['session_name']) || $session['session_name'] !== session_name()
+		)
+		{
+			$this->leave_session();
+			$this->_account_lid = null;
+			$this->_session_flags = null;
+			$this->cd_reason = 2;
+			return false;
+		}
 
 		if (!in_array($this->serverSettings['auth_type'], array('ntlm', 'customsso'))) //Timeout make no sense for SSO
 		{
@@ -713,6 +784,122 @@ class Sessions
 		}
 		$this->_verified = true;
 		return true;
+	}
+
+	/**
+	 * Whether a session for this account may be verified on the route of this request
+	 *
+	 * A frontend's guest account (its anonymous_user) is held by every visitor of that
+	 * frontend, anonymous or logged in as a citizen, and its session id is handed out to
+	 * anyone. So such a session belongs to that frontend's own routes only: never to the
+	 * backend, nor to another frontend. The route's frontend is flags['custom_frontend'],
+	 * which SessionsMiddleware takes from the matched route pattern, never from the query
+	 *
+	 * @param string $account_lid the account the session was created for
+	 *
+	 * @return bool
+	 */
+	private function is_allowed_on_this_route(string $account_lid): bool
+	{
+		$guest_of = $this->guest_frontends_of($account_lid);
+		if (!$guest_of)
+		{
+			return true;
+		}
+
+		$flags = Settings::getInstance()->get('flags');
+		$route_frontend = isset($flags['custom_frontend']) ? (string)$flags['custom_frontend'] : '';
+
+		return $route_frontend !== '' && in_array($route_frontend, $guest_of, true);
+	}
+
+	/**
+	 * The frontends that log their visitors in as this account
+	 *
+	 * Read from the same config each frontend's LoginHelper logs its guest in with
+	 *
+	 * @param string $account_lid
+	 *
+	 * @return array frontend names, empty when the account is no frontend's guest
+	 */
+	private function guest_frontends_of(string $account_lid): array
+	{
+		$frontends = array();
+		foreach (self::GUEST_FRONTENDS as $frontend)
+		{
+			$config = (new \App\modules\phpgwapi\services\Config($frontend))->read();
+			$guest = isset($config['anonymous_user']) ? explode('#', (string)$config['anonymous_user'])[0] : '';
+			if ($guest !== '' && $guest === $account_lid)
+			{
+				$frontends[] = $frontend;
+			}
+		}
+		return $frontends;
+	}
+
+	/**
+	 * Put this request's session under an id this server has just made up
+	 *
+	 * Rotates the active session; when none is active, starts one on a new id. True only when a
+	 * session is active afterwards under an id other than the one the request came with:
+	 * a regenerate that fails (headers already sent), a session that cannot be started, and an
+	 * id that did not change all count as no new id
+	 *
+	 * @return bool did the session get a new id?
+	 */
+	private function start_session_under_new_id(): bool
+	{
+		$old_ids = array_filter(
+			array_unique(array((string) $this->_sessionid, (string) session_id())),
+			static function ($id)
+			{
+				return $id !== '';
+			}
+		);
+
+		if (session_status() === PHP_SESSION_ACTIVE)
+		{
+			$done = session_regenerate_id(true);
+		}
+		else
+		{
+			session_id(session_create_id());
+			$done = session_start();
+		}
+
+		$new_id = (string) session_id();
+		if (
+			!$done
+			|| session_status() !== PHP_SESSION_ACTIVE
+			|| $new_id === ''
+			|| in_array($new_id, $old_ids, true)
+		)
+		{
+			return false;
+		}
+
+		$this->_sessionid = $new_id;
+		return true;
+	}
+
+	/**
+	 * Go on with this request on a new, empty session, leaving the current one unchanged
+	 *
+	 * The current one is a guest session that may not be used here, and a login later in
+	 * this request creates its session under the active id: it must not be the guest's,
+	 * which its holder would then share
+	 *
+	 * @return void
+	 */
+	private function leave_session(): void
+	{
+		if (session_status() === PHP_SESSION_ACTIVE)
+		{
+			session_abort();
+		}
+		session_id(session_create_id());
+		session_start();
+		$this->_sessionid = session_id();
 	}
 
 	/**
@@ -1023,6 +1210,8 @@ class Sessions
 			'session_action'	=> $_SERVER['REDIRECT_URL'],
 			'session_flags'		=> $session_flags,
 			'user_agent'		=> md5(\Sanitizer::get_var('HTTP_USER_AGENT', 'string', 'SERVER')),
+			// the session name it belongs to, see verify()
+			'session_name'		=> session_name(),
 			// we need the install-id to differ between serveral installs shareing one tmp-dir
 			'session_install_id'	=> $this->serverSettings['install_id']
 		);

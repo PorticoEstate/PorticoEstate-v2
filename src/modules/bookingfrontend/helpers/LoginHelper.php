@@ -113,8 +113,8 @@ class LoginHelper
 
 		$sessions = Sessions::getInstance();
 
-		// Get bookingfrontendsession from GET if available
-		$sessionid = Sanitizer::get_var('bookingfrontendsession', 'string', 'GET');
+		// Get bookingfrontendsession from GET if available, on a bookingfrontend route only
+		$sessionid = $sessions->get_bookingfrontend_session_param();
 
 		if ((!Sanitizer::get_var(session_name(), 'string', 'COOKIE') && !$sessionid) || !$sessions->verify($sessionid))
 		{

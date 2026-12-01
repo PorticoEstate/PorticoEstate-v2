@@ -12,14 +12,10 @@ function populateTableChkArticles(selection, resources, application_id, reservat
 		reservation_type: reservation_type,
 		reservation_id: reservation_id,
 		alloc_template_id: alloc_template_id,
-		edit: edit
+		edit: edit,
+		resources: resources
 	};
 	var url = phpGWLink('index.php', oArgs, true);
-
-	for (var r in resources)
-	{
-		url += '&resources[]=' + resources[r];
-	}
 
 	var container = 'articles_container';
 	var colDefsRegulations = [

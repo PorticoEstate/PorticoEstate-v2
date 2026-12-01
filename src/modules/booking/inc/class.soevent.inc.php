@@ -84,7 +84,7 @@
 					'manytomany' => array(
 						'table' => 'bb_event_cost',
 						'key' => 'event_id',
-						'column' => array('time' => array('type' => 'timestamp', 'read_callback' => 'modify_by_timezone'), 'author', 'comment', 'cost'),
+						'column' => array('time' => array('type' => 'timestamp', 'read_callback' => 'modify_by_timezone'), 'author', 'comment', 'cost' => array('type' => 'decimal')),
 						'order' => array('sort' => 'time', 'dir' => 'ASC')
 					)),
 				'resources' => array('type' => 'int', 'required' => true,

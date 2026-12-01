@@ -11,10 +11,12 @@ import {IBuilding} from "@/service/types/Building";
 import {useEnabledResources} from "@/components/building-calendar/calendar-context";
 import TimeSlotCard from "@/components/building-calendar/views/timeslots/card/time-slot-card";
 import {IFreeTimeSlot} from "@/service/pecalendar.types";
-import {Spinner} from "@digdir/designsystemet-react";
+import {Alert, Spinner} from "@digdir/designsystemet-react";
 import {useTrans} from "@/app/i18n/ClientTranslationProvider";
 import {useWebSocketContext} from "@/service/websocket/websocket-context";
-import {useResource} from "@/service/api/building";
+import {useBuildingResources, useResource} from "@/service/api/building";
+import {useToast} from "@/components/toast/toast-context";
+import {isApplicationDeactivated} from "@/service/utils/deactivation-utils";
 
 interface TimeslotViewProps {
 	currentDate: DateTime;
@@ -28,6 +30,7 @@ const TimeslotView: FC<TimeslotViewProps> = (props) => {
 	const deletePartialApp = useDeletePartialApplication();
 	const webSocketService = useWebSocketContext();
 	const t = useTrans();
+	const {addToast} = useToast();
 
 	// Get current resource ID
 	const currentResourceId = useMemo(() => {
@@ -38,6 +41,16 @@ const TimeslotView: FC<TimeslotViewProps> = (props) => {
 	// Fetch resource data and seasons
 	const {data: resourceData} = useResource(currentResourceId || 0);
 	const {data: seasons} = useBuildingSeasons(props.building.id);
+	const {data: buildingResources} = useBuildingResources(props.building.id);
+
+	// «Deaktiver søknad» on the building or the resource: the slots are shown, as the calendar of a normal resource
+	// is, but nothing can be booked. The server refuses a booking either way; this is the state the applicant sees.
+	const bookingDeactivated = useMemo(() => {
+		const resource = buildingResources?.find(r => `${r.id}` === currentResourceId) ?? resourceData;
+		return resource
+			? isApplicationDeactivated(resource, props.building)
+			: !!props.building.deactivate_application;
+	}, [buildingResources, resourceData, currentResourceId, props.building]);
 	const viewRange = useMemo(() => {
 		if (props.viewMode.includes('Day')) {
 			return 'day'
@@ -220,6 +233,17 @@ const TimeslotView: FC<TimeslotViewProps> = (props) => {
 				}
 			});
 		} else {
+			if (bookingDeactivated) {
+				// Same toast as the calendar of a normal resource gives
+				setProcessingSlotId(null);
+				addToast({
+					type: 'warning',
+					text: t('bookingfrontend.booking_unavailable'),
+					autoHide: true,
+					messageId: 'booking_unavailable'
+				});
+				return;
+			}
 			// Create a new application
 			createSimpleApp.mutate({timeslot: slot, building_id: props.building.id}, {
 				onSuccess: () => {
@@ -253,6 +277,11 @@ const TimeslotView: FC<TimeslotViewProps> = (props) => {
 				</div>
 			) : (
 				<>
+					{bookingDeactivated && visibleTimeslots.length > 0 && (
+						<Alert data-color="warning" data-size="sm" data-testid="timeslot-booking-unavailable">
+							{t('bookingfrontend.booking_unavailable')}
+						</Alert>
+					)}
 					{visibleTimeslots.map((slot, index) => {
 						// Create a unique ID for this slot to check if it's being processed
 						const slotId = `${slot.start_iso}-${slot.resource_id}`;
@@ -265,6 +294,7 @@ const TimeslotView: FC<TimeslotViewProps> = (props) => {
 								resourceId={currentResourceId}
 								onSelect={handleSlotAction}
 								isProcessing={isProcessingThisSlot}
+								bookingDisabled={bookingDeactivated}
 							/>
 						);
 					})}

@@ -198,6 +198,11 @@ class StartPoint
 	{
 		$this->validate_object_method();
 
+		if ($retired = $this->retired_legacy_writer($response))
+		{
+			return $retired;
+		}
+
 		$this->handle_redirect();
 
 		$phpgwapi_common = new \phpgwapi_common();
@@ -366,6 +371,86 @@ class StartPoint
 	}
 
 
+	/**
+	 * Legacy bookingfrontend application WRITERS that no longer run (part of GH issue 1567).
+	 *
+	 * bookingfrontend.uiapplication.add and bookingfrontend.uiapplication.add_contact create and submit applications
+	 * without the «Deaktiver søknad» check of the Next client's paths. bookingfrontend.uiapplication.update_contact_informtation
+	 * is the submit handler of the legacy contact page (add_contact's page): on a POST it writes the body's customer_ssn
+	 * onto every cart line of the session, where the Next client's checkout stamps the session's own. It is retired with
+	 * that page. A GET to it is not redirected: it is a JSON endpoint whose only caller (the contact page's script) POSTs,
+	 * and a GET writes nothing (the writes sit inside its `REQUEST_METHOD == 'POST'` branch).
+	 * They are listed as the full app.class.method this controller dispatches, lower-cased, so booking.uiapplication.add
+	 * (the case-officer add: the same function, another module) never matches.
+	 */
+	private const RETIRED_LEGACY_WRITERS = [
+		'bookingfrontend.uiapplication.add',
+		'bookingfrontend.uiapplication.add_contact',
+		'bookingfrontend.uiapplication.update_contact_informtation',
+	];
+
+	/**
+	 * The lower-cased app.class.method this request dispatches, resolved exactly as the dispatcher does it
+	 * (validate_object_method: GET before POST), or '' when there is none.
+	 */
+	private function resolved_menuaction()
+	{
+		$this->validate_object_method();
+		if ($this->invalid_data)
+		{
+			return '';
+		}
+
+		return strtolower("{$this->app}.{$this->class}.{$this->method}");
+	}
+
+	/**
+	 * Where the Next client answers a legacy «new application» request: the page of the building the request names,
+	 * else the home page. Only a positive integer building_id is used (every link that is generated carries one, but
+	 * the copy links carry only application_id).
+	 */
+	private function legacy_add_target()
+	{
+		$building_id = filter_var($_GET['building_id'] ?? $_POST['building_id'] ?? null, FILTER_VALIDATE_INT);
+
+		return ($building_id !== false && $building_id > 0) ? "/bookingfrontend/client/building/{$building_id}" : '/bookingfrontend/client/';
+	}
+
+	private function redirect_to_next_client(Response $response, $target)
+	{
+		return $response
+			->withStatus(303)
+			->withHeader('Location', \phpgw::link($target, array(), true, false, false, true));
+	}
+
+	/**
+	 * A 303 to the Next client for any request that is not a GET or HEAD and names a retired legacy writer, else null.
+	 *
+	 * Decided on the menuaction exactly as the dispatcher resolves it and on $_SERVER['REQUEST_METHOD'], the variable the
+	 * legacy handlers read. Nothing is read from the request body but building_id, and nothing is written here: the
+	 * handler class is never constructed.
+	 */
+	private function retired_legacy_writer(Response $response)
+	{
+		$verb = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? ''));
+		if ($verb === 'GET' || $verb === 'HEAD')
+		{
+			return null;
+		}
+
+		$menuaction = $this->resolved_menuaction();
+		if (!in_array($menuaction, self::RETIRED_LEGACY_WRITERS, true))
+		{
+			return null;
+		}
+
+		return $this->redirect_to_next_client(
+			$response,
+			$menuaction === 'bookingfrontend.uiapplication.add' ? $this->legacy_add_target() : '/bookingfrontend/client/checkout'
+		);
+	}
+
+
 	private function handle_redirect($app = null)
 	{
 		$sessions = \App\modules\phpgwapi\security\Sessions::getInstance();
@@ -415,6 +500,11 @@ class StartPoint
 
 	public function execute(Request $request, Response $response, $app)
 	{
+		if ($app == 'bookingfrontend' && ($retired = $this->retired_legacy_writer($response)))
+		{
+			return $retired;
+		}
+
 		// Make sure we're always logged in
 		$sessions = \App\modules\phpgwapi\security\Sessions::getInstance();
 
@@ -492,6 +582,12 @@ class StartPoint
 				// Skip search index since it's handled above
 				if ($menuaction === 'bookingfrontend.uisearch.index') {
 					return; // Already handled above
+				}
+
+				// The legacy «new application» form: its submit is retired (retired_legacy_writer), so do not open it
+				if ($this->resolved_menuaction() === 'bookingfrontend.uiapplication.add')
+				{
+					return $this->redirect_to_next_client($response, $this->legacy_add_target());
 				}
 
 					$redirectMap = [

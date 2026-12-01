@@ -16,7 +16,8 @@ export const SLOT_LABEL_FORMAT: Intl.DateTimeFormatOptions = {
 
 /**
  * setSlotMaxTime (full-calendar-view.tsx) already treats a closing time from 23:45 on as the end of the day, and the
- * grid runs to midnight there. The label says so too.
+ * grid runs to midnight there. The label says so too, as «00:00»: the clock reads 00:00 at midnight (GH issue 1537,
+ * operator request 2026-11-27, replacing the «24:00» of the first fix).
  */
 const END_OF_DAY_FROM_MINUTES = 23 * 60 + 45;
 
@@ -33,8 +34,8 @@ const CLOCK_TIME = /^(\d{2}):(\d{2})(?::\d{2})?$/;
  *   closingAxisLabel('22:00:00', 'nb-NO') === '22:00'
  *   closingAxisLabel('21:30:00', 'nb-NO') === '21:30'
  *   closingAxisLabel('21:45:00', 'nb-NO') === null      not on a slot line
- *   closingAxisLabel('23:45:00', 'nb-NO') === '24:00'   the end of the day, as setSlotMaxTime maps it
- *   closingAxisLabel('24:00:00', 'nb-NO') === '24:00'   midnight is the end of the day, never '00:00'
+ *   closingAxisLabel('23:45:00', 'nb-NO') === '00:00'   the end of the day, as setSlotMaxTime maps it
+ *   closingAxisLabel('24:00:00', 'nb-NO') === '00:00'   midnight, written as the clock reads it, never '24:00'
  */
 export const closingAxisLabel = (slotMaxTime: string | null | undefined, locale: string): string | null => {
 	const match = CLOCK_TIME.exec(slotMaxTime ?? '');
@@ -50,9 +51,10 @@ export const closingAxisLabel = (slotMaxTime: string | null | undefined, locale:
 	// A fixed January day, so no DST switch can make the clock time missing or ambiguous.
 	const clock = endOfDay ? new Date(2000, 0, 3, 0, 0) : new Date(2000, 0, 3, hours, minutes);
 
-	// The hour is written as 24 at the end of the day whatever the engine's own midnight is ('00' or '24').
+	// The hour is written as 00 at the end of the day whatever the engine's own midnight is, so an engine whose
+	// hour12-false midnight reads '24' (hourCycle h24) cannot leak into the label.
 	return new Intl.DateTimeFormat(locale, SLOT_LABEL_FORMAT)
 		.formatToParts(clock)
-		.map(part => (endOfDay && part.type === 'hour' ? '24' : part.value))
+		.map(part => (endOfDay && part.type === 'hour' ? '00' : part.value))
 		.join('');
 };

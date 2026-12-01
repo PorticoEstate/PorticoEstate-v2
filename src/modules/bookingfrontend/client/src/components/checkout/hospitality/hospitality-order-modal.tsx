@@ -26,12 +26,14 @@ import {
 } from '@/service/types/api/hospitality.types';
 import {IApplication, IApplicationDate} from '@/service/types/api/application.types';
 import {
+    HospitalityOrderRefusal,
     useHospitalityMenu,
     useCreateHospitalityOrder,
     useUpdateHospitalityOrder,
 } from '../hooks/hospitality-hooks';
+import KitchenContact from '@/components/user/application/kitchen-contact';
 import {useBuildingSeasons, useServerSettings} from '@/service/hooks/api-hooks';
-import {isWithinBusinessHours} from '@/service/utils/business-hours';
+import {generateTimeSlots, kitchenOpeningSpanOnDay, offeredServingTimes, servingTimeHelp} from '@/service/utils/serving-times';
 import {formatCurrency} from '@/utils/cost-utils';
 import {
     formatOreOrDash,
@@ -42,6 +44,7 @@ import {
     sumOreOrNull,
 } from '@/utils/article-pricing';
 import {hospitalityMenuLineForSummary, summarizeHospitalityVat} from '@/utils/hospitality-price-summary';
+import {orderedDialogRows, orderedPriceOf} from '@/utils/hospitality-order-pricing';
 import {
     computeHospitalityDeadline,
     earliestApplicationDate,
@@ -71,25 +74,6 @@ const GRANDFATHERED_DATE_KEY = 'grandfathered';
 
 function formatHm(date: Date): string {
     return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
-}
-
-function generateTimeSlots(fromHour: number, fromMinute: number, toHour: number, toMinute: number): string[] {
-    const slots: string[] = [];
-    let h = fromHour;
-    let m = Math.ceil(fromMinute / 15) * 15;
-    if (m >= 60) {
-        h++;
-        m = 0;
-    }
-    while (h < toHour || (h === toHour && m <= toMinute)) {
-        slots.push(`${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`);
-        m += 15;
-        if (m >= 60) {
-            h++;
-            m = 0;
-        }
-    }
-    return slots;
 }
 
 function localizeField(field: Record<string, string> | null | undefined, lang: string): string | null {
@@ -173,8 +157,9 @@ const HospitalityOrderModal: FC<HospitalityOrderModalProps> = ({
     // against the stored order at save time, to tell an untouched note from an edited one.
     const prefilledSpecialRequirements = useRef('');
     const [editingQty, setEditingQty] = useState<number | null>(null);
-    // The server's refusal of a save (e.g. a deadline that passed while the dialog was open).
-    const [saveError, setSaveError] = useState<string | null>(null);
+    // The server's refusal of a save (e.g. a deadline that passed while the dialog was open). `tooLate` is the
+    // deadline guard's 409: the order can no longer be changed here, so the dialog also says who to ask.
+    const [saveError, setSaveError] = useState<{message: string; tooLate: boolean} | null>(null);
 
     const dateOptions = useMemo(() => buildDateOptions(applications, i18n.language), [applications, i18n.language]);
 
@@ -262,6 +247,55 @@ const HospitalityOrderModal: FC<HospitalityOrderModalProps> = ({
     const createMutation = useCreateHospitalityOrder(targetApplicationId);
     const updateMutation = useUpdateHospitalityOrder(targetApplicationId);
 
+    // DELIVERY vs ON-SITE. Read by the time list (the kitchen's hours bound it only on-site) and by the time
+    // field's help text, so the two cannot disagree.
+    //
+    // DELIVERY: the food is served away from the kitchen, so the kitchen's own opening
+    // hours do not bound when it may be eaten -- the booking's own times already do.
+    //
+    // Compared as strings, matching the isWithinBusinessHours call in the time list: both ids
+    // are declared `number` but arrive from JSON, and a stringified `resource_id` would
+    // make `===` false for every on-site order -- silently classifying all of them as
+    // delivery and removing the bound entirely. That failure is invisible, because an
+    // unbounded list looks like a working list.
+    //
+    // BOTH ids must be KNOWN before this can classify anything. Neither check is
+    // redundant and they fail for different reasons:
+    //
+    //   locationId               0 until a default lands, so "not chosen yet" would
+    //                            otherwise read as delivery on the CREATE path.
+    //   hospitality.resource_id  undefined while the kitchen is still loading. The EDIT
+    //                            path sets locationId from the stored order WITHOUT
+    //                            waiting for it, so this arm is genuinely reachable --
+    //                            and `String(undefined)` is the literal "undefined",
+    //                            which is !== every real id, i.e. it reads as DELIVERY
+    //                            and returns the UNBOUNDED slots. Fails open, which is
+    //                            the one direction this whole gate exists to prevent.
+    //
+    // An unknown pairing therefore is not delivery: it falls through to the kitchen-hours guard in the time
+    // list and fails CLOSED, rather than taking the widening exit on a value that means "I do not know yet".
+    const isDelivery = !!hospitality?.resource_id
+        && !!locationId
+        && String(locationId) !== String(hospitality.resource_id);
+    // ON-SITE: the kitchen itself is the chosen place. Only this case gets the explanation under Leveringssted.
+    const isOnSite = !!hospitality?.resource_id
+        && !!locationId
+        && String(locationId) === String(hospitality.resource_id);
+
+    // The kitchen's hours can be judged once its building is known and its seasons have loaded. An EMPTY season list is
+    // a real answer: the building has no season rows, so with close-without-season on the kitchen is closed every day.
+    // Still loading, or no building, and the hours cannot be judged (see servingTimeHelp).
+    const kitchenHoursJudgeable = !!hospitality?.resource_id
+        && hospitality.building_id !== null
+        && hospitality.building_id !== undefined
+        && !!kitchenSeasons;
+    // The kitchen's hours are DEFINED by its seasons once there is at least one. Only then can the help name a range.
+    const kitchenHoursKnown = !!hospitality?.resource_id
+        && hospitality.building_id !== null
+        && hospitality.building_id !== undefined
+        && !!kitchenSeasons
+        && kitchenSeasons.length > 0;
+
     const timeSlots = useMemo(() => {
         if (!selectedDateOption) return [];
         // The grandfathered option carries one exact instant — its own stored serving time.
@@ -276,34 +310,7 @@ const HospitalityOrderModal: FC<HospitalityOrderModalProps> = ({
             selectedDateOption.to.getMinutes()
         );
 
-        // DELIVERY: the food is served away from the kitchen, so the kitchen's own opening
-        // hours do not bound when it may be eaten -- the booking's own times already do.
-        // Only the ON-SITE case takes the kitchen-hours bound below.
-        //
-        // Compared as strings, matching the isWithinBusinessHours call further down: both ids
-        // are declared `number` but arrive from JSON, and a stringified `resource_id` would
-        // make `===` false for every on-site order -- silently classifying all of them as
-        // delivery and removing the bound entirely. That failure is invisible, because an
-        // unbounded list looks like a working list.
-        //
-        // BOTH ids must be KNOWN before this can classify anything. Neither check is
-        // redundant and they fail for different reasons:
-        //
-        //   locationId               0 until a default lands, so "not chosen yet" would
-        //                            otherwise read as delivery on the CREATE path.
-        //   hospitality.resource_id  undefined while the kitchen is still loading. The EDIT
-        //                            path sets locationId from the stored order WITHOUT
-        //                            waiting for it, so this arm is genuinely reachable --
-        //                            and `String(undefined)` is the literal "undefined",
-        //                            which is !== every real id, i.e. it reads as DELIVERY
-        //                            and returns the UNBOUNDED slots. Fails open, which is
-        //                            the one direction this whole gate exists to prevent.
-        //
-        // An unknown pairing therefore falls through to the guard below and fails CLOSED,
-        // rather than taking the widening exit on a value that means "I do not know yet".
-        const isDelivery = !!hospitality?.resource_id
-            && !!locationId
-            && String(locationId) !== String(hospitality.resource_id);
+        // DELIVERY: see isDelivery above. Only the ON-SITE case takes the kitchen-hours bound below.
         if (isDelivery) return bookingSlots;
 
         // Without the kitchen resource, or the building whose seasons define its hours, we
@@ -325,22 +332,31 @@ const HospitalityOrderModal: FC<HospitalityOrderModalProps> = ({
             || hospitality.building_id === null
             || hospitality.building_id === undefined) return [];
 
-        const day = selectedDateOption.from;
-        return bookingSlots.filter(hm => {
-            const [h, m] = hm.split(':').map(Number);
-            const at = new Date(day.getFullYear(), day.getMonth(), day.getDate(), h, m);
-            return isWithinBusinessHours(
-                at,
-                [String(hospitality.resource_id)],
-                kitchenSeasons,
-                closeWhenNoSeasons
-            );
-        });
-        // locationId is load-bearing: without it the memo does not re-run when the citizen
+        return offeredServingTimes(selectedDateOption, String(hospitality.resource_id), kitchenSeasons, closeWhenNoSeasons);
+        // isDelivery is load-bearing: without it the memo does not re-run when the citizen
         // switches destination, so on-site -> delivery keeps the bound and delivery -> on-site
         // keeps it off. Both open GREEN and only diverge on a CHANGE, which is the exact
-        // interaction this conditional exists to serve.
-    }, [selectedDateOption, hospitality, kitchenSeasons, closeWhenNoSeasons, locationId]);
+        // interaction this conditional exists to serve. (The memo reads the place only through
+        // isDelivery, so a change between two delivery places correctly does not re-run it.)
+    }, [selectedDateOption, hospitality, kitchenSeasons, closeWhenNoSeasons, isDelivery]);
+
+    // The kitchen's own span on the chosen day, read only to tell a closed kitchen from one that is open but offers
+    // no time inside the booking. Null while the kitchen's hours cannot be judged, and on a day it has no opening.
+    const kitchenSpan = useMemo(() => {
+        if (!kitchenHoursJudgeable || !hospitality?.resource_id || !selectedDateOption
+            || selectedDateOption.key === GRANDFATHERED_DATE_KEY) return null;
+        return kitchenOpeningSpanOnDay(
+            selectedDateOption.from,
+            String(hospitality.resource_id),
+            kitchenSeasons,
+            closeWhenNoSeasons
+        );
+    }, [selectedDateOption, hospitality, kitchenHoursJudgeable, kitchenSeasons, closeWhenNoSeasons]);
+
+    // The help under the time field. The same array the select renders decides the text and any range it names.
+    const timeHelp = selectedDateOption && selectedDateOption.key !== GRANDFATHERED_DATE_KEY
+        ? servingTimeHelp({isDelivery, offered: timeSlots, kitchenHoursJudgeable, kitchenHoursKnown, kitchenSpan})
+        : null;
 
     /**
      * The exact instant that will be sent as serving_time_iso. Derived once so the cutoff check,
@@ -557,14 +573,25 @@ const HospitalityOrderModal: FC<HospitalityOrderModalProps> = ({
         return articles;
     }, [menu]);
 
+    // The price an article is shown and summed at: a line the order already holds at what it was ordered at (its stored
+    // unit price and VAT, the server keeps them too: operator ruling D5 = a), any other article at today's menu price.
+    const priceOfArticle = (article: IHospitalityArticle) =>
+        orderedPriceOf(article.id, allArticles, existingOrder?.lines ?? []) ?? article;
+
     // The price summary on the billing basis: the sum ex VAT, the VAT per rate and the total incl. VAT, each
     // ordered line's VAT rounded once as it is billed. Not `known` as soon as an ordered article has no known
-    // VAT %: the VAT and the total then show «-», never an ex-VAT sum in their place.
+    // VAT %: the VAT and the total then show «-», never an ex-VAT sum in their place. An ordered line whose article
+    // is no longer on the menu is still summed (at its stored price), as the server still holds it.
+    // The dialog's rows: every ordered article, on the menu or not. The total is the sum of these rows, so every line
+    // charged is a line the dialog lists (a row whose article left the menu is listed read-only, below the menu).
+    const dialogRows = useMemo(
+        () => orderedDialogRows(quantities, allArticles, existingOrder?.lines ?? []),
+        [allArticles, existingOrder, quantities]
+    );
+    const offMenuRows = dialogRows.filter(row => !row.onMenu);
     const priceSummary = useMemo(() => summarizeHospitalityVat(
-        allArticles
-            .filter(a => (quantities[a.id] || 0) > 0)
-            .map(a => hospitalityMenuLineForSummary(a, quantities[a.id]))
-    ), [allArticles, quantities]);
+        dialogRows.map(row => hospitalityMenuLineForSummary(row.price, row.quantity))
+    ), [dialogRows]);
     // The total incl. VAT of the summary, so the footer and the summary block can never disagree.
     const orderTotalOre = priceSummary.known ? priceSummary.inclOre : null;
 
@@ -653,7 +680,10 @@ const HospitalityOrderModal: FC<HospitalityOrderModalProps> = ({
         } catch (error) {
             // The server refuses what the deadlines no longer allow (409) and says why. Keep the
             // dialog open and show it; an unhandled rejection here left the user with nothing.
-            setSaveError(error instanceof Error ? error.message : String(error));
+            setSaveError({
+                message: error instanceof Error ? error.message : String(error),
+                tooLate: error instanceof HospitalityOrderRefusal && error.status === 409,
+            });
         }
     };
 
@@ -681,9 +711,10 @@ const HospitalityOrderModal: FC<HospitalityOrderModalProps> = ({
 
     const renderArticle = (article: IHospitalityArticle) => {
         const qty = quantities[article.id] || 0;
-        // Both incl. VAT; null (shown «-») when the article's VAT % is unknown
-        const price = hospitalityUnitPriceIncl(article);
-        const amountOre = qty > 0 ? hospitalityMenuLineTotalOre(article, qty) : null;
+        // Both incl. VAT; null (shown «-») when the article's VAT % is unknown. An ordered line at what it was ordered at.
+        const priced = priceOfArticle(article);
+        const price = hospitalityUnitPriceIncl(priced);
+        const amountOre = qty > 0 ? hospitalityMenuLineTotalOre(priced, qty) : null;
         const commentText = comments[article.id] || '';
         const commentVisible = visibleComments.has(article.id);
         const description = localizeField(article.description, i18n.language)
@@ -798,6 +829,11 @@ const HospitalityOrderModal: FC<HospitalityOrderModalProps> = ({
         ? availableLocations[0]
         : null;
 
+    // On-site: the kitchen is the place, and nothing is delivered to a room. Shown under Leveringssted.
+    const onSiteHelp = isOnSite && hospitality
+        ? t('bookingfrontend.hospitality_dialog_on_site_place_help').replace('%1', hospitality.resource_name)
+        : undefined;
+
     const selectOffer = (offer: IHospitality) => {
         if (hospitality && offer.id !== hospitality.id) onHospitalitySelect(offer);
     };
@@ -887,6 +923,7 @@ const HospitalityOrderModal: FC<HospitalityOrderModalProps> = ({
                         {/* Day */}
                         <Field>
                             <Label>{t('bookingfrontend.day')}</Label>
+                            <Field.Description>{t('bookingfrontend.hospitality_dialog_day_help')}</Field.Description>
                             <Select
                                 value={selectedDateKey}
                                 onChange={(e) => {
@@ -933,12 +970,14 @@ const HospitalityOrderModal: FC<HospitalityOrderModalProps> = ({
                         {singleLocation ? (
                             <Textfield
                                 label={t('bookingfrontend.delivery_location')}
+                                description={onSiteHelp}
                                 value={locationLabel(singleLocation)}
                                 readOnly
                             />
                         ) : (
                             <Field>
                                 <Label>{t('bookingfrontend.delivery_location')}</Label>
+                                {onSiteHelp && <Field.Description>{onSiteHelp}</Field.Description>}
                                 <Select
                                     value={String(locationId)}
                                     onChange={(e) => setLocationId(parseInt(e.target.value))}
@@ -954,11 +993,24 @@ const HospitalityOrderModal: FC<HospitalityOrderModalProps> = ({
                         {/* Time: the booking's own times say what is possible. The grandfathered instant has no range. */}
                         <Field>
                             <Label>{t('bookingfrontend.hospitality_dialog_clock_time')}</Label>
-                            {selectedDateOption && selectedDateOption.key !== GRANDFATHERED_DATE_KEY && (
+                            {!selectedDateOption && (
+                                <Field.Description>{t('bookingfrontend.hospitality_dialog_time_before_day')}</Field.Description>
+                            )}
+                            {timeHelp && selectedDateOption && (
                                 <Field.Description>
-                                    {t('bookingfrontend.hospitality_dialog_time_within_application')
-                                        .replace('%1', formatHm(selectedDateOption.from))
-                                        .replace('%2', formatHm(selectedDateOption.to))}
+                                    {/* Names only a range the list below offers. See servingTimeHelp for each case. */}
+                                    {timeHelp.kind === 'kitchen'
+                                        ? t('bookingfrontend.hospitality_dialog_time_within_kitchen')
+                                            .replace('%1', hospitality.resource_name)
+                                            .replace('%2', timeHelp.from)
+                                            .replace('%3', timeHelp.to)
+                                        : timeHelp.kind === 'application'
+                                            ? t('bookingfrontend.hospitality_dialog_time_within_application')
+                                                .replace('%1', formatHm(selectedDateOption.from))
+                                                .replace('%2', formatHm(selectedDateOption.to))
+                                            : timeHelp.kind === 'closed'
+                                                ? t('bookingfrontend.serving_day_closed')
+                                                : t('bookingfrontend.hospitality_dialog_time_none')}
                                 </Field.Description>
                             )}
                             <Select
@@ -997,11 +1049,18 @@ const HospitalityOrderModal: FC<HospitalityOrderModalProps> = ({
                         </Alert>
                     )}
 
-                    {/* The server refused the save (a deadline passed, the order was locked, ...) */}
+                    {/* The server refused the save (a deadline passed, the order was locked, ...). Refused as too
+                        late, the kitchen's contact follows under it: the one Min side shows for a locked serving,
+                        which every order of the GET carries. A new order has none. */}
                     {saveError && (
-                        <Alert data-color="danger" data-size="sm" role="alert">
-                            {saveError}
-                        </Alert>
+                        <>
+                            <Alert data-color="danger" data-size="sm" role="alert">
+                                {saveError.message}
+                            </Alert>
+                            {saveError.tooLate && existingOrder?.contact && (
+                                <KitchenContact contact={existingOrder.contact}/>
+                            )}
+                        </>
                     )}
 
                     {/* Cancellation deadline: information while it can still be cancelled (#1502), a warning once
@@ -1019,6 +1078,7 @@ const HospitalityOrderModal: FC<HospitalityOrderModalProps> = ({
                         Locked like the rest of the order content (+/-, line comments). */}
                     <Field>
                         <Label>{t('bookingfrontend.special_requirements')}</Label>
+                        <Field.Description>{t('bookingfrontend.special_requirements_help')}</Field.Description>
                         <Textarea
                             rows={3}
                             value={specialRequirements}
@@ -1040,7 +1100,7 @@ const HospitalityOrderModal: FC<HospitalityOrderModalProps> = ({
                                     // ordered, and «-» when an ordered article's VAT % is unknown
                                     const orderedInGroup = group.articles.filter(a => (quantities[a.id] || 0) > 0);
                                     const groupTotalOre = sumOreOrNull(
-                                        orderedInGroup.map(a => hospitalityMenuLineTotalOre(a, quantities[a.id]))
+                                        orderedInGroup.map(a => hospitalityMenuLineTotalOre(priceOfArticle(a), quantities[a.id]))
                                     );
                                     // How many units are chosen in the category (artboard D: 3 + 1 + 30 = «34 valgt»)
                                     const selectedCount = group.articles
@@ -1075,6 +1135,54 @@ const HospitalityOrderModal: FC<HospitalityOrderModalProps> = ({
                                 {menu?.ungrouped_articles && menu.ungrouped_articles.length > 0 && (
                                     <div>
                                         {menu.ungrouped_articles.map(renderArticle)}
+                                    </div>
+                                )}
+
+                                {/* Ordered lines whose article has left the menu: read-only in price, but still counted in the total,
+                                    so the applicant sees every line charged. Taking the quantity to 0 removes the line, as any line. */}
+                                {offMenuRows.length > 0 && (
+                                    <div>
+                                        {offMenuRows.map(row => {
+                                            const unitIncl = hospitalityUnitPriceIncl(row.price);
+                                            const amountOre = hospitalityMenuLineTotalOre(row.price, row.quantity);
+                                            return (
+                                                <div key={row.articleId} className={styles.menuItem}>
+                                                    <div className={styles.menuRow}>
+                                                        <span className={styles.menuName}>
+                                                            {row.name}
+                                                            <span className={styles.menuDesc}>{t('bookingfrontend.no_longer_on_menu')}</span>
+                                                        </span>
+                                                        <span className={styles.menuPrice}>{unitIncl === null ? '-' : formatCurrency(unitIncl)}</span>
+                                                        <span className={styles.menuQty}>
+                                                            <Button
+                                                                variant="tertiary"
+                                                                data-size="sm"
+                                                                data-color="accent"
+                                                                icon={true}
+                                                                onClick={() => setQuantity(row.articleId, row.quantity - 1)}
+                                                                disabled={!menuEnabled}
+                                                                aria-label={`${t('common.decrease')}: ${row.name}`}
+                                                            >
+                                                                <MinusCircleIcon aria-hidden="true"/>
+                                                            </Button>
+                                                            <span className={styles.qtyValue}>{row.quantity}</span>
+                                                            <Button
+                                                                variant="tertiary"
+                                                                data-size="sm"
+                                                                data-color="accent"
+                                                                icon={true}
+                                                                onClick={() => setQuantity(row.articleId, row.quantity + 1)}
+                                                                disabled={!menuEnabled}
+                                                                aria-label={`${t('common.increase')}: ${row.name}`}
+                                                            >
+                                                                <PlusCircleIcon aria-hidden="true"/>
+                                                            </Button>
+                                                        </span>
+                                                        <span className={styles.menuAmount}>{formatOreOrDash(amountOre)}</span>
+                                                    </div>
+                                                </div>
+                                            );
+                                        })}
                                     </div>
                                 )}
                             </div>

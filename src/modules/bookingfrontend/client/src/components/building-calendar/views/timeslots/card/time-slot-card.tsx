@@ -13,9 +13,11 @@ interface TimeSlotCardProps {
 	resourceId?: string;
 	onSelect: (slot: IFreeTimeSlot) => void;
 	isProcessing?: boolean;
+	/** «Deaktiver søknad»: «Velg» is shown disabled; removing a slot the applicant already holds stays possible */
+	bookingDisabled?: boolean;
 }
 
-const TimeSlotCard: FC<TimeSlotCardProps> = ({ slot, resourceId, onSelect, isProcessing = false }) => {
+const TimeSlotCard: FC<TimeSlotCardProps> = ({ slot, resourceId, onSelect, isProcessing = false, bookingDisabled = false }) => {
 	const startDateTime = DateTime.fromISO(slot.start_iso);
 	const endDateTime = DateTime.fromISO(slot.end_iso);
 	const t = useTrans();
@@ -105,7 +107,7 @@ const TimeSlotCard: FC<TimeSlotCardProps> = ({ slot, resourceId, onSelect, isPro
 						variant={'primary'}
 						data-size={'md'}
 						onClick={() => onSelect(slot)}
-						disabled={isProcessing}
+						disabled={isProcessing || bookingDisabled}
 					>
 						{t('booking.select')}
 					</Button>

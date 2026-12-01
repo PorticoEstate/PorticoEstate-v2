@@ -210,8 +210,26 @@ HTML;
 			//while (list($key,$config) = each($_POST['newsettings']))
 			if (is_array($_POST['newsettings']))
 			{
+				/* Opt-in: an app may refuse settings with an autoloaded App\modules\{app}\helpers\ConfigValidator,
+				   whose validate($newsettings) returns setting => lang key. A refused setting keeps its stored value
+				   and its message is shown; the other settings are saved as before. Only bookingfrontend has one. */
+				$refused	 = array();
+				$validator	 = "App\\modules\\{$appname}\\helpers\\ConfigValidator";
+				if (preg_match('/^[a-z0-9_]+$/', $appname) && class_exists($validator))
+				{
+					$refused = $validator::validate($_POST['newsettings']);
+					foreach ($refused as $lang_key)
+					{
+						$errors .= lang($lang_key) . '&nbsp;';
+					}
+				}
+
 				foreach ($_POST['newsettings'] as $key => $config)
 				{
+					if (isset($refused[$key]))
+					{
+						continue;
+					}
 					if ($config || $config === '0')
 					{
 						if (isset($this->serverSettings['found_validation_hook']) && $this->serverSettings['found_validation_hook'] && function_exists($key))
@@ -263,6 +281,10 @@ HTML;
 				Header('Location: ' . str_replace('&amp;', '&', $_redir));
 				exit;
 			}
+
+			/* The page is shown again with the error: show what is stored now, the other settings of this
+			   submit included, not what was stored before it, which a second save would write back. */
+			$current_config = $c->config_data;
 		}
 
 		if (isset($errors) && $errors)

@@ -1344,3 +1344,6 @@ overlap_conflict_at	bookingfrontend	no	Første kollisjon: {{res}}, {{when}}.
 overlap_multi_day_hint	bookingfrontend	no	Tiden du har valgt går sammenhengende fra {{from}} til {{to}}. Ønsker du samme tid hver uke, velger du sluttid samme dag som starttid, slår på «{{toggle}}» og setter «{{until}}» til {{last}}.
 application_deactivated	bookingfrontend	no	Bestilling er ikke tilgjengelig for denne ressursen
 application_deactivated_in_cart	bookingfrontend	no	Handlekurven inneholder en ressurs det ikke er mulig å bestille: {{names}}. Fjern den fra handlekurven og prøv igjen.
+tips while waiting text	bookingfrontend	no	Tekst i «Tips mens du venter»
+tips while waiting text note	bookingfrontend	no	Vises på en søknad i Min side mens den venter på behandling. Fyll ut alle språk; er bokmål eller nynorsk tom, brukes den andre. La alle stå tomme for å vise standardteksten.
+tips_while_waiting_text_incomplete	bookingfrontend	no	«Tips mens du venter» er ikke lagret: et språk mangler tekst. Fyll ut alle språk (bokmål og nynorsk kan bruke hverandres tekst), eller la alle stå tomme for å bruke standardteksten.

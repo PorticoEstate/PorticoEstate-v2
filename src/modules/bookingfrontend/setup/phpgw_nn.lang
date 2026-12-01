@@ -1343,3 +1343,6 @@ overlap_conflict_at	bookingfrontend	nn	Første kollisjon: {{res}}, {{when}}.
 overlap_multi_day_hint	bookingfrontend	nn	Tida du har valt går samanhengande frå {{from}} til {{to}}. Ønskjer du same tid kvar veke, vel du sluttid same dag som starttid, slår på «{{toggle}}» og set «{{until}}» til {{last}}.
 application_deactivated	bookingfrontend	nn	Bestilling er ikkje tilgjengeleg for denne ressursen
 application_deactivated_in_cart	bookingfrontend	nn	Handlekorga inneheld ein ressurs det ikkje er mogleg å bestille: {{names}}. Fjern han frå handlekorga og prøv igjen.
+tips while waiting text	bookingfrontend	nn	Tekst i «Tips medan du ventar»
+tips while waiting text note	bookingfrontend	nn	Blir vist på ein søknad i Mi side medan han ventar på behandling. Fyll ut alle språk; er bokmål eller nynorsk tom, blir den andre brukt. La alle stå tomme for å vise standardteksten.
+tips_while_waiting_text_incomplete	bookingfrontend	nn	«Tips medan du ventar» er ikkje lagra: eit språk manglar tekst. Fyll ut alle språk (bokmål og nynorsk kan bruke kvarandre sin tekst), eller la alle stå tomme for å bruke standardteksten.

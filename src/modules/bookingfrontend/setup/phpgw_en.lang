@@ -1343,3 +1343,6 @@ overlap_conflict_at	bookingfrontend	en	First conflict: {{res}}, {{when}}.
 overlap_multi_day_hint	bookingfrontend	en	The time you chose runs non-stop from {{from}} to {{to}}. For the same time every week, pick an end time on the same day as the start, turn on “{{toggle}}” and set “{{until}}” to {{last}}.
 application_deactivated	bookingfrontend	en	Booking is not available for this resource
 application_deactivated_in_cart	bookingfrontend	en	The cart contains a resource that cannot be booked: {{names}}. Remove it from the cart and try again.
+tips while waiting text	bookingfrontend	en	Text in «Tips while you wait»
+tips while waiting text note	bookingfrontend	en	Shown on an application in My page while it awaits processing. Fill in every language; if Bokmål or Nynorsk is empty, the other is used. Leave all empty to show the standard text.
+tips_while_waiting_text_incomplete	bookingfrontend	en	«Tips while you wait» was not saved: a language has no text. Fill in every language (Bokmål and Nynorsk can use each other's text), or leave all empty to use the standard text.

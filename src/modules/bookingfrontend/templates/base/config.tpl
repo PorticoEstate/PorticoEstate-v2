@@ -1,4 +1,7 @@
 <!-- BEGIN header -->
+<div class="{error_class} msg">
+	{error}
+</div>
 <form method="POST" action="{action_url}">
 	<table class="pure-table pure-table-bordered pure-table-striped pure-form">
 		<tr class="th">
@@ -217,6 +220,10 @@
 					<option value="1"{selected_allow_old_template_1}>{lang_Yes}</option>
 				</select>
 			</td>
+		</tr>
+		<tr>
+			<td>{lang_tips_while_waiting_text}:<br/><small>{lang_tips_while_waiting_text_note}</small></td>
+			<td>{hook_bookingfrontend_processing_time_info}</td>
 		</tr>
 
 		<!-- END body -->

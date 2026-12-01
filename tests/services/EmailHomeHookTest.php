@@ -2,17 +2,20 @@
 
 namespace
 {
-	function CreateObject($name)
+	if (!function_exists('CreateObject'))
 	{
-		if ($name !== 'email.msg_bootstrap')
+		function CreateObject($name)
 		{
-			throw new \LogicException('Unexpected object: ' . $name);
+			if ($name !== 'email.msg_bootstrap')
+			{
+				throw new \LogicException('Unexpected object: ' . $name);
+			}
+			return new class
+			{
+				public function set_do_login($mode): void {}
+				public function ensure_mail_msg_exists($caller, $account): void {}
+			};
 		}
-		return new class
-		{
-			public function set_do_login($mode): void {}
-			public function ensure_mail_msg_exists($caller, $account): void {}
-		};
 	}
 }
 

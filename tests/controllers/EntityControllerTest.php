@@ -646,7 +646,6 @@ class EntityControllerTest extends TestCase
 		];
 
 		$method = new \ReflectionMethod(EntityController::class, 'applyRelationInfoPayload');
-		$method->setAccessible(true);
 
 		/** @var array<string, mixed> $post */
 				$post = $method->invoke($controller, $values, $bo, $body);

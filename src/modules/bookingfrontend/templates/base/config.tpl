@@ -2,7 +2,7 @@
 <div class="{error_class} msg">
 	{error}
 </div>
-<form method="POST" action="{action_url}">
+<form method="POST" action="{action_url}" class="pure-form config-form">
 	<table class="pure-table pure-table-bordered pure-table-striped pure-form">
 		<colgroup>
 			<col/>

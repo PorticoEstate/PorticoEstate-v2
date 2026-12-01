@@ -1,5 +1,15 @@
 <?php
 
+namespace App\modules\property\controllers
+{
+	if (!function_exists(__NAMESPACE__ . '\\include_class'))
+	{
+		function include_class($module, $class, $path = 'inc/'): void
+		{
+		}
+	}
+}
+
 namespace Tests\Controllers
 {
 	require_once __DIR__ . '/../../vendor/autoload.php';

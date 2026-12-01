@@ -1144,13 +1144,13 @@ class ApplicationService
         // Email validation
         if (!empty($data['contactEmail']))
         {
-            $validator = createObject('booking.sfValidatorEmail', array(), array(
+            $validator = \App\Validation\FieldRule::email(array(), array(
                 'invalid' => '%field% contains an invalid email'
             ));
             try
             {
                 $validator->clean($data['contactEmail']);
-            } catch (\sfValidatorError $e)
+            } catch (\App\Validation\ValidationFailedException $e)
             {
                 $errors[] = 'Invalid email format';
             }
@@ -1178,9 +1178,9 @@ class ApplicationService
             {
                 try
                 {
-                    $validator = createObject('booking.sfValidatorNorwegianOrganizationNumber');
+                    $validator = \App\Validation\FieldRule::orgNumber();
                     $validator->clean($data['organizationNumber']);
-                } catch (\sfValidatorError $e)
+                } catch (\App\Validation\ValidationFailedException $e)
                 {
                     $errors[] = 'Invalid organization number';
                 }
@@ -1192,9 +1192,9 @@ class ApplicationService
         {
             try
             {
-                $validator = createObject('booking.sfValidatorNorwegianSSN');
+                $validator = \App\Validation\FieldRule::ssn();
                 $validator->clean($_POST['customer_ssn']);
-            } catch (\sfValidatorError $e)
+            } catch (\App\Validation\ValidationFailedException $e)
             {
                 $errors[] = 'Invalid SSN';
             }

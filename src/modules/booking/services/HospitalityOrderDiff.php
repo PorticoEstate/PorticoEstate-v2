@@ -196,6 +196,26 @@ final class HospitalityOrderDiff
     }
 
     /**
+     * Non-cancelled orders including VAT, or null when an amount or tax rate is unknown.
+     */
+    public static function ordersInclOre(array $orders): ?int
+    {
+        $total = 0;
+        foreach ($orders as $order) {
+            if ($order['status'] === 'cancelled') {
+                continue;
+            }
+            foreach ($order['lines'] as $line) {
+                if (!is_numeric($line['amount']) || !is_numeric($line['tax_percent'])) {
+                    return null;
+                }
+                $total += self::lineInclOre((float)$line['amount'], (float)$line['tax_percent']);
+            }
+        }
+        return $total;
+    }
+
+    /**
      * Fixed keys first in a stable order, then the article lines in the order they first appear.
      *
      * @param array<string, mixed> $b

@@ -231,7 +231,7 @@ class rental_application extends phpgwapi_model
 				'type' => 'string',
 				'required' => true,
 				'query' => true,
-				'sf_validator' => createObject('booking.sfValidatorEmail', array(), array('invalid' => '%field% is invalid'))
+				'validator' => \App\Validation\FieldRule::email(array(), array('invalid' => '%field% is invalid'))
 			),
 			'unit_leader' => array(
 				'action' => ACL_ADD | ACL_EDIT,

@@ -18,7 +18,6 @@ class GoogleMailOAuthTest extends TestCase
 		$this->originalSession = $_SESSION ?? null;
 		$_SESSION = [];
 		$settingsProperty = new \ReflectionProperty(\App\modules\phpgwapi\services\Settings::class, 'instance');
-		$settingsProperty->setAccessible(true);
 		$this->originalSettings = $settingsProperty->getValue();
 		$settingsProperty->setValue(null, new class
 		{
@@ -40,7 +39,6 @@ class GoogleMailOAuthTest extends TestCase
 		if ($this->originalSession === null) unset($_SESSION);
 		else $_SESSION = $this->originalSession;
 		$settingsProperty = new \ReflectionProperty(\App\modules\phpgwapi\services\Settings::class, 'instance');
-		$settingsProperty->setAccessible(true);
 		$settingsProperty->setValue(null, $this->originalSettings);
 	}
 
@@ -119,7 +117,6 @@ class GoogleMailOAuthTest extends TestCase
 	public function testGoogleHttpRequestsUseConfiguredServerProxy(): void
 	{
 		$method = new \ReflectionMethod(GoogleMailOAuth::class, 'withHttpProxy');
-		$method->setAccessible(true);
 		$options = $method->invoke(null, [CURLOPT_TIMEOUT => 12]);
 
 		$this->assertSame('http://proxy.example.test:1080', $options[CURLOPT_PROXY]);

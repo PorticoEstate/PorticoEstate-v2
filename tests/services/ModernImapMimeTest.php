@@ -17,7 +17,6 @@ class ModernImapMimeTest extends TestCase
 	public function testApplicationSearchCriteriaAreFullyApplied(string $criteria, array $expected, bool $valid): void
 	{
 		$property = new \ReflectionProperty(\ModernIMAPWrapper::class, 'connections');
-		$property->setAccessible(true);
 		$original = $property->getValue();
 		$calls = [];
 		$query = $this->getMockBuilder(\stdClass::class)->addMethods(['where', 'get'])->getMock();
@@ -68,7 +67,6 @@ class ModernImapMimeTest extends TestCase
 	public function testCloseOnlyExpungesWhenRequested(int $flags, bool $expungeSucceeds): void
 	{
 		$property = new \ReflectionProperty(\ModernIMAPWrapper::class, 'connections');
-		$property->setAccessible(true);
 		$original = $property->getValue();
 		$response = $this->getMockBuilder(\stdClass::class)->addMethods(['validatedData'])->getMock();
 		if ($expungeSucceeds)
@@ -114,7 +112,6 @@ class ModernImapMimeTest extends TestCase
 	public function testMailboxListingUsesServerPatternsAndAttributes(string $reference, string $serverReference, string $prefix): void
 	{
 		$property = new \ReflectionProperty(\ModernIMAPWrapper::class, 'connections');
-		$property->setAccessible(true);
 		$original = $property->getValue();
 		$response = new class {
 			public function validatedData(): array
@@ -157,7 +154,6 @@ class ModernImapMimeTest extends TestCase
 	public function testSubscriptionsValidateServerResponse(string $method, string $command, string $mailbox, bool $succeeds): void
 	{
 		$property = new \ReflectionProperty(\ModernIMAPWrapper::class, 'connections');
-		$property->setAccessible(true);
 		$original = $property->getValue();
 		$response = $this->getMockBuilder(\stdClass::class)->addMethods(['validatedData'])->getMock();
 		if ($succeeds)
@@ -210,7 +206,6 @@ class ModernImapMimeTest extends TestCase
 	public function testFailedOpenDisconnectsWithoutPublishingConnection(string $stage): void
 	{
 		$property = new \ReflectionProperty(\ModernIMAPWrapper::class, 'clientManager');
-		$property->setAccessible(true);
 		$original = $property->getValue();
 		$connections = \ModernIMAPWrapper::getActiveConnections();
 		$client = $this->getMockBuilder(\stdClass::class)
@@ -274,7 +269,6 @@ class ModernImapMimeTest extends TestCase
 	public function testSearchReturnsRequestedIdentifierMode(int $flags, array $expected): void
 	{
 		$property = new \ReflectionProperty(\ModernIMAPWrapper::class, 'connections');
-		$property->setAccessible(true);
 		$original = $property->getValue();
 		$message = new class {
 			public function getUid(): int { return 42; }
@@ -307,7 +301,6 @@ class ModernImapMimeTest extends TestCase
 	public function testFlagSearchCriteriaAreForwarded(string $criteria): void
 	{
 		$property = new \ReflectionProperty(\ModernIMAPWrapper::class, 'connections');
-		$property->setAccessible(true);
 		$original = $property->getValue();
 		$query = $this->getMockBuilder(\stdClass::class)->addMethods(['where', 'deleted', 'get'])->getMock();
 		if ($criteria === 'FLAGGED')
@@ -345,7 +338,6 @@ class ModernImapMimeTest extends TestCase
 	public function testDeletionMarksWithoutExpungingAndPropagatesFailure(bool $result, $set, int $flags, string $expectedSet): void
 	{
 		$property = new \ReflectionProperty(\ModernIMAPWrapper::class, 'connections');
-		$property->setAccessible(true);
 		$original = $property->getValue();
 		$response = $this->getMockBuilder(\stdClass::class)->addMethods(['validatedData'])->getMock();
 		if ($result)
@@ -396,7 +388,6 @@ class ModernImapMimeTest extends TestCase
 	public function testInvalidDeletionSetFailsBeforeSendingCommands(string $set): void
 	{
 		$property = new \ReflectionProperty(\ModernIMAPWrapper::class, 'connections');
-		$property->setAccessible(true);
 		$original = $property->getValue();
 		$client = $this->getMockBuilder(\stdClass::class)->addMethods(['openFolder', 'getConnection'])->getMock();
 		$client->expects($this->never())->method('openFolder');
@@ -424,7 +415,6 @@ class ModernImapMimeTest extends TestCase
 	public function testMessageCountUsesStatusWithoutChangingSelectedMailbox(array $data, $expected): void
 	{
 		$property = new \ReflectionProperty(\ModernIMAPWrapper::class, 'connections');
-		$property->setAccessible(true);
 		$original = $property->getValue();
 		$response = new class($data) {
 			private array $data;
@@ -467,7 +457,6 @@ class ModernImapMimeTest extends TestCase
 	{
 		$part = (new MailMimeParser())->parse($raw, false);
 		$convert = new \ReflectionMethod(\ModernIMAPWrapper::class, 'convertMimeStructure');
-		$convert->setAccessible(true);
 		return $convert->invoke(null, $part);
 	}
 
@@ -531,7 +520,6 @@ class ModernImapMimeTest extends TestCase
 	public function testFetchBodyUsesExactSectionAndReturnsEncodedBytes(int $flags): void
 	{
 		$property = new \ReflectionProperty(\ModernIMAPWrapper::class, 'connections');
-		$property->setAccessible(true);
 		$original = $property->getValue();
 		$protocol = $this->getMockBuilder(\stdClass::class)->addMethods(['fetch'])->getMock();
 		$response = new class {
@@ -566,7 +554,6 @@ class ModernImapMimeTest extends TestCase
 	public function testFetchStructureUsesBodyStructureInsteadOfFetchingMessageBody(int $flags): void
 	{
 		$property = new \ReflectionProperty(\ModernIMAPWrapper::class, 'connections');
-		$property->setAccessible(true);
 		$original = $property->getValue();
 		$protocol = $this->getMockBuilder(\stdClass::class)->addMethods(['requestAndResponse'])->getMock();
 		$response = new class($flags) {
@@ -618,7 +605,6 @@ class ModernImapMimeTest extends TestCase
 	public function testStructureTokenizerHandlesQuotedBoundariesAndLiterals(string $raw, array $expected): void
 	{
 		$parse = new \ReflectionMethod(\ModernIMAPWrapper::class, 'parseStructureResponseValue');
-		$parse->setAccessible(true);
 		$offset = 0;
 		$this->assertSame($expected, $parse->invokeArgs(null, [$raw, &$offset]));
 		$this->assertSame(strlen($raw), $offset);
@@ -640,7 +626,6 @@ class ModernImapMimeTest extends TestCase
 	public function testStructureTokenizerRejectsTruncatedResponses(string $raw): void
 	{
 		$parse = new \ReflectionMethod(\ModernIMAPWrapper::class, 'parseStructureResponseValue');
-		$parse->setAccessible(true);
 		$offset = 0;
 		$this->expectException(\RuntimeException::class);
 		$parse->invokeArgs(null, [$raw, &$offset]);
@@ -654,7 +639,6 @@ class ModernImapMimeTest extends TestCase
 	public function testMetadataPrefetchCachesHeadersAndStructuresForUidRows(): void
 	{
 		$property = new \ReflectionProperty(\ModernIMAPWrapper::class, 'connections');
-		$property->setAccessible(true);
 		$original = $property->getValue();
 		$protocol = $this->getMockBuilder(\stdClass::class)->addMethods(['fetch'])->getMock();
 		$response = new class {
@@ -675,7 +659,7 @@ class ModernImapMimeTest extends TestCase
 			null,
 			\Webklex\PHPIMAP\IMAP::ST_UID
 		)->willReturn($response);
-		$config = new \Webklex\PHPIMAP\Config(['options' => []]);
+		$config = new \Webklex\PHPIMAP\Config(['options' => ['rfc822' => false]]);
 		$client = $this->getMockBuilder(\stdClass::class)->addMethods(['openFolder', 'getConnection', 'getConfig'])->getMock();
 		$client->expects($this->once())->method('openFolder')->with('INBOX');
 		$client->method('getConnection')->willReturn($protocol);
@@ -686,7 +670,8 @@ class ModernImapMimeTest extends TestCase
 		]]);
 		try
 		{
-			$this->assertSame([42], \ModernIMAPWrapper::imap_prefetch_message_metadata('prefetch-test', [42, 42, 43], 1));
+			$result = \ModernIMAPWrapper::imap_prefetch_message_metadata('prefetch-test', [42, 42, 43], 1);
+			$this->assertSame([42], $result);
 			$header = \ModernIMAPWrapper::imap_header('prefetch-test', 42, 0, 0, '', 1);
 			$this->assertSame('Batch header', $header->subject);
 			$this->assertSame(' ', $header->Unseen);
@@ -701,7 +686,6 @@ class ModernImapMimeTest extends TestCase
 	public function testSortAcceptsNumericStringCriteriaFromRequests(): void
 	{
 		$property = new \ReflectionProperty(\ModernIMAPWrapper::class, 'connections');
-		$property->setAccessible(true);
 		$original = $property->getValue();
 		$protocol = $this->getMockBuilder(\stdClass::class)->addMethods(['fetch'])->getMock();
 		$response = new class {
@@ -724,14 +708,15 @@ class ModernImapMimeTest extends TestCase
 		$client = $this->getMockBuilder(\stdClass::class)->addMethods(['openFolder', 'getConnection', 'getConfig'])->getMock();
 		$client->expects($this->once())->method('openFolder')->with('INBOX');
 		$client->method('getConnection')->willReturn($protocol);
-		$client->method('getConfig')->willReturn(new \Webklex\PHPIMAP\Config(['options' => []]));
+		$client->method('getConfig')->willReturn(new \Webklex\PHPIMAP\Config(['options' => ['rfc822' => false]]));
 		$property->setValue(null, ['sort-test' => [
 			'client' => $client,
 			'folder' => (object) ['path' => 'INBOX'],
 		]]);
 		try
 		{
-			$this->assertSame([42], \ModernIMAPWrapper::imap_sort('sort-test', '3', '0', 1));
+			$result = \ModernIMAPWrapper::imap_sort('sort-test', '3', '0', 1);
+			$this->assertSame([42], $result);
 		}
 		finally
 		{

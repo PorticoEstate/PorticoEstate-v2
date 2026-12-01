@@ -146,7 +146,6 @@ class Db
 		$propertyValues = [];
 		foreach ($publicProperties as $property)
 		{
-			$property->setAccessible(true);
 			$propertyValues[$property->getName()] = $property->getValue($this);
 		}
 
@@ -1129,7 +1128,7 @@ class Db
 
 		if ($num_rows <= 0)
 		{
-			$maxmatches = (int)Settings::getInstance()->get('user')['preferences']['common']['maxmatchs'] ?? 15;
+			$maxmatches = (int)Settings::getInstance()->get('user')['preferences']['common']['maxmatchs'] ? (int)Settings::getInstance()->get('user')['preferences']['common']['maxmatchs'] : 15;
 			$num_rows = $maxmatches;
 		}
 

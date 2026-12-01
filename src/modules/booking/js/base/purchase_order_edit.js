@@ -12,14 +12,10 @@ function populateTableChkArticles(selection, resources, application_id, reservat
 		reservation_type: reservation_type,
 		reservation_id: reservation_id,
 		alloc_template_id: alloc_template_id,
-		edit: edit
+		edit: edit,
+		resources: resources
 	};
 	var url = phpGWLink('index.php', oArgs, true);
-
-	for (var r in resources)
-	{
-		url += '&resources[]=' + resources[r];
-	}
 
 	var container = 'articles_container';
 	var colDefsRegulations = [
@@ -349,7 +345,7 @@ function set_mandatory(xTable)
 		tr = mandatory[i].parentNode.parentNode;
 		tax_code_element = tr.childNodes[5];
 		tax_code_element.id = 'tax_code_element_' + i;
-		tax_code_element.classList.add("bg-light");
+		tax_code_element.classList.add("bg-light", "article-editable-cell");
 
 		$('#tax_code_element_' + i).on("click", function (event)
 		{
@@ -398,7 +394,7 @@ function set_mandatory(xTable)
 
 		unit_price_element = tr.childNodes[7];
 		unit_price_element.id = 'unit_price_element_' + i;
-		unit_price_element.classList.add("bg-light");
+		unit_price_element.classList.add("bg-light", "article-editable-cell");
 
 		$('#unit_price_element_' + i).on("click", function (event)
 		{
@@ -647,7 +643,7 @@ function add_to_bastet(element)
 
 function set_sum(xTable)
 {
-	var tableFooter = document.getElementById('tfoot');
+	var tableFooter = xTable.tFoot;
 	if (tableFooter)
 	{
 		tableFooter.parentNode.removeChild(tableFooter);
@@ -690,14 +686,20 @@ function set_sum(xTable)
 
 	tableFooterTrTd2.innerHTML = temp_total_sum.toFixed(2);
 
-	$('#field_cost').val(temp_total_sum.toFixed(2));
-
 	tableFooterTr.appendChild(tableFooterTrTd2);
 	tableFooterTr.appendChild(document.createElement('td'));
 
 	tableFooter.appendChild(tableFooterTr);
 	xTable.appendChild(tableFooter);
 
+	if (document.getElementById('hospitality_orders_container') && typeof update_event_cost === 'function')
+	{
+		update_event_cost();
+	}
+	else
+	{
+		$('#field_cost').val(temp_total_sum.toFixed(2));
+	}
 }
 
 function empty_from_bastet(element)
@@ -731,7 +733,7 @@ function empty_from_bastet(element)
 		}
 	}
 
-	$('#sum_price_table').html(temp_total_sum.toFixed(2));
+	$(xTableBody.parentNode).find('#sum_price_table').html(temp_total_sum.toFixed(2));
 
 	var xTable = element.parentNode.parentNode.parentNode.parentNode;
 

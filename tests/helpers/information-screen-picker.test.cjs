@@ -46,6 +46,7 @@ function setup()
 		loadError: 'Load error', linkCopied: 'Copied', copyError: 'Copy error', removeResource: 'Remove resource',
 	};
 	get('days').value = '2';
+	get('weeks').value = '1';
 	get('link-panel').hidden = true;
 	get('selection-panel').hidden = true;
 	const navigator = { clipboard: { writeText: async () => {} } };
@@ -234,6 +235,32 @@ test('builds a bookmarkable URL using REST resources and documented resource_id 
 	assert.equal(h.get('link-panel').hidden, true);
 	assert.equal(h.get('copy-link').disabled, true);
 	assert.equal(h.get('open-link').href, undefined);
+});
+
+test('updates the two-week flag while retaining the other selections', async () =>
+{
+	const h = setup();
+	h.get('weeks').value = '2';
+	h.get('weeks').handlers.change();
+	assert.equal(h.get('link-panel').hidden, true);
+	await loadBuilding(h);
+	checkResource(h, 0);
+	let link = new URL(h.get('link').value);
+	assert.equal(link.searchParams.get('two_weeks'), '1');
+	assert.equal(h.get('open-link').href, h.get('link').value);
+	h.get('days').value = '1';
+	h.get('days').handlers.change();
+	link = new URL(h.get('link').value);
+	assert.equal(link.searchParams.get('weekend'), '1');
+	assert.equal(link.searchParams.get('two_weeks'), '1');
+	assert.deepEqual(link.searchParams.getAll('resource_id[]'), ['125']);
+	h.get('weeks').value = '1';
+	h.get('weeks').handlers.change();
+	link = new URL(h.get('link').value);
+	assert.equal(link.searchParams.has('two_weeks'), false);
+	assert.equal(link.searchParams.get('weekend'), '1');
+	assert.deepEqual(link.searchParams.getAll('resource_id[]'), ['125']);
+	assert.equal(h.get('open-link').href, h.get('link').value);
 });
 
 test('debounces building searches and ignores superseded responses', async () =>

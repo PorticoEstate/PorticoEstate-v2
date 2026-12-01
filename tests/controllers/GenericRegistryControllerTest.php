@@ -41,7 +41,6 @@ class GenericRegistryControllerTest extends TestCase
         // Inject Mock ACL using Reflection
         $reflection = new \ReflectionClass($this->controller);
         $aclProperty = $reflection->getProperty('acl');
-        $aclProperty->setAccessible(true);
         $aclProperty->setValue($this->controller, $this->acl);
     }
 

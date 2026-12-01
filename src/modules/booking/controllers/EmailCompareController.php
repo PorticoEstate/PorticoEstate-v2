@@ -213,7 +213,6 @@ HTML;
     private function callProtected(EmailService $service, string $method, array $args)
     {
         $ref = new \ReflectionMethod($service, $method);
-        $ref->setAccessible(true);
         return $ref->invokeArgs($service, $args);
     }
 

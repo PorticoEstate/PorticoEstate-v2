@@ -2673,13 +2673,12 @@ JS;
 		$ssn = (string)$_SERVER['HTTP_UID'];
 		try
 		{
-			$sf_validator = createObject('booking.sfValidatorNorwegianSSN', array(), array(
+			$validationRule = \App\Validation\FieldRule::ssn(array(), array(
 				'invalid' => 'ssn is invalid'
 			));
-			$sf_validator->setOption('required', true);
-			$sf_validator->clean($ssn);
+			$validationRule->clean($ssn);
 		}
-		catch (sfValidatorError $e)
+		catch (\App\Validation\ValidationFailedException $e)
 		{
 			return false;
 		}

@@ -18,6 +18,7 @@
 	const openLink = document.getElementById('information-screen-open-link');
 	const copyLink = document.getElementById('information-screen-copy-link');
 	const days = document.getElementById('information-screen-days');
+	const weeks = document.getElementById('information-screen-weeks');
 	const selectionPanel = document.getElementById('information-screen-selection-panel');
 	const selectionList = document.getElementById('information-screen-selection-list');
 	const selectedResources = new Map();
@@ -67,6 +68,10 @@
 			buildingIds.forEach((id) => url.searchParams.append('id[]', id));
 		}
 		url.searchParams.set('weekend', days.value);
+		if (weeks.value === '2')
+		{
+			url.searchParams.set('two_weeks', '1');
+		}
 		selectedResources.forEach((resource, id) => url.searchParams.append('resource_id[]', id));
 
 		linkInput.value = url.toString();
@@ -311,6 +316,7 @@
 	});
 
 	days.addEventListener('change', updateGeneratedLink);
+	weeks.addEventListener('change', updateGeneratedLink);
 
 	copyLink.addEventListener('click', async () =>
 	{

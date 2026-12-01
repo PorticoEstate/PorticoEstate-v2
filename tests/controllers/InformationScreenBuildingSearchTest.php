@@ -31,7 +31,6 @@ class InformationScreenBuildingSearchTest extends TestCase
 		};
 		$controller = (new \ReflectionClass(BuildingController::class))->newInstanceWithoutConstructor();
 		$property = new \ReflectionProperty(BuildingController::class, 'db');
-		$property->setAccessible(true);
 		$property->setValue($controller, $db);
 		return $controller;
 	}

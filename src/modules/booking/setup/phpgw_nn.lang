@@ -1230,7 +1230,6 @@ open_days	booking	nn	Opne dagar
 open_days_all	booking	nn	Alle dagar
 open_days_min_one	booking	nn	Vel minst éin dag
 open_days_desc	booking	nn	Vekedagar tenesta er open. Brukast til å rekne ut bestillingsfristen i verkedagar.
-
 approved lower	booking	nn	godkjend
 approved times	booking	nn	Godkjende tider
 comment added	booking	nn	Ny kommentar
@@ -1313,7 +1312,6 @@ change_request_stale_allocation	booking	nn	Tildelinga er endra etter førespurna
 change_request_element_inactive_allocation	booking	nn	Tildelinga er ikkje aktiv
 change_applied_allocation	booking	nn	Endringa er lagra. Datoane i søknaden og prisen er uendra.
 change_request_booking_outside_allocation	booking	nn	Endringa kan ikkje godtakast: booking #%1 i tildelinga ville hamna utanfor den nye tida.
-
 reactivate	booking	nn	Aktiver igjen
 sms_no_participants	booking	nn	Ingen deltakarar med telefonnummer er registrerte – SMS vart ikkje sendt.
 sms_not_configured	booking	nn	SMS er ikkje sett opp – kontakt systemadministrator.
@@ -1416,3 +1414,8 @@ opening_hours_unavailable	booking	nn	Kunne ikkje hente opningstidene – alle ti
 hospitality_order_amount_too_large	booking	nn	Beløpet for éi av linjene er for stort.
 hospitality_order_total_too_large	booking	nn	Totalbeløpet for bestillinga er for stort.
 no_results	booking	nn	Ingen treff
+allocations generated from season %1 (%2 - %3)	booking	nn	Tildelingar generert frå sesong %1 (%2 - %3)
+application generated from season %1 by %2	booking	nn	Søknad generert frå sesong %1 av %2
+total including hospitality (incl. vat)	booking	nn	Totalt inkludert servering (inkl. mva.)
+unable to calculate hospitality cost	booking	nn	Kan ikkje berekne kostnaden for servering.
+infoscreen	booking	nn	Infoskjerm

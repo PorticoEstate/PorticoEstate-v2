@@ -39,11 +39,11 @@ class booking_socompleted_reservation extends booking_socommon
 				'customer_identifier_type' => array('type' => 'string', 'required' => False),
 				'customer_organization_number' => array(
 					'type' => 'string', 'precision' => '9',
-					'sf_validator' => createObject('booking.sfValidatorNorwegianOrganizationNumber', array(), array(
+					'validator' => \App\Validation\FieldRule::orgNumber(array(), array(
 						'invalid' => '%field% is invalid'
 					))
 				),
-				'customer_ssn' => array('type' => 'string', 'sf_validator' => createObject('booking.sfValidatorNorwegianSSN')),
+				'customer_ssn' => array('type' => 'string', 'validator' => \App\Validation\FieldRule::ssn()),
 				'exported' => array('type' => 'int'),
 				'description' => array('type' => 'string', 'required' => True, 'nullable' => False),
 				'article_description' => array(

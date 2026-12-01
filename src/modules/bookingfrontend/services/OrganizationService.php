@@ -152,13 +152,13 @@ class OrganizationService
     {
         if (!empty($data['organization_number'])) {
             $data['organization_number'] = str_replace(" ", "", $data['organization_number']);
-            $validator = createObject('booking.sfValidatorNorwegianOrganizationNumber');
+            $validator = \App\Validation\FieldRule::orgNumber();
             $data['organization_number'] = $validator->clean($data['organization_number']);
         }
 
         // SSN is only validated if provided through POST
         if (!empty($_POST['customer_ssn'])) {
-            $validator = createObject('booking.sfValidatorNorwegianSSN');
+            $validator = \App\Validation\FieldRule::ssn();
             $_POST['customer_ssn'] = $validator->clean($_POST['customer_ssn']);
         }
     }
@@ -201,7 +201,7 @@ class OrganizationService
         if (!preg_match('/^{(.+)}(.+)$/', $ssn)) {
             // Raw SSN - validate it
             try {
-                $validator = createObject('booking.sfValidatorNorwegianSSN');
+                $validator = \App\Validation\FieldRule::ssn();
                 $ssn = $validator->clean($ssn);
             } catch (Exception $e) {
                 throw new Exception($e->getMessage());

@@ -19,7 +19,6 @@ class MicrosoftImapOAuthTest extends TestCase
 		$this->originalSession = $_SESSION ?? null;
 		$_SESSION = [];
 		$settingsProperty = new \ReflectionProperty(Settings::class, 'instance');
-		$settingsProperty->setAccessible(true);
 		$this->originalSettings = $settingsProperty->getValue();
 		$settingsProperty->setValue(null, new class
 		{
@@ -44,14 +43,12 @@ class MicrosoftImapOAuthTest extends TestCase
 			$_SESSION = $this->originalSession;
 		}
 		$settingsProperty = new \ReflectionProperty(Settings::class, 'instance');
-		$settingsProperty->setAccessible(true);
 		$settingsProperty->setValue(null, $this->originalSettings);
 	}
 
 	public function testMicrosoftTokenRequestsUseConfiguredProxyPort(): void
 	{
 		$method = new \ReflectionMethod(MicrosoftImapOAuth::class, 'withHttpProxy');
-		$method->setAccessible(true);
 		$options = $method->invoke(null, [CURLOPT_TIMEOUT => 20]);
 		$this->assertSame('http://proxy.example.test:1080', $options[CURLOPT_PROXY]);
 		$this->assertSame(8080, $options[CURLOPT_PROXYPORT]);
@@ -63,7 +60,6 @@ class MicrosoftImapOAuthTest extends TestCase
 	public function testAccountCredentialsOverrideProfileAndBlankFieldsInherit(): void
 	{
 		$method = new \ReflectionMethod(MicrosoftImapOAuth::class, 'configuration');
-		$method->setAccessible(true);
 		$profile = [
 			'microsoft_client_id' => 'admin-client',
 			'microsoft_client_secret' => 'admin-secret',

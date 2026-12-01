@@ -98,14 +98,14 @@ class bookingfrontend_external_user extends UserHelper
 
 		try
 		{
-			$orgnr = (new sfValidatorNorwegianOrganizationNumber())->clean($external_user->login);
+			$orgnr = (\App\Validation\FieldRule::orgNumber())->clean($external_user->login);
 			return array(
 				'ssn'	 => $fodselsnr,
 				'org_id' => $bregorgs[0]['org_id'],
 				'orgnr' => $orgnr
 			);
 		}
-		catch (sfValidatorError $e)
+		catch (\App\Validation\ValidationFailedException $e)
 		{
 			if ($this->debug)
 			{
@@ -150,7 +150,7 @@ class bookingfrontend_external_user extends UserHelper
 
 		if (isset($orgs['organizations']) && is_array($orgs['organizations']))
 		{
-			$Validator = new sfValidatorNorwegianOrganizationNumber();
+			$Validator = \App\Validation\FieldRule::orgNumber();
 			foreach ($orgs['organizations'] as $org)
 			{
 				try
@@ -158,7 +158,7 @@ class bookingfrontend_external_user extends UserHelper
 					$orgnr = $Validator->clean($org['organization_number']);
 					$orgs_validate[] = $orgnr;
 				}
-				catch (sfValidatorError $e)
+				catch (\App\Validation\ValidationFailedException $e)
 				{
 					// Handle validation error if needed
 				}

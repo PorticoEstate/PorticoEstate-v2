@@ -11,15 +11,19 @@ export const titleRenderer: CanvasComponentRenderer = {
     props: {
       title: string,
       displayTime: string,
-      maxHeight?: number // Optional max height constraint
+      maxHeight?: number, // Optional max height constraint
+      reserveWidth?: number // In a horizontal layout: the width to leave free for the components after the title
     },
     x: number,
     y: number,
     availableWidth: number,
     availableHeight: number
   ): ComponentRenderResult => {
-    const { ctx } = context;
-    const { title, maxHeight } = props;
+    const { ctx, layoutConfig } = context;
+    const { title, maxHeight, reserveWidth } = props;
+
+    // In a horizontal layout the title is followed by other components on the same line
+    const isHorizontalMode = layoutConfig.horizontalRendering === true;
 
     // Calculate component height based on constraints
     // Default component height if not specified
@@ -37,8 +41,8 @@ export const titleRenderer: CanvasComponentRenderer = {
     // Use semibold font for title
     ctx.font = `600 12px 'Roboto', sans-serif`;
 
-    // Calculate max width for title
-    const titleMaxWidth = availableWidth;
+    // Calculate max width for title: in a horizontal layout it leaves room for the components after it
+    const titleMaxWidth = isHorizontalMode ? Math.max(0, availableWidth - (reserveWidth ?? 0)) : availableWidth;
 
     if (DEBUG_CANVAS_DIMENSIONS) {
       console.log(`Rendering title component`, {
@@ -79,6 +83,17 @@ export const titleRenderer: CanvasComponentRenderer = {
 
     // Reset font to normal weight
     ctx.font = `12px 'Roboto', sans-serif`;
+
+    if (isHorizontalMode) {
+      // Like the time component: advance X past the drawn text and a 5px gap
+      const usedWidth = Math.min(titleMaxWidth, textResult.width + 5);
+      return {
+        usedWidth,
+        usedHeight: componentHeight,
+        xAdvance: usedWidth,
+        yAdvance: 0
+      };
+    }
 
     // Return component dimensions and how much to advance
     return {

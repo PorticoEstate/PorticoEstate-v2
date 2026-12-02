@@ -22,7 +22,7 @@ This module provides a high-performance, configurable rendering system for calen
 - `time`: Renders the event time (start-end)
   - Props: `timeText`, `maxWidth`, `maxHeight`
 - `title`: Renders the event title with truncation
-  - Props: `title`, `displayTime`, `maxHeight`
+  - Props: `title`, `displayTime`, `maxHeight`, `reserveWidth` (horizontal layouts only)
 - `organizer`: Renders the event organizer 
   - Props: `eventData`, `maxHeight`
 - `resourceCircles`: Renders resource indicators as colored circles with overflow counter
@@ -118,8 +118,16 @@ height. An event type that has its own data for a slot fills the slot with its o
 `eventTypeComponents.ts`. The component then appears from the same height on, in the same place, and gets the
 `componentProps` the layout rule gives the slot.
 
-Today there is one: a Banedagboka match (`external_match`) has no organizer, so `matchLabel` fills its `organizer`
-slot. Every other event type renders exactly the components the rule names.
+A rule can be limited to named layouts. A Banedagboka match (`external_match`) has two:
+- it has no organizer, so `matchLabel` fills its `organizer` slot in every layout;
+- in the `minimal` and `short` layouts, `title` (the teams) fills its `time` slot: the shortest tiles show who plays,
+  and the tile's place on the grid gives the time.
+
+Every other event type renders exactly the components the rule names.
+
+In a horizontal layout the `title` component leaves `reserveWidth` free for the resource circles after it
+(`horizontalCirclesReserve` in `resourceCircleMetrics.ts`, which also holds the circles' own geometry) and
+advances X past the text it drew, as `time` does.
 
 ## Layout Configuration
 

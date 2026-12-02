@@ -1,5 +1,6 @@
 import { CanvasComponentRenderer, CanvasDrawContext, ComponentRenderResult } from "../types";
 import { drawRemainingCount, drawDebugOutline, DEBUG_CANVAS_DIMENSIONS, DEBUG_CANVAS_VISUAL } from "../utils";
+import { CIRCLE_RADIUS, CIRCLES_RIGHT_MARGIN, circleSpacing as circleSpacingFor } from "../resourceCircleMetrics";
 
 /**
  * Resource circles component renderer implementation
@@ -71,7 +72,7 @@ function renderResourceCirclesInternal(
   maxHeight?: number
 ): { height: number } {
   const { ctx, dimensions, colours, layoutType, layoutConfig, layoutComponents } = context;
-  const circleRadius = 7;
+  const circleRadius = CIRCLE_RADIUS;
 
   // Check if we're in horizontal rendering mode
   const isHorizontalMode = layoutConfig.horizontalRendering === true;
@@ -117,7 +118,6 @@ function renderResourceCirclesInternal(
 
   // Setup for circles
   const circleDiameter = circleRadius * 2;
-  const circleSpacing = 4;
 
   // Pre-calculate width needed for "+X" text
   ctx.font = "600 12px 'Roboto', sans-serif";
@@ -125,7 +125,7 @@ function renderResourceCirclesInternal(
   // When using provided dimensions, we don't need additional margins for time component
   // as that's already been accounted for in the parent component
   const leftMargin = 0;
-  const rightMargin = 5;
+  const rightMargin = CIRCLES_RIGHT_MARGIN;
 
   if (DEBUG_CANVAS_DIMENSIONS) {
     console.log(`Circle margin details:`, {
@@ -155,12 +155,7 @@ function renderResourceCirclesInternal(
   const usableWidth = renderWidth - leftMargin - rightMargin;
 
   // Calculate dynamic spacing based on available width
-  let dynamicSpacing = circleSpacing;
-  if (usableWidth < 100) {
-    dynamicSpacing = 2;
-  } else if (usableWidth < 150) {
-    dynamicSpacing = 3;
-  }
+  const dynamicSpacing = circleSpacingFor(usableWidth);
 
   // Calculate how many circles would fit
   // We need to account for the width of each circle plus spacing

@@ -4,6 +4,7 @@ import { formatEventTime } from "@/service/util";
 import { FCEventContentArg } from "@/components/building-calendar/building-calendar.types";
 import { determineLayoutType, setupCanvas, drawDebugOutline, DEBUG_CANVAS_DIMENSIONS, DEBUG_CANVAS_VISUAL } from './utils';
 import { LayoutSlot, layoutSlotsForEvent } from './eventTypeComponents';
+import { horizontalCirclesReserve } from './resourceCircleMetrics';
 import {
   componentRegistry, // New component registry
   registerAllComponents // Function to register all components
@@ -79,7 +80,7 @@ export function useCanvasRender({
     const { layoutType, components: layoutSlotNames, layoutConfig } = determineLayoutType(actualDimensions.height);
 
     // The rule's slots, each with the component that fills it for this event type (see eventTypeComponents.ts)
-    const slots = layoutSlotsForEvent(layoutSlotNames, eventInfo.event.extendedProps.type);
+    const slots = layoutSlotsForEvent(layoutSlotNames, eventInfo.event.extendedProps.type, layoutType);
     const components = slots.map(slot => slot.component);
 
     // Get event data
@@ -123,7 +124,12 @@ export function useCanvasRender({
     // Prepare component props
     const componentProps = {
       time: { timeText },
-      title: { title: eventInfo.event.title, displayTime: timeText },
+      title: {
+        title: eventInfo.event.title,
+        displayTime: timeText,
+        // Used only in a horizontal layout, where the resource circles follow the title on its line
+        reserveWidth: horizontalCirclesReserve(eventInfo.event.extendedProps.source.resources?.length ?? 0)
+      },
       organizer: { eventData },
       resourceCircles: {
         resources: eventInfo.event.extendedProps.source.resources,

@@ -17,9 +17,10 @@ interface EventContentExternalMatchProps {
  * A Banedagboka match (part of GH issue 1583): «{home} – {away}», the time and the source label.
  *
  * In the time grid it is drawn by the canvas renderer like every other event, so the layout rules decide by height
- * what fits; the source label takes the organizer's line. The list views show it as a row, as they show every event.
+ * what fits; the source label takes the organizer's line, and the shortest tiles show the teams instead of the time
+ * (see canvas-render/eventTypeComponents.ts). The list views show it as a row, as they show every event.
  * The tooltip names the tournament and the source, and in the time grid the match and its time first: a short tile
- * shows only the start time, and a match has no popper. There is no link and nothing to click.
+ * does not show the time, and a match has no popper. There is no link and nothing to click.
  */
 const EventContentExternalMatch: FC<EventContentExternalMatchProps> = ({eventInfo, list = false}) => {
 	const t = useTrans();

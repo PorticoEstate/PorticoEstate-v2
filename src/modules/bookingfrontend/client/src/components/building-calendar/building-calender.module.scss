@@ -87,6 +87,15 @@
         color: white;
     }
 
+    // A Banedagboka match (GH issue 1583): read-only, so a neutral surface and a dashed edge
+    // set it apart from the bookings it may overlap.
+    &-external_match {
+        background-color: var(--ds-color-neutral-surface-tinted);
+        border-left-style: dashed;
+        border-left-color: var(--ds-color-neutral-border-strong);
+        cursor: default;
+    }
+
 
 	&-temporary {
 		--bg-col: var(--ds-color-accent-surface-default);

@@ -11,7 +11,8 @@
         "start:development": "next dev",
         "start:production": "next start",
         "postinstall": "patch-package",
-        "build:widgets": "vite build --config vite.widget.config.ts"
+        "build:widgets": "vite build --config vite.widget.config.ts",
+        "test:unit": "node --no-warnings --test 'src/**/*.test.mjs'"
     },
     "dependencies": {
         "@digdir/designsystemet-css": "1.9.0",

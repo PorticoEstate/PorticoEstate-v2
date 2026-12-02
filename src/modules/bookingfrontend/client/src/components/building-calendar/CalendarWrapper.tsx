@@ -17,6 +17,8 @@ import {useIsMobile} from "@/service/hooks/is-mobile";
 import {useBuilding} from "@/service/api/building";
 import { IResource } from '@/service/types/resource.types';
 import FullCalendar from "@fullcalendar/react";
+import {useBuildingExternalMatches} from "@/service/hooks/external-matches-hooks";
+import type {IExternalMatch} from "@/service/external-matches/external-match.types";
 
 interface CalendarWrapperProps {
     initialFreeTime: Record<string, IFreeTimeSlot[]>; // [resourceId]: Array<IFreeTimeSlot>
@@ -69,6 +71,34 @@ const CalendarWrapper: React.FC<CalendarWrapperProps> = ({
         building_id: buildingId,
         weeks: dates,
     });
+
+    // Banedagboka matches (GH issue 1583) live under their own query key and are never merged into
+    // the schedule data, which the application form's overlap check reads unfiltered. Only fetched
+    // when a resource on the page is linked to a venue.
+    const hasLinkedResource = useMemo(() => !!resources?.some(resource => {
+        const venueId = resource.banedagbok_venue_unit_id;
+        return typeof venueId === 'number' && Number.isInteger(venueId) && venueId > 0;
+    }), [resources]);
+    const externalMatchRows = useBuildingExternalMatches({
+        building_id: buildingId,
+        weeks: dates,
+        enabled: hasLinkedResource,
+    });
+    const externalMatches = useMemo((): IExternalMatch[] => {
+        const names = new Map((resources ?? []).map(resource => [resource.id, resource.name]));
+        const byId = new Map<string, IExternalMatch>();
+        externalMatchRows.forEach(row => byId.set(row.id, {
+            type: 'external_match',
+            id: row.id,
+            from_: row.from_,
+            to_: row.to_,
+            home_team: row.home_team,
+            away_team: row.away_team,
+            tournament: row.tournament,
+            resources: row.resource_ids.map(id => ({id, name: names.get(id) ?? ''})),
+        }));
+        return Array.from(byId.values());
+    }, [externalMatchRows, resources]);
 
     const organizationScheduleQuery = useOrganizationSchedule({
         organization_id: organizationId,
@@ -381,6 +411,7 @@ const CalendarWrapper: React.FC<CalendarWrapperProps> = ({
                     ref={calendarRef}
                     initialDate={DateTime.fromJSDate(initialDate)}
                     events={prioritizedEvents}
+                    externalMatches={externalMatches}
                     onDateChange={handleDateChange}
                     seasons={seasons}
                     building={building}

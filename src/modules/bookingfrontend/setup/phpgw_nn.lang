@@ -1346,3 +1346,5 @@ application_deactivated_in_cart	bookingfrontend	nn	Handlekorga inneheld ein ress
 tips while waiting text	bookingfrontend	nn	Tekst i «Tips medan du ventar»
 tips while waiting text note	bookingfrontend	nn	Blir vist på ein søknad i Mi side medan han ventar på behandling. Fyll ut alle språk; er bokmål eller nynorsk tom, blir den andre brukt. La alle stå tomme for å vise standardteksten.
 tips_while_waiting_text_incomplete	bookingfrontend	nn	«Tips medan du ventar» er ikkje lagra: eit språk manglar tekst. Fyll ut alle språk (bokmål og nynorsk kan bruke kvarandre sin tekst), eller la alle stå tomme for å bruke standardteksten.
+external_match_label	bookingfrontend	nn	Kamp (Banedagboka)
+external_match_source	bookingfrontend	nn	Kjelde: Banedagboka

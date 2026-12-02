@@ -19,9 +19,12 @@ import {useBookingUser} from "@/service/hooks/api-hooks";
 import FullCalendarView from "@/components/building-calendar/views/calendar/full-calendar-view";
 import TimeslotView from "@/components/building-calendar/views/timeslots/timeslot-view";
 import {isCalendarDeactivated} from "@/service/utils/deactivation-utils";
+import type {IExternalMatch} from "@/service/external-matches/external-match.types";
 
 interface BuildingCalendarProps {
 	events?: IEvent[];
+	/** Read-only Banedagboka matches, kept apart from `events` (GH issue 1583). */
+	externalMatches?: IExternalMatch[];
 	onDateChange: Dispatch<DatesSetArg>
 	seasons?: Season[];
 	building?: IBuilding;
@@ -285,6 +288,7 @@ const BuildingCalendarClient = React.forwardRef<FullCalendar, BuildingCalendarPr
 					viewMode={view}
 					selectEvent={selectEvent}
 					events={events}
+					externalMatches={props.externalMatches}
 					setViewMode={setView}
 					setCurrentDate={setCurrentDate}
 					currentDate={currentDate}

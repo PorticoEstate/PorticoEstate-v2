@@ -1347,3 +1347,5 @@ application_deactivated_in_cart	bookingfrontend	no	Handlekurven inneholder en re
 tips while waiting text	bookingfrontend	no	Tekst i «Tips mens du venter»
 tips while waiting text note	bookingfrontend	no	Vises på en søknad i Min side mens den venter på behandling. Fyll ut alle språk; er bokmål eller nynorsk tom, brukes den andre. La alle stå tomme for å vise standardteksten.
 tips_while_waiting_text_incomplete	bookingfrontend	no	«Tips mens du venter» er ikke lagret: et språk mangler tekst. Fyll ut alle språk (bokmål og nynorsk kan bruke hverandres tekst), eller la alle stå tomme for å bruke standardteksten.
+external_match_label	bookingfrontend	no	Kamp (Banedagboka)
+external_match_source	bookingfrontend	no	Kilde: Banedagboka

@@ -122,6 +122,19 @@
 						<xsl:value-of select="php:function('lang', 'No')"/>
 					</xsl:if>
 				</div>
+				<div class="pure-control-group">
+					<label>
+						<xsl:value-of select="php:function('lang', 'banedagbok_venue_unit_id')"/>
+					</label>
+					<xsl:choose>
+						<xsl:when test="normalize-space(resource/banedagbok_venue_unit_id) != ''">
+							<xsl:value-of select="resource/banedagbok_venue_unit_id"/>
+						</xsl:when>
+						<xsl:otherwise>
+							<xsl:text>-</xsl:text>
+						</xsl:otherwise>
+					</xsl:choose>
+				</div>
 
 				<div class="pure-control-group custom-container">
 					<label>

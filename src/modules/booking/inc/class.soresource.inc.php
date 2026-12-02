@@ -45,6 +45,7 @@ class booking_soresource extends booking_socommon
 				'cancellation_deadline_value' => array('type' => 'int', 'required' => false),
 				'cancellation_deadline_unit' => array('type' => 'string', 'required' => false),
 				'deny_application_if_booked' => array('type' => 'int', 'required' => false),
+				'banedagbok_venue_unit_id' => array('type' => 'int', 'required' => false),
 				'building_id' => array(
 					'type' => 'int',
 					'query' => true,
@@ -210,6 +211,15 @@ class booking_soresource extends booking_socommon
 		{
 			$entity['simple_booking_end_date'] = phpgwapi_datetime::date_to_timestamp($entity['simple_booking_end_date']);
 		}
+		if (array_key_exists('banedagbok_venue_unit_id', $entity) && is_string($entity['banedagbok_venue_unit_id']))
+		{
+			// An empty field unlinks the resource: store NULL, never 0.
+			$entity['banedagbok_venue_unit_id'] = trim($entity['banedagbok_venue_unit_id']);
+			if ($entity['banedagbok_venue_unit_id'] === '')
+			{
+				$entity['banedagbok_venue_unit_id'] = null;
+			}
+		}
 	}
 
 	function doValidate($entity, booking_errorstack $errors)
@@ -228,6 +238,34 @@ class booking_soresource extends booking_socommon
 		{
 			$errors['direct_booking'] = $refusal;
 		}
+
+		/**
+		 * The Banedagbok venue unit id (part of GH issue 1583) is a positive integer or NULL.
+		 * It is validated on its raw text, because the int marshalling would turn «abc» into 0;
+		 * the CHECK constraint on bb_resource is the second guard.
+		 */
+		$venueUnitId = $entity['banedagbok_venue_unit_id'] ?? null;
+		if ($venueUnitId !== null && !self::is_positive_int4($venueUnitId))
+		{
+			$errors['banedagbok_venue_unit_id'] = lang('banedagbok_venue_unit_id_invalid');
+		}
+	}
+
+	/**
+	 * True for a positive integer, or its decimal text without sign or leading zero,
+	 * that fits a PostgreSQL int4.
+	 */
+	private static function is_positive_int4($value): bool
+	{
+		if (is_int($value))
+		{
+			return $value > 0 && $value <= 2147483647;
+		}
+		if (!is_string($value) || !preg_match('/^[1-9][0-9]{0,9}$/', $value))
+		{
+			return false;
+		}
+		return (int)$value <= 2147483647;
 	}
 
 	function _get_conditions($query, $filters)

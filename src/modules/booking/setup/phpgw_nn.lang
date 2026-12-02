@@ -1419,3 +1419,6 @@ application generated from season %1 by %2	booking	nn	Søknad generert frå seso
 total including hospitality (incl. vat)	booking	nn	Totalt inkludert servering (inkl. mva.)
 unable to calculate hospitality cost	booking	nn	Kan ikkje berekne kostnaden for servering.
 infoscreen	booking	nn	Infoskjerm
+banedagbok_venue_unit_id	booking	nn	Banedagbok bane-ID (venueUnitId)
+banedagbok_venue_unit_id_help	booking	nn	Talet etter venueUnitId= i Banedagbok-lenkja. Tomt felt tyder ikkje kopla.
+banedagbok_venue_unit_id_invalid	booking	nn	Banedagbok bane-ID må vere eit positivt heiltal

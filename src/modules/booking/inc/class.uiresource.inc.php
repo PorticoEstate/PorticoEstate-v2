@@ -88,6 +88,8 @@ class booking_uiresource extends booking_uicommon
 			'hidden_in_frontend'			 => 'int',
 			'activate_prepayment'			 => 'int',
 			'deny_application_if_booked'	 => 'int',
+			// Raw text: soresource validates it, so «abc» is refused instead of being cast to 0.
+			'banedagbok_venue_unit_id'		 => 'string',
 		);
 		self::set_active_menu('booking::buildings::resources::resources');
 		$this->display_name = lang('resources');

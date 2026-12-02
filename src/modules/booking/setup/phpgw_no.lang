@@ -1443,3 +1443,7 @@ application generated from season %1 by %2	booking	no	Søknad generert fra seson
 total including hospitality (incl. vat)	booking	no	Totalt inkludert bevertning (inkl. mva.)
 unable to calculate hospitality cost	booking	no	Kan ikke beregne kostnaden for bevertning.
 infoscreen	booking	no	Infoskjerm
+
+banedagbok_venue_unit_id	booking	no	Banedagbok bane-ID (venueUnitId)
+banedagbok_venue_unit_id_help	booking	no	Tallet etter venueUnitId= i Banedagbok-lenken. Tomt felt betyr ikke koblet.
+banedagbok_venue_unit_id_invalid	booking	no	Banedagbok bane-ID må være et positivt heltall

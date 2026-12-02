@@ -120,15 +120,45 @@ describe('parseWeekResponse', () => {
 				{garbage: true},
 			],
 		};
-		const {matches, dropped} = parseWeekResponse(body, '2026-11-30');
+		const {matches, dropped, unreadable} = parseWeekResponse(body, '2026-11-30');
 		assert.deepEqual(matches.map(m => m.matchId), [1, 2]);
 		assert.equal(dropped, 2);
+		assert.equal(unreadable, 1, 'the garbage row; the reservation was read');
 	});
 	for (const body of [null, {}, [], {matches: 'x'}, 'text']) {
 		test(`a body of the wrong shape throws: ${JSON.stringify(body)}`, () => {
 			assert.throws(() => parseWeekResponse(body, '2026-11-30'), e => e instanceof UpstreamError && e.reason === 'bad_shape');
 		});
 	}
+});
+
+describe('parseWeekResponse: rows present but none readable is a failure', () => {
+	const isSchema = e => e instanceof UpstreamError && e.reason === 'schema';
+	test('a renamed field on every row throws schema', () => {
+		const body = {matches: [row({detailedTime: undefined, time_range: '20:30-21:40'}), row({matchId: 2, detailedTime: undefined})]};
+		assert.throws(() => parseWeekResponse(body, '2026-11-30'), isSchema);
+	});
+	test('rows that are not objects throw schema', () => {
+		assert.throws(() => parseWeekResponse({matches: [null, 'x', 7, {garbage: true}]}, '2026-11-30'), isSchema);
+	});
+	test('an empty matches array is a success with no match', () => {
+		assert.deepEqual(parseWeekResponse({matches: []}, '2026-11-30'), {matches: [], dropped: 0, unreadable: 0});
+	});
+	test('a week of reservations only is a success with no match', () => {
+		const body = {matches: [row({matchId: 1, isReservation: true, resPurpose: 'Trening'}), row({matchId: 2, isReservation: true, detailedTime: null})]};
+		assert.deepEqual(parseWeekResponse(body, '2026-11-30'), {matches: [], dropped: 2, unreadable: 0});
+	});
+	test('readable matches that all start outside the week are a success with no match', () => {
+		const body = {matches: [row({matchDate: '2026-12-07T00:00:00'}), row({matchId: 2, matchDate: '2026-11-29T00:00:00'})]};
+		assert.deepEqual(parseWeekResponse(body, '2026-11-30'), {matches: [], dropped: 0, unreadable: 0});
+	});
+	test('partly readable is a success with the readable rows, and the unreadable ones counted', () => {
+		const body = {matches: [row({matchId: 1}), row({matchId: 2, detailedTime: undefined}), {garbage: true}]};
+		const {matches, dropped, unreadable} = parseWeekResponse(body, '2026-11-30');
+		assert.deepEqual(matches.map(m => m.matchId), [1]);
+		assert.equal(dropped, 2);
+		assert.equal(unreadable, 2);
+	});
 });
 
 describe('buildUpstreamUrl and resolveUpstreamOrigin', () => {
@@ -188,6 +218,18 @@ describe('createBanedagbokaClient against a stub upstream', () => {
 					return done(200, '<html>not json');
 				case 'shape':
 					return done(200, '{"foo":1}');
+				// The upstream renames a field: the rows are there, none can be read.
+				case 'drift':
+					return done(200, JSON.stringify({matches: [row({matchDate: `${week}T00:00:00`, detailedTime: undefined, time_range: '20:30-21:40'})]}));
+				case 'empty':
+					return done(200, '{"matches":[]}');
+				case 'partial':
+					return done(200, JSON.stringify({matches: [
+						row({matchDate: `${week}T00:00:00`}),
+						row({matchId: 2, matchDate: `${week}T00:00:00`, detailedTime: undefined}),
+					]}));
+				case 'reservations':
+					return done(200, JSON.stringify({matches: [row({matchDate: `${week}T00:00:00`, isReservation: true, resPurpose: 'Trening'})]}));
 				case 'slow':
 					return setTimeout(() => done(200, '{"matches":[]}'), 600);
 			}
@@ -235,7 +277,7 @@ describe('createBanedagbokaClient against a stub upstream', () => {
 		assert.equal(headers.authorization, undefined);
 	});
 
-	for (const [mode, reason] of [['405', 'http_405'], ['500', 'http_500'], ['garbage', 'invalid_json'], ['shape', 'bad_shape']]) {
+	for (const [mode, reason] of [['405', 'http_405'], ['500', 'http_500'], ['garbage', 'invalid_json'], ['shape', 'bad_shape'], ['drift', 'schema']]) {
 		test(`${mode}: unavailable, logged once as ${reason}, nothing stored, and no second call inside the cooldown`, async () => {
 			reset(mode);
 			const lines = [];
@@ -297,6 +339,79 @@ describe('createBanedagbokaClient against a stub upstream', () => {
 			const stale = await client.getWeek(origin, 33848, '2026-11-30');
 			assert.equal(hits.length, 2, 'the upstream was asked after the TTL');
 			assert.deepEqual(stale, {state: 'stale', matches: first.matches, ageMs: 300_001});
+		});
+
+		test('rows that cannot be read keep it, served stale, engage the breaker and are not logged as a recovery', async () => {
+			reset('ok');
+			let clock = 1_000_000;
+			const lines = [];
+			const client = createBanedagbokaClient({now: () => clock, log: line => lines.push(line)});
+			const first = await client.getWeek(origin, 33848, '2026-11-30');
+			assert.equal(first.matches.length, 1);
+
+			mode = '500';
+			clock += 300_001;
+			assert.deepEqual(await client.getWeek(origin, 33848, '2026-11-30'), {state: 'stale', matches: first.matches, ageMs: 300_001});
+
+			mode = 'drift';
+			clock += 30_000; // the 30 s cooldown has passed: this is the venue's retry
+			assert.deepEqual(await client.getWeek(origin, 33848, '2026-11-30'), {state: 'stale', matches: first.matches, ageMs: 330_001});
+			assert.equal(hits.length, 3);
+			assert.match(lines.at(-1), /venue=33848 week=2026-11-30 result=error reason=schema failures=2 cooldown_s=60$/);
+
+			clock += 59_999;
+			assert.equal((await client.getWeek(origin, 33848, '2026-11-30')).state, 'stale');
+			assert.equal(hits.length, 3, 'no call inside the 60 s cooldown');
+
+			mode = '500';
+			clock += 1;
+			assert.deepEqual(await client.getWeek(origin, 33848, '2026-11-30'), {state: 'stale', matches: first.matches, ageMs: 390_001});
+			assert.equal(hits.length, 4);
+			assert.ok(!lines.some(line => /recovered/.test(line)), 'never logged as a recovery');
+			assert.equal(lines.filter(line => /result=ok/.test(line)).length, 1, 'only the first answer was a success');
+		});
+
+		test('a well-formed empty answer is a success: it replaces it and ends the breaker', async () => {
+			reset('ok');
+			let clock = 1_000_000;
+			const lines = [];
+			const client = createBanedagbokaClient({now: () => clock, log: line => lines.push(line)});
+			await client.getWeek(origin, 33848, '2026-11-30');
+
+			mode = '500';
+			clock += 300_001;
+			assert.equal((await client.getWeek(origin, 33848, '2026-11-30')).state, 'stale');
+
+			mode = 'empty';
+			clock += 30_000;
+			assert.deepEqual(await client.getWeek(origin, 33848, '2026-11-30'), {state: 'ok', matches: []});
+			assert.match(lines.at(-1), /upstream venue=33848 recovered after failures=1$/);
+			assert.match(lines.at(-2), /result=ok matches=0 dropped=0 unreadable=0 ms=\d+$/);
+
+			mode = '500';
+			clock += 300_001;
+			assert.deepEqual(await client.getWeek(origin, 33848, '2026-11-30'), {state: 'stale', matches: [], ageMs: 300_001});
+		});
+
+		test('partly readable rows are a success with the readable ones, and the ok line counts the rest', async () => {
+			reset('partial');
+			const lines = [];
+			const client = createBanedagbokaClient({now: () => 1_000_000, log: line => lines.push(line)});
+			const answer = await client.getWeek(origin, 33848, '2026-11-30');
+			assert.equal(answer.state, 'ok');
+			assert.deepEqual(answer.matches.map(m => m.matchId), [8382053]);
+			assert.equal(lines.length, 1);
+			assert.match(lines[0], /result=ok matches=1 dropped=1 unreadable=1 ms=\d+$/);
+		});
+
+		test('a week of reservations only is a success with no match, not a failure', async () => {
+			reset('reservations');
+			const lines = [];
+			const client = createBanedagbokaClient({now: () => 1_000_000, log: line => lines.push(line)});
+			assert.deepEqual(await client.getWeek(origin, 33848, '2026-11-30'), {state: 'ok', matches: []});
+			assert.equal(client.cacheSize(), 1);
+			assert.equal(lines.length, 1);
+			assert.match(lines[0], /result=ok matches=0 dropped=1 unreadable=0 ms=\d+$/);
 		});
 
 		test('a failure with no earlier success is unavailable', async () => {

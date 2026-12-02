@@ -11,6 +11,9 @@
  *   kept as the last good answer for an upstream failure. A failure is never stored.
  * - A failure opens a per-venue breaker: no upstream call for that venue until its cooldown has passed,
  *   then one retry, made lazily by the next request. No timers, so nothing is called while nobody asks.
+ * - A failure is a transport error, a timeout, a non-2xx answer, a body that is too large, not JSON or
+ *   without a `matches` array, or a body whose rows are present but none can be read (the upstream has
+ *   changed its shape). A well-formed empty answer is a success, and so is a week of reservations only.
  */
 import {DateTime} from 'luxon';
 
@@ -86,20 +89,21 @@ function osloTime(day: { year: number; month: number; day: number }, hour: numbe
 	return DateTime.fromObject({...day, hour, minute}, {zone: OSLO_ZONE});
 }
 
+/** A reservation row: read, and left out on purpose, as it carries a free-text purpose and the MVP shows matches only. */
+function isReservationRow(row: unknown): boolean {
+	return !!row && typeof row === 'object' && (row as Record<string, unknown>).isReservation === true;
+}
+
 /**
  * One upstream row → a match, or null when the row is a reservation or anything needed is missing or
  * unreadable. The times are naive Oslo wall-clock values: the date comes from `matchDate`, start and end
  * from `detailedTime`, and an end before the start means the match ends after midnight.
  */
 export function parseMatchRow(row: unknown): BanedagbokaMatch | null {
-	if (!row || typeof row !== 'object') {
+	if (!row || typeof row !== 'object' || isReservationRow(row)) {
 		return null;
 	}
 	const r = row as Record<string, unknown>;
-	// Reservations carry a free-text purpose; the MVP shows matches only.
-	if (r.isReservation === true) {
-		return null;
-	}
 	const matchId = positiveId(r.matchId);
 	const home = text(r.homeTeamName);
 	const away = text(r.awayTeamName);
@@ -137,9 +141,19 @@ export function parseMatchRow(row: unknown): BanedagbokaMatch | null {
 
 /**
  * The upstream body for one venue and the week starting `monday` → the matches that START in that week,
- * deduplicated by matchId. Throws UpstreamError('bad_shape') when the body is not the expected object.
+ * deduplicated by matchId. `dropped` counts the rows that gave no match (reservations and unreadable rows),
+ * `unreadable` the rows that are neither a match nor a reservation.
+ *
+ * Throws UpstreamError('bad_shape') when the body is not the expected object, and UpstreamError('schema')
+ * when it has rows but every one is unreadable: that is the upstream changing its shape, and answering it
+ * as a week without matches would replace the last good answer and end the breaker. A row that is read
+ * and left out (a reservation, a match outside the week, a duplicate) is not unreadable, so an empty
+ * `matches` array or a week with no match in it is still a success.
  */
-export function parseWeekResponse(body: unknown, monday: string): { matches: BanedagbokaMatch[]; dropped: number } {
+export function parseWeekResponse(
+	body: unknown,
+	monday: string,
+): { matches: BanedagbokaMatch[]; dropped: number; unreadable: number } {
 	const rows = body && typeof body === 'object' ? (body as Record<string, unknown>).matches : undefined;
 	if (!Array.isArray(rows)) {
 		throw new UpstreamError('bad_shape');
@@ -148,11 +162,16 @@ export function parseWeekResponse(body: unknown, monday: string): { matches: Ban
 	const weekEnd = DateTime.fromISO(monday, {zone: OSLO_ZONE}).plus({weeks: 1}).toMillis();
 
 	const byId = new Map<number, BanedagbokaMatch>();
-	let dropped = 0;
+	let reservations = 0;
+	let unreadable = 0;
 	for (const row of rows) {
 		const match = parseMatchRow(row);
 		if (!match) {
-			dropped++;
+			if (isReservationRow(row)) {
+				reservations++;
+			} else {
+				unreadable++;
+			}
 			continue;
 		}
 		if (match.startMillis < weekStart || match.startMillis >= weekEnd || byId.has(match.matchId)) {
@@ -160,7 +179,14 @@ export function parseWeekResponse(body: unknown, monday: string): { matches: Ban
 		}
 		byId.set(match.matchId, match);
 	}
-	return {matches: [...byId.values()].sort((a, b) => a.startMillis - b.startMillis), dropped};
+	if (rows.length > 0 && unreadable === rows.length) {
+		throw new UpstreamError('schema');
+	}
+	return {
+		matches: [...byId.values()].sort((a, b) => a.startMillis - b.startMillis),
+		dropped: reservations + unreadable,
+		unreadable,
+	};
 }
 
 /**
@@ -379,8 +405,10 @@ export function createBanedagbokaClient(options: BanedagbokaClientOptions = {}):
 		} catch {
 			throw new UpstreamError('invalid_json');
 		}
-		const {matches, dropped} = parseWeekResponse(body, monday);
-		log(`${tag} result=ok matches=${matches.length} dropped=${dropped} ms=${Date.now() - started}`);
+		const {matches, dropped, unreadable} = parseWeekResponse(body, monday);
+		// Logged per upstream call, never per request: unreadable > 0 here is the upstream's shape drifting
+		// for some rows only, which is still a success.
+		log(`${tag} result=ok matches=${matches.length} dropped=${dropped} unreadable=${unreadable} ms=${Date.now() - started}`);
 		return matches;
 	};
 

@@ -1,7 +1,10 @@
-import { FCallEvent, FCEventContentArg } from "@/components/building-calendar/building-calendar.types";
+import { FCallEvent, FCallExternalMatchEvent, FCEventContentArg } from "@/components/building-calendar/building-calendar.types";
+
+/** The events drawn on a canvas: the schedule's events, bookings and allocations, and the Banedagboka matches. */
+export type CanvasEvent = FCallEvent | FCallExternalMatchEvent;
 
 export interface CanvasEventContentProps {
-  eventInfo: FCEventContentArg<FCallEvent>;
+  eventInfo: FCEventContentArg<CanvasEvent>;
 }
 
 export interface Dimensions {
@@ -53,6 +56,6 @@ export interface CanvasDrawContext {
   layoutComponents: ComponentType[];  // Components enabled in the current layout
   layoutConfig: LayoutRule;  // The full layout configuration
   devicePixelRatio: number;
-  event: FCallEvent; // The event being rendered
+  event: CanvasEvent; // The event being rendered
   tInstance?: (key: string, options?: any) => string; // Translation instance
 }

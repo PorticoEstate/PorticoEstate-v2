@@ -32,6 +32,9 @@ This module provides a high-performance, configurable rendering system for calen
   - Uses translation for "more" text from `tInstance('bookingfrontend.more')`
 - `customBadge`: Example custom component showing a colored badge with text
   - Props: `text`, `color`, `backgroundColor`, `borderRadius`, `padding`
+- `matchLabel`: The source label of a Banedagboka match («Kamp (Banedagboka)»), in the subtle text colour
+  - Props: `text`, `maxHeight`
+  - Fills the `organizer` slot for `external_match` events (see below)
 
 ## Using the System
 
@@ -107,6 +110,16 @@ export const LAYOUT_RULES: LayoutRule[] = [
   }
 ];
 ```
+
+### Per-Event-Type Slot Components
+
+The layout rules are shared by every event type: each rule's `components` name the *slots* a tile shows at that
+height. An event type that has its own data for a slot fills the slot with its own component, set in
+`eventTypeComponents.ts`. The component then appears from the same height on, in the same place, and gets the
+`componentProps` the layout rule gives the slot.
+
+Today there is one: a Banedagboka match (`external_match`) has no organizer, so `matchLabel` fills its `organizer`
+slot. Every other event type renders exactly the components the rule names.
 
 ## Layout Configuration
 

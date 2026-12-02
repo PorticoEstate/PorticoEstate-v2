@@ -89,10 +89,15 @@
 
     // A Banedagboka match (GH issue 1583): read-only, so a neutral surface and a dashed edge
     // set it apart from the bookings it may overlap.
+    // The edge is a thin dashed line drawn in the 0.5rem left border, which stays (transparent) so the
+    // content starts where a booking's does. It is not a dashed border: a 0.5rem dashed border on a
+    // 40-minute tile is a single dash and reads as a dark square, not as a dashed edge.
     &-external_match {
-        background-color: var(--ds-color-neutral-surface-tinted);
-        border-left-style: dashed;
-        border-left-color: var(--ds-color-neutral-border-strong);
+        border-left-color: transparent;
+        background:
+            repeating-linear-gradient(to bottom, var(--ds-color-neutral-border-strong) 0 4px, transparent 4px 7px)
+                0 0 / 2px 100% no-repeat border-box,
+            var(--ds-color-neutral-surface-tinted);
         cursor: default;
     }
 

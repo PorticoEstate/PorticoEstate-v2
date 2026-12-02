@@ -1,8 +1,9 @@
 import { useEffect, RefObject } from 'react';
-import { Dimensions, CanvasDrawContext } from './types';
+import { Dimensions, CanvasDrawContext, CanvasEvent } from './types';
 import { formatEventTime } from "@/service/util";
-import { FCallEvent, FCEventContentArg } from "@/components/building-calendar/building-calendar.types";
+import { FCEventContentArg } from "@/components/building-calendar/building-calendar.types";
 import { determineLayoutType, setupCanvas, drawDebugOutline, DEBUG_CANVAS_DIMENSIONS, DEBUG_CANVAS_VISUAL } from './utils';
+import { LayoutSlot, layoutSlotsForEvent } from './eventTypeComponents';
 import {
   componentRegistry, // New component registry
   registerAllComponents // Function to register all components
@@ -14,7 +15,7 @@ registerAllComponents();
 interface UseCanvasRenderParams {
   canvasRef: RefObject<HTMLCanvasElement>;
   containerRef: RefObject<HTMLDivElement>;
-  eventInfo: FCEventContentArg<FCallEvent>;
+  eventInfo: FCEventContentArg<CanvasEvent>;
   dimensions: Dimensions;
   fontLoaded: boolean;
   colours: string[];
@@ -75,7 +76,11 @@ export function useCanvasRender({
     ctx.clearRect(0, 0, actualDimensions.width, actualDimensions.height);
 
     // Determine layout based on container height
-    const { layoutType, components, layoutConfig } = determineLayoutType(actualDimensions.height);
+    const { layoutType, components: layoutSlotNames, layoutConfig } = determineLayoutType(actualDimensions.height);
+
+    // The rule's slots, each with the component that fills it for this event type (see eventTypeComponents.ts)
+    const slots = layoutSlotsForEvent(layoutSlotNames, eventInfo.event.extendedProps.type);
+    const components = slots.map(slot => slot.component);
 
     // Get event data
     const eventData = eventInfo.event.extendedProps.source;
@@ -133,24 +138,24 @@ export function useCanvasRender({
         text: 'NEW',
         backgroundColor: '#4a86e8',
         color: '#ffffff'
+      },
+      matchLabel: {
+        text: eventInfo.event.extendedProps.type === 'external_match' && tInstance
+          ? tInstance('bookingfrontend.external_match_label')
+          : ''
       }
     };
 
-    // Add any custom props from layout config
-    if (layoutConfig.componentProps) {
-      for (const compName in layoutConfig.componentProps) {
-        if ((componentProps as any)[compName]) {
-			(componentProps as any)[compName] = {
-            ...(componentProps as any)[compName],
-            ...layoutConfig.componentProps[compName]
-          };
-        }
-      }
-    }
+    // A component's props, with the custom props the layout config gives its slot
+    const propsFor = ({ slot, component }: LayoutSlot) => {
+      const props = (componentProps as any)[component];
+      const fromLayout = layoutConfig.componentProps?.[slot];
+      return props && fromLayout ? { ...props, ...fromLayout } : props;
+    };
 
     // Process components in order
-    for (let i = 0; i < components.length; i++) {
-      const componentName = components[i];
+    for (let i = 0; i < slots.length; i++) {
+      const componentName = slots[i].component;
       const component = componentRegistry.get(componentName);
 
       if (!component) {
@@ -174,14 +179,14 @@ export function useCanvasRender({
           availableWidth,
           availableHeight,
           horizontalRendering: isHorizontalRendering,
-          componentProps: (componentProps as any)[componentName]
+          componentProps: propsFor(slots[i])
         });
       }
 
       // Render the component
       const result = component.render(
         drawContext,
-		  (componentProps as any)[componentName],
+        propsFor(slots[i]),
         currentX,
         currentY,
         availableWidth,

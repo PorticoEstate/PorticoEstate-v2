@@ -5,6 +5,7 @@ import styles from './event-content-external-match.module.scss';
 import {FCallExternalMatchEvent, FCEventContentArg} from "@/components/building-calendar/building-calendar.types";
 import {useTrans} from "@/app/i18n/ClientTranslationProvider";
 import {formatTimeStamp} from "@/service/util";
+import CanvasEventContent from "./canvas-event-content";
 
 interface EventContentExternalMatchProps {
 	eventInfo: FCEventContentArg<FCallExternalMatchEvent>;
@@ -14,20 +15,42 @@ interface EventContentExternalMatchProps {
 
 /**
  * A Banedagboka match (part of GH issue 1583): «{home} – {away}», the time and the source label.
- * The tooltip names the tournament and the source; there is no link and nothing to click.
+ *
+ * In the time grid it is drawn by the canvas renderer like every other event, so the layout rules decide by height
+ * what fits; the source label takes the organizer's line. The list views show it as a row, as they show every event.
+ * The tooltip names the tournament and the source, and in the time grid the match and its time first: a short tile
+ * shows only the start time, and a match has no popper. There is no link and nothing to click.
  */
 const EventContentExternalMatch: FC<EventContentExternalMatchProps> = ({eventInfo, list = false}) => {
 	const t = useTrans();
 	const match = eventInfo.event.extendedProps.source;
+	const teams = `${match.home_team} – ${match.away_team}`;
 	const time = `${formatTimeStamp(DateTime.fromISO(match.from_))} – ${formatTimeStamp(DateTime.fromISO(match.to_))}`;
-	const tooltip = [match.tournament, t('bookingfrontend.external_match_source')].filter(Boolean).join(' · ');
+	const label = t('bookingfrontend.external_match_label');
+	const source = [match.tournament, t('bookingfrontend.external_match_source')].filter(Boolean).join(' · ');
 
+	if (list) {
+		return (
+			<Tooltip content={source}>
+				<div className={styles.listRow} tabIndex={0}>
+					<span className={styles.teams}>{teams}</span>
+					<span className={styles.time}>{time}</span>
+					<span className={styles.label}>{label}</span>
+				</div>
+			</Tooltip>
+		);
+	}
+
+	// A canvas holds no text a screen reader can read, so the tile is an image named after the match.
 	return (
-		<Tooltip content={tooltip}>
-			<div className={list ? `${styles.match} ${styles.list}` : styles.match} tabIndex={0}>
-				<span className={styles.teams}>{match.home_team} – {match.away_team}</span>
-				<span className={styles.time}>{time}</span>
-				<span className={styles.label}>{t('bookingfrontend.external_match_label')}</span>
+		<Tooltip content={`${teams} · ${time} · ${source}`}>
+			<div
+				className={styles.tile}
+				tabIndex={0}
+				role="img"
+				aria-label={`${teams}, ${time}, ${label}`}
+			>
+				<CanvasEventContent eventInfo={eventInfo}/>
 			</div>
 		</Tooltip>
 	);

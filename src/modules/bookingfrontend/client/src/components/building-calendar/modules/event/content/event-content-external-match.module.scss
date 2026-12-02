@@ -1,17 +1,29 @@
-// A Banedagboka match tile (part of GH issue 1583). Colours and sizes come from Digdir tokens only.
-// The parts flow in one wrapping row, teams first: a 40-minute tile in the week view has room for
-// about two lines, and those must show who plays. The time also follows from the tile's place on the grid.
-.match {
+// A Banedagboka match (part of GH issue 1583). Colours and sizes come from Digdir tokens only.
+// In the time grid the canvas renderer draws the tile's content and .event-external_match
+// (building-calender.module.scss) colours the tile; these classes are the wrapper and the list row.
+
+// The focusable wrapper around the canvas fills the event box, as the canvas container does.
+.tile {
+	width: 100%;
+	height: 100%;
+	cursor: default;
+
+	&:focus-visible {
+		outline: 2px solid var(--ds-color-neutral-border-strong);
+		outline-offset: -2px;
+	}
+}
+
+// The list views: one wrapping row, teams first.
+.listRow {
 	display: flex;
 	flex-flow: row wrap;
 	align-content: flex-start;
 	align-items: baseline;
 	gap: 0 0.5rem;
 	width: 100%;
-	height: 100%;
 	overflow: hidden;
-	padding: 0.125rem 0.25rem;
-	font-size: var(--ds-font-size-1);
+	font-size: var(--ds-font-size-2);
 	line-height: 1.25;
 	color: var(--ds-color-neutral-text-default);
 	cursor: default;
@@ -20,12 +32,6 @@
 	&:focus-visible {
 		outline: 2px solid var(--ds-color-neutral-border-strong);
 		outline-offset: -2px;
-	}
-
-	&.list {
-		height: auto;
-		padding: 0;
-		font-size: var(--ds-font-size-2);
 	}
 }
 

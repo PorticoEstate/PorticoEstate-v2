@@ -1,11 +1,18 @@
-// A Banedagboka match tile (part of GH issue 1583). Colours come from Digdir tokens only.
+// A Banedagboka match tile (part of GH issue 1583). Colours and sizes come from Digdir tokens only.
+// The parts flow in one wrapping row, teams first: a 40-minute tile in the week view has room for
+// about two lines, and those must show who plays. The time also follows from the tile's place on the grid.
 .match {
 	display: flex;
-	flex-direction: column;
-	gap: 0.125rem;
+	flex-flow: row wrap;
+	align-content: flex-start;
+	align-items: baseline;
+	gap: 0 0.5rem;
 	width: 100%;
 	height: 100%;
 	overflow: hidden;
+	padding: 0.125rem 0.25rem;
+	font-size: var(--ds-font-size-1);
+	line-height: 1.25;
 	color: var(--ds-color-neutral-text-default);
 	cursor: default;
 	user-select: none;
@@ -16,23 +23,22 @@
 	}
 
 	&.list {
-		flex-direction: row;
-		flex-wrap: wrap;
-		align-items: baseline;
-		gap: 0.25rem 1rem;
 		height: auto;
+		padding: 0;
+		font-size: var(--ds-font-size-2);
 	}
+}
+
+.teams {
+	font-weight: 600;
+	overflow-wrap: anywhere;
 }
 
 .time {
 	white-space: nowrap;
 }
 
-.teams {
-	font-weight: 500;
-	overflow-wrap: anywhere;
-}
-
 .label {
+	white-space: nowrap;
 	color: var(--ds-color-neutral-text-subtle);
 }

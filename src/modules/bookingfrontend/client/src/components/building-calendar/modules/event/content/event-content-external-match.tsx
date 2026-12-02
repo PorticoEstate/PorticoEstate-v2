@@ -13,7 +13,7 @@ interface EventContentExternalMatchProps {
 }
 
 /**
- * A Banedagboka match (part of GH issue 1583): the time, «{home} – {away}» and the source label.
+ * A Banedagboka match (part of GH issue 1583): «{home} – {away}», the time and the source label.
  * The tooltip names the tournament and the source; there is no link and nothing to click.
  */
 const EventContentExternalMatch: FC<EventContentExternalMatchProps> = ({eventInfo, list = false}) => {
@@ -25,9 +25,9 @@ const EventContentExternalMatch: FC<EventContentExternalMatchProps> = ({eventInf
 	return (
 		<Tooltip content={tooltip}>
 			<div className={list ? `${styles.match} ${styles.list}` : styles.match} tabIndex={0}>
-				<span className={`${styles.time} text-overline`}>{time}</span>
-				<span className={`${styles.teams} text-label`}>{match.home_team} – {match.away_team}</span>
-				<span className={`${styles.label} text-small`}>{t('bookingfrontend.external_match_label')}</span>
+				<span className={styles.teams}>{match.home_team} – {match.away_team}</span>
+				<span className={styles.time}>{time}</span>
+				<span className={styles.label}>{t('bookingfrontend.external_match_label')}</span>
 			</div>
 		</Tooltip>
 	);

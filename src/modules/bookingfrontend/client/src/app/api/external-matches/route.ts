@@ -15,7 +15,7 @@ import {NextRequest, NextResponse} from 'next/server';
 import {DateTime} from 'luxon';
 import {fetchSSRBuildingResources} from '@/service/api/building-ssr';
 import {createBanedagbokaClient, resolveUpstreamOrigin} from '@/service/external-matches/banedagboka';
-import type {BanedagbokaMatch} from '@/service/external-matches/banedagboka';
+import type {BanedagbokaClient, BanedagbokaMatch} from '@/service/external-matches/banedagboka';
 import {normaliseWeeks, parsePositiveInt4} from '@/service/external-matches/request-bounds';
 import type {
 	ExternalMatchesStatus,
@@ -25,8 +25,14 @@ import type {
 
 export const dynamic = 'force-dynamic';
 
-/** Process memory only: one cache per Next instance, lost on restart, never written to disk. */
-const client = createBanedagbokaClient();
+/**
+ * Process memory only: one cache per Next instance, lost on restart, never written to disk.
+ * Kept on globalThis because `next dev` re-evaluates route modules after every server compile, which
+ * would drop a module-level cache and call the upstream again inside the TTL. In production the
+ * module is loaded once, so this is the same single instance.
+ */
+const cacheHolder = globalThis as typeof globalThis & { __banedagbokaClient?: BanedagbokaClient };
+const client = cacheHolder.__banedagbokaClient ??= createBanedagbokaClient();
 
 const respond = (body: IExternalMatchesResponse | { error: string }, status = 200) =>
 	NextResponse.json(body, {status, headers: {'Cache-Control': 'no-store'}});

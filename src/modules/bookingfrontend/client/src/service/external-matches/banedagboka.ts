@@ -7,7 +7,10 @@
  * - The upstream host and path are fixed here; only the venue id and two dates vary.
  * - Rows are parsed defensively in Europe/Oslo and reduced to an allow-list of fields: referees and
  *   reservations are never passed on.
- * - Results are cached in process memory only, for a hard TTL; a failure is never cached.
+ * - Successes are kept in process memory only: answered without an upstream call for a hard TTL, then
+ *   kept as the last good answer for an upstream failure. A failure is never stored.
+ * - A failure opens a per-venue breaker: no upstream call for that venue until its cooldown has passed,
+ *   then one retry, made lazily by the next request. No timers, so nothing is called while nobody asks.
  */
 import {DateTime} from 'luxon';
 
@@ -20,9 +23,20 @@ const BANEDAGBOKA_PATH = '/api/AjaxData/SortedMatchesReservationsForVenue';
 const USER_AGENT = 'Mozilla/5.0';
 
 export const UPSTREAM_TIMEOUT_MS = 4_000;
+/** A success is answered from memory, without asking the upstream, for this long. */
 export const CACHE_TTL_MS = 300_000;
+/**
+ * After the TTL, a success is still kept as the venue × week's last good answer, served when the upstream
+ * fails or the venue is cooling down. Counted from the success, never from a serve, so a long outage
+ * ends in `unavailable` instead of ever-older matches shown as current.
+ */
+export const LAST_GOOD_MAX_AGE_MS = 86_400_000;
+/** Venue × week successes kept in memory; the oldest success is evicted first. */
 export const CACHE_MAX_ENTRIES = 1_000;
 export const MAX_PARALLEL_UPSTREAM = 4;
+/** A venue's first failure stops its upstream calls for 30 s; each further failure doubles that, up to 300 s. */
+export const BREAKER_BASE_COOLDOWN_MS = 30_000;
+export const BREAKER_MAX_COOLDOWN_MS = 300_000;
 const MAX_BODY_CHARS = 2_000_000;
 const MAX_TEXT_CHARS = 200;
 
@@ -176,24 +190,58 @@ export function resolveUpstreamOrigin(nodeEnv: string | undefined, override: str
 	}
 }
 
+/** The cooldown after a venue's `failures`-th consecutive failure: 30 s, 60 s, 120 s, 240 s, then 300 s. */
+export function breakerCooldownMs(
+	failures: number,
+	baseMs: number = BREAKER_BASE_COOLDOWN_MS,
+	maxMs: number = BREAKER_MAX_COOLDOWN_MS,
+): number {
+	if (failures < 1) {
+		return 0;
+	}
+	return Math.min(maxMs, baseMs * 2 ** Math.min(failures - 1, 30));
+}
+
+/**
+ * - ok: the upstream answered within the TTL (just now, or earlier and kept in memory)
+ * - stale: the upstream failed or the venue is cooling down; the matches are the last success, `ageMs` old
+ * - unavailable: as stale, but there is no success younger than the last-good max age
+ */
+export type WeekResult =
+	| { state: 'ok'; matches: BanedagbokaMatch[] }
+	| { state: 'stale'; matches: BanedagbokaMatch[]; ageMs: number }
+	| { state: 'unavailable' };
+
 export interface BanedagbokaClientOptions {
 	fetchImpl?: typeof fetch;
-	/** The clock for the cache TTL. */
+	/** The clock for the TTL, the last-good age and the breaker cooldowns. */
 	now?: () => number;
 	timeoutMs?: number;
 	ttlMs?: number;
+	lastGoodMaxAgeMs?: number;
 	maxEntries?: number;
 	maxParallel?: number;
+	baseCooldownMs?: number;
+	maxCooldownMs?: number;
 	log?: (line: string) => void;
 }
 
 export interface BanedagbokaClient {
 	/**
-	 * The matches starting in the week of `monday` at the venue. Served from memory for the TTL after a
-	 * success; rejects with UpstreamError on any failure, which is never cached.
+	 * The matches starting in the week of `monday` at the venue. Never rejects: an upstream failure, or a
+	 * venue cooling down after one, answers with the last success (stale) or unavailable.
 	 */
-	getWeek(origin: string, venueUnitId: number, monday: string): Promise<BanedagbokaMatch[]>;
+	getWeek(origin: string, venueUnitId: number, monday: string): Promise<WeekResult>;
+	/** The venue × week successes held in memory. */
 	cacheSize(): number;
+}
+
+/** A venue's breaker while it is failing; no entry means the venue calls the upstream normally. */
+interface Breaker {
+	failures: number;
+	openUntil: number;
+	/** The venue's one retry after the cooldown is in flight. */
+	probing: boolean;
 }
 
 export function createBanedagbokaClient(options: BanedagbokaClientOptions = {}): BanedagbokaClient {
@@ -201,12 +249,18 @@ export function createBanedagbokaClient(options: BanedagbokaClientOptions = {}):
 	const now = options.now ?? Date.now;
 	const timeoutMs = options.timeoutMs ?? UPSTREAM_TIMEOUT_MS;
 	const ttlMs = options.ttlMs ?? CACHE_TTL_MS;
+	const lastGoodMaxAgeMs = options.lastGoodMaxAgeMs ?? LAST_GOOD_MAX_AGE_MS;
 	const maxEntries = options.maxEntries ?? CACHE_MAX_ENTRIES;
 	const maxParallel = options.maxParallel ?? MAX_PARALLEL_UPSTREAM;
+	const baseCooldownMs = options.baseCooldownMs ?? BREAKER_BASE_COOLDOWN_MS;
+	const maxCooldownMs = options.maxCooldownMs ?? BREAKER_MAX_COOLDOWN_MS;
 	const log = options.log ?? ((line: string) => console.info(line));
 
-	const cache = new Map<string, { expires: number; matches: BanedagbokaMatch[] }>();
-	const inflight = new Map<string, Promise<BanedagbokaMatch[]>>();
+	/** Venue × week → its last success: fresh for the TTL, then the last good answer until its max age. */
+	const successes = new Map<string, { at: number; matches: BanedagbokaMatch[] }>();
+	const inflight = new Map<string, Promise<WeekResult>>();
+	/** Keyed by venue, not venue × week: an outage is the venue's, and a six-week view must not make six retries. */
+	const breakers = new Map<string, Breaker>();
 
 	// A counting semaphore. A released slot is handed straight to the next waiter, so the
 	// number of upstream calls in flight never exceeds maxParallel.
@@ -228,94 +282,158 @@ export function createBanedagbokaClient(options: BanedagbokaClientOptions = {}):
 		}
 	};
 
-	const store = (key: string, matches: BanedagbokaMatch[]): void => {
+	const remember = (key: string, matches: BanedagbokaMatch[]): void => {
 		const at = now();
-		cache.forEach((entry, k) => {
-			if (entry.expires <= at) {
-				cache.delete(k);
+		successes.forEach((entry, k) => {
+			if (at - entry.at >= lastGoodMaxAgeMs) {
+				successes.delete(k);
 			}
 		});
-		while (cache.size >= maxEntries) {
-			const oldest = cache.keys().next().value;
+		// Re-inserted at the end, so the map stays ordered oldest success first.
+		successes.delete(key);
+		while (successes.size >= maxEntries) {
+			const oldest = successes.keys().next().value;
 			if (oldest === undefined) {
 				break;
 			}
-			cache.delete(oldest);
+			successes.delete(oldest);
 		}
-		cache.set(key, {expires: at + ttlMs, matches});
+		successes.set(key, {at, matches});
 	};
 
-	const fetchWeek = async (origin: string, venueUnitId: number, monday: string): Promise<BanedagbokaMatch[]> => {
-		await acquire();
+	/** The answer when the upstream may not, or did not, answer. Never touches the success's timestamp. */
+	const lastGood = (key: string): WeekResult => {
+		const entry = successes.get(key);
+		if (entry) {
+			const ageMs = now() - entry.at;
+			if (ageMs < lastGoodMaxAgeMs) {
+				return {state: 'stale', matches: entry.matches, ageMs};
+			}
+			successes.delete(key);
+		}
+		return {state: 'unavailable'};
+	};
+
+	/** True while the venue cools down after a failure, or while its one retry is in flight. */
+	const isBlocked = (venueKey: string): boolean => {
+		const breaker = breakers.get(venueKey);
+		return breaker !== undefined && (breaker.probing || now() < breaker.openUntil);
+	};
+
+	/** One log line per change of the venue's state: never one per request served while it is blocked. */
+	const recordFailure = (venueKey: string, tag: string, reason: string, probe: Breaker | undefined): void => {
+		const current = breakers.get(venueKey);
+		if (current !== undefined && current !== probe) {
+			// A parallel call for another week failed first and has already opened the breaker.
+			return;
+		}
+		const failures = (current?.failures ?? 0) + 1;
+		const cooldownMs = breakerCooldownMs(failures, baseCooldownMs, maxCooldownMs);
+		breakers.set(venueKey, {failures, openUntil: now() + cooldownMs, probing: false});
+		log(`${tag} result=error reason=${reason} failures=${failures} cooldown_s=${cooldownMs / 1000}`);
+	};
+
+	const recordSuccess = (venueKey: string, venueUnitId: number): void => {
+		const breaker = breakers.get(venueKey);
+		if (breaker !== undefined) {
+			breakers.delete(venueKey);
+			log(`[external-matches] upstream venue=${venueUnitId} recovered after failures=${breaker.failures}`);
+		}
+	};
+
+	/** One upstream call; throws UpstreamError on any failure. The caller holds a semaphore slot. */
+	const fetchWeek = async (origin: string, venueUnitId: number, monday: string, tag: string): Promise<BanedagbokaMatch[]> => {
 		const started = Date.now();
-		const tag = `[external-matches] upstream venue=${venueUnitId} week=${monday}`;
+		let response: Response;
 		try {
-			let response: Response;
-			try {
-				response = await fetchImpl(buildUpstreamUrl(origin, venueUnitId, monday), {
-					method: 'GET',
-					headers: {
-						'Accept': 'application/json',
-						'X-Requested-With': 'XMLHttpRequest',
-						'User-Agent': USER_AGENT,
-					},
-					cache: 'no-store',
-					redirect: 'error',
-					signal: AbortSignal.timeout(timeoutMs),
-				});
-			} catch (error) {
-				throw new UpstreamError((error as Error)?.name === 'TimeoutError' ? 'timeout' : 'network');
-			}
-			if (!response.ok) {
-				await response.body?.cancel().catch(() => undefined);
-				throw new UpstreamError(`http_${response.status}`);
-			}
-			let raw: string;
-			try {
-				raw = await response.text();
-			} catch (error) {
-				throw new UpstreamError((error as Error)?.name === 'TimeoutError' ? 'timeout' : 'network');
-			}
-			if (raw.length > MAX_BODY_CHARS) {
-				throw new UpstreamError('too_large');
-			}
-			let body: unknown;
-			try {
-				body = JSON.parse(raw);
-			} catch {
-				throw new UpstreamError('invalid_json');
-			}
-			const {matches, dropped} = parseWeekResponse(body, monday);
-			log(`${tag} result=ok matches=${matches.length} dropped=${dropped} ms=${Date.now() - started}`);
-			return matches;
+			response = await fetchImpl(buildUpstreamUrl(origin, venueUnitId, monday), {
+				method: 'GET',
+				headers: {
+					'Accept': 'application/json',
+					'X-Requested-With': 'XMLHttpRequest',
+					'User-Agent': USER_AGENT,
+				},
+				cache: 'no-store',
+				redirect: 'error',
+				signal: AbortSignal.timeout(timeoutMs),
+			});
 		} catch (error) {
-			const failure = error instanceof UpstreamError ? error : new UpstreamError('unexpected');
-			log(`${tag} result=error reason=${failure.reason} ms=${Date.now() - started}`);
-			throw failure;
+			throw new UpstreamError((error as Error)?.name === 'TimeoutError' ? 'timeout' : 'network');
+		}
+		if (!response.ok) {
+			await response.body?.cancel().catch(() => undefined);
+			throw new UpstreamError(`http_${response.status}`);
+		}
+		let raw: string;
+		try {
+			raw = await response.text();
+		} catch (error) {
+			throw new UpstreamError((error as Error)?.name === 'TimeoutError' ? 'timeout' : 'network');
+		}
+		if (raw.length > MAX_BODY_CHARS) {
+			throw new UpstreamError('too_large');
+		}
+		let body: unknown;
+		try {
+			body = JSON.parse(raw);
+		} catch {
+			throw new UpstreamError('invalid_json');
+		}
+		const {matches, dropped} = parseWeekResponse(body, monday);
+		log(`${tag} result=ok matches=${matches.length} dropped=${dropped} ms=${Date.now() - started}`);
+		return matches;
+	};
+
+	const attempt = async (origin: string, venueUnitId: number, monday: string, key: string, venueKey: string): Promise<WeekResult> => {
+		await acquire();
+		let probe: Breaker | undefined;
+		try {
+			// The breaker may have opened while this call waited for a slot.
+			if (isBlocked(venueKey)) {
+				return lastGood(key);
+			}
+			// A breaker that is not blocking has cooled down: this call is the venue's one retry.
+			probe = breakers.get(venueKey);
+			if (probe !== undefined) {
+				probe.probing = true;
+			}
+			const tag = `[external-matches] upstream venue=${venueUnitId} week=${monday}`;
+			try {
+				const matches = await fetchWeek(origin, venueUnitId, monday, tag);
+				remember(key, matches);
+				recordSuccess(venueKey, venueUnitId);
+				return {state: 'ok', matches};
+			} catch (error) {
+				recordFailure(venueKey, tag, error instanceof UpstreamError ? error.reason : 'unexpected', probe);
+				return lastGood(key);
+			}
 		} finally {
+			// Only reached with the flag still set if something unexpected threw: never leave a venue blocked.
+			if (probe !== undefined && breakers.get(venueKey) === probe) {
+				probe.probing = false;
+			}
 			release();
 		}
 	};
 
 	return {
 		getWeek(origin, venueUnitId, monday) {
-			const key = `${origin}|bdb:${venueUnitId}:${monday}`;
-			const hit = cache.get(key);
-			if (hit) {
-				if (hit.expires > now()) {
-					return Promise.resolve(hit.matches);
-				}
-				cache.delete(key);
+			const venueKey = `${origin}|bdb:${venueUnitId}`;
+			const key = `${venueKey}:${monday}`;
+			const entry = successes.get(key);
+			if (entry && now() - entry.at < ttlMs) {
+				return Promise.resolve({state: 'ok', matches: entry.matches});
 			}
 			const pending = inflight.get(key);
 			if (pending) {
 				return pending;
 			}
+			if (isBlocked(venueKey)) {
+				return Promise.resolve(lastGood(key));
+			}
 			const request = (async () => {
 				try {
-					const matches = await fetchWeek(origin, venueUnitId, monday);
-					store(key, matches);
-					return matches;
+					return await attempt(origin, venueUnitId, monday, key, venueKey);
 				} finally {
 					inflight.delete(key);
 				}
@@ -324,7 +442,7 @@ export function createBanedagbokaClient(options: BanedagbokaClientOptions = {}):
 			return request;
 		},
 		cacheSize() {
-			return cache.size;
+			return successes.size;
 		},
 	};
 }

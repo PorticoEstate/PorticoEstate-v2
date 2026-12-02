@@ -1,9 +1,18 @@
-import {useQueries, UseQueryResult} from "@tanstack/react-query";
+import {Query, useQueries, UseQueryResult} from "@tanstack/react-query";
 import {DateTime} from "luxon";
 import {fetchBuildingExternalMatches} from "@/service/api/external-matches";
 import type {IExternalMatchDTO, IExternalMatchesResponse} from "@/service/external-matches/external-match.types";
 
 const FIVE_MINUTES = 5 * 60 * 1000;
+const ONE_MINUTE = 60 * 1000;
+
+/**
+ * ok, stale and disabled are kept like any answer. When matches are missing (unavailable, partial), the
+ * query goes stale after a minute, so the next view of the week asks again and a recovery shows up soon;
+ * the route's per-venue breaker keeps those asks from reaching the upstream.
+ */
+const staleTimeFor = (data: IExternalMatchesResponse | undefined): number =>
+	data?.status === 'unavailable' || data?.status === 'partial' ? ONE_MINUTE : FIVE_MINUTES;
 
 const combineWeeks = (results: UseQueryResult<IExternalMatchesResponse>[]): IExternalMatchDTO[] =>
 	results.flatMap(result => (result.data ? Object.values(result.data.weeks).flat() : []));
@@ -14,7 +23,8 @@ const combineWeeks = (results: UseQueryResult<IExternalMatchesResponse>[]): IExt
  * form's overlap check reads that data unfiltered, and a match must not block an application.
  *
  * Disabled unless a resource on the page is linked to a venue, so an unlinked building sends nothing.
- * A failure yields no matches and no retry; the route already answers upstream failures with 200.
+ * A failure yields no matches and no immediate retry; the route already answers upstream failures with
+ * 200, with the last good matches while it has them.
  */
 export const useBuildingExternalMatches = ({building_id, weeks, enabled}: {
 	building_id?: number;
@@ -28,7 +38,7 @@ export const useBuildingExternalMatches = ({building_id, weeks, enabled}: {
 			queryFn: () => fetchBuildingExternalMatches(building_id!, monday),
 			enabled: enabled && building_id !== undefined,
 			retry: false,
-			staleTime: FIVE_MINUTES,
+			staleTime: (query: Query<IExternalMatchesResponse>) => staleTimeFor(query.state.data),
 			refetchOnWindowFocus: false,
 		})),
 		combine: combineWeeks,

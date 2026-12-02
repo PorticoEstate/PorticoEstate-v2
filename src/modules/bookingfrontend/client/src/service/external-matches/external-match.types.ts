@@ -7,12 +7,18 @@
  */
 
 /**
- * - ok: every venue × week was answered (possibly with no matches, or no linked resource at all)
- * - partial: some venue × week failed; its matches are missing and the failure was not cached
- * - unavailable: every venue × week failed, or the building's resources could not be read
+ * - ok: every venue × week was answered by the upstream within the last 5 minutes (possibly with no matches,
+ *   or no linked resource at all)
+ * - stale: every venue × week has matches to show, but at least one is its last good answer, served because
+ *   the upstream failed or the venue is cooling down after a failure; `stale_age_s` says how old
+ * - partial: some venue × week has neither a fresh nor a last good answer; its matches are missing
+ * - unavailable: no venue × week has an answer, or the building's resources could not be read
  * - disabled: the installation's kill switch (EXTERNAL_MATCHES_DISABLED=1) is on; nothing was fetched
+ *
+ * The calendar renders ok, stale and partial matches alike; the status is for the client's refetch timing
+ * and for us, never shown to citizens.
  */
-export type ExternalMatchesStatus = 'ok' | 'partial' | 'unavailable' | 'disabled';
+export type ExternalMatchesStatus = 'ok' | 'stale' | 'partial' | 'unavailable' | 'disabled';
 
 /** One match as the Next route returns it: an allow-list, never the upstream row. */
 export interface IExternalMatchDTO {
@@ -31,6 +37,8 @@ export interface IExternalMatchDTO {
 
 export interface IExternalMatchesResponse {
 	status: ExternalMatchesStatus;
+	/** Set when any last good answer was served: the age in seconds of the oldest one. */
+	stale_age_s?: number;
 	/** Keyed by the Monday (YYYY-MM-DD) of each requested week. */
 	weeks: Record<string, IExternalMatchDTO[]>;
 }

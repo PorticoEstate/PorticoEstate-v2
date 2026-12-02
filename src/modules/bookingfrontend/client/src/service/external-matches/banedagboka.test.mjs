@@ -9,8 +9,10 @@ import {
 	buildUpstreamUrl,
 	resolveUpstreamOrigin,
 	createBanedagbokaClient,
+	breakerCooldownMs,
 	UpstreamError,
 	BANEDAGBOKA_ORIGIN,
+	LAST_GOOD_MAX_AGE_MS,
 } from './banedagboka.ts';
 
 const row = (overrides = {}) => ({
@@ -201,21 +203,24 @@ describe('createBanedagbokaClient against a stub upstream', () => {
 		maxActive = 0;
 	};
 	const quiet = () => {};
+	const weeksFrom = (first, count) =>
+		Array.from({length: count}, (_, i) => new Date(Date.parse(`${first}T00:00:00Z`) + i * 7 * 86_400_000).toISOString().slice(0, 10));
 
 	test('a success is served from memory within the TTL and refetched after it', async () => {
 		reset('ok');
 		let clock = 1_000_000;
 		const client = createBanedagbokaClient({now: () => clock, log: quiet});
 		const first = await client.getWeek(origin, 33848, '2026-11-30');
-		assert.equal(first.length, 1);
+		assert.equal(first.state, 'ok');
+		assert.equal(first.matches.length, 1);
 		assert.equal(hits.length, 1);
 
 		clock += 299_999;
-		await client.getWeek(origin, 33848, '2026-11-30');
+		assert.equal((await client.getWeek(origin, 33848, '2026-11-30')).state, 'ok');
 		assert.equal(hits.length, 1, 'no upstream call inside 300 s');
 
 		clock += 2;
-		await client.getWeek(origin, 33848, '2026-11-30');
+		assert.equal((await client.getWeek(origin, 33848, '2026-11-30')).state, 'ok');
 		assert.equal(hits.length, 2, 'an upstream call after 300 s');
 	});
 
@@ -231,38 +236,42 @@ describe('createBanedagbokaClient against a stub upstream', () => {
 	});
 
 	for (const [mode, reason] of [['405', 'http_405'], ['500', 'http_500'], ['garbage', 'invalid_json'], ['shape', 'bad_shape']]) {
-		test(`${mode}: rejects with ${reason} and is not cached`, async () => {
+		test(`${mode}: unavailable, logged once as ${reason}, nothing stored, and no second call inside the cooldown`, async () => {
 			reset(mode);
 			const lines = [];
-			const client = createBanedagbokaClient({log: line => lines.push(line)});
-			for (let i = 1; i <= 2; i++) {
-				await assert.rejects(client.getWeek(origin, 33848, '2026-11-30'), e => e instanceof UpstreamError && e.reason === reason);
-				assert.equal(hits.length, i, 'every call reaches the upstream again');
+			const client = createBanedagbokaClient({now: () => 1_000_000, log: line => lines.push(line)});
+			for (let i = 0; i < 2; i++) {
+				assert.deepEqual(await client.getWeek(origin, 33848, '2026-11-30'), {state: 'unavailable'});
 			}
+			assert.equal(hits.length, 1);
 			assert.equal(client.cacheSize(), 0);
-			assert.match(lines[0], new RegExp(`result=error reason=${reason}`));
+			assert.equal(lines.length, 1);
+			assert.match(lines[0], new RegExp(`venue=33848 week=2026-11-30 result=error reason=${reason} failures=1 cooldown_s=30$`));
 		});
 	}
 
-	test('a slow upstream times out and is not cached', async () => {
+	test('a slow upstream times out and is not stored', async () => {
 		reset('slow');
-		const client = createBanedagbokaClient({timeoutMs: 100, log: quiet});
+		const lines = [];
+		const client = createBanedagbokaClient({timeoutMs: 100, log: line => lines.push(line)});
 		const started = Date.now();
-		await assert.rejects(client.getWeek(origin, 33848, '2026-11-30'), e => e instanceof UpstreamError && e.reason === 'timeout');
+		assert.deepEqual(await client.getWeek(origin, 33848, '2026-11-30'), {state: 'unavailable'});
 		assert.ok(Date.now() - started < 550, 'gave up before the upstream answered');
 		assert.equal(client.cacheSize(), 0);
+		assert.match(lines[0], /reason=timeout /);
 	});
 
 	test('an unreachable upstream is a network failure', async () => {
-		const client = createBanedagbokaClient({log: quiet});
-		await assert.rejects(client.getWeek('http://127.0.0.1:1', 1, '2026-11-30'), e => e instanceof UpstreamError && e.reason === 'network');
+		const lines = [];
+		const client = createBanedagbokaClient({log: line => lines.push(line)});
+		assert.deepEqual(await client.getWeek('http://127.0.0.1:1', 1, '2026-11-30'), {state: 'unavailable'});
+		assert.match(lines[0], /reason=network /);
 	});
 
 	test('at most 4 upstream calls run at once', async () => {
 		reset('ok');
 		const client = createBanedagbokaClient({log: quiet});
-		const weeks = Array.from({length: 10}, (_, i) => new Date(Date.UTC(2027, 0, 4 + 7 * i)).toISOString().slice(0, 10));
-		await Promise.all(weeks.map(week => client.getWeek(origin, 33848, week)));
+		await Promise.all(weeksFrom('2027-01-04', 10).map(week => client.getWeek(origin, 33848, week)));
 		assert.equal(hits.length, 10);
 		assert.ok(maxActive <= 4, `max in flight was ${maxActive}`);
 		assert.ok(maxActive >= 2, 'the stub saw calls in parallel');
@@ -275,12 +284,188 @@ describe('createBanedagbokaClient against a stub upstream', () => {
 		assert.equal(hits.length, 1);
 	});
 
-	test('the cache is bounded', async () => {
-		reset('ok');
-		const client = createBanedagbokaClient({maxEntries: 2, log: quiet});
-		for (const week of ['2026-11-30', '2026-12-07', '2026-12-14']) {
-			await client.getWeek(origin, 33848, week);
-		}
-		assert.equal(client.cacheSize(), 2);
+	describe('the last good answer', () => {
+		test('a failure after a success serves the success unchanged, as stale, with its age', async () => {
+			reset('ok');
+			let clock = 1_000_000;
+			const client = createBanedagbokaClient({now: () => clock, log: quiet});
+			const first = await client.getWeek(origin, 33848, '2026-11-30');
+			assert.equal(first.matches.length, 1);
+
+			mode = '500';
+			clock += 300_001;
+			const stale = await client.getWeek(origin, 33848, '2026-11-30');
+			assert.equal(hits.length, 2, 'the upstream was asked after the TTL');
+			assert.deepEqual(stale, {state: 'stale', matches: first.matches, ageMs: 300_001});
+		});
+
+		test('a failure with no earlier success is unavailable', async () => {
+			reset('500');
+			const client = createBanedagbokaClient({log: quiet});
+			assert.deepEqual(await client.getWeek(origin, 33848, '2026-11-30'), {state: 'unavailable'});
+		});
+
+		test('its age counts from the success, never from a stale serve, and it ends at 24 h', async () => {
+			reset('ok');
+			const t0 = 1_000_000;
+			let clock = t0;
+			const client = createBanedagbokaClient({now: () => clock, log: quiet});
+			const first = await client.getWeek(origin, 33848, '2026-11-30');
+
+			mode = '500';
+			for (let hour = 1; hour <= 23; hour++) {
+				clock = t0 + hour * 3_600_000;
+				const answer = await client.getWeek(origin, 33848, '2026-11-30');
+				assert.deepEqual(answer, {state: 'stale', matches: first.matches, ageMs: hour * 3_600_000}, `hour ${hour}`);
+			}
+			clock = t0 + LAST_GOOD_MAX_AGE_MS - 1;
+			assert.equal((await client.getWeek(origin, 33848, '2026-11-30')).state, 'stale');
+			clock = t0 + LAST_GOOD_MAX_AGE_MS;
+			assert.deepEqual(await client.getWeek(origin, 33848, '2026-11-30'), {state: 'unavailable'});
+			assert.equal(client.cacheSize(), 0, 'the expired answer is dropped');
+		});
+
+		test('it is bounded, and the oldest SUCCESS is evicted first', async () => {
+			reset('ok');
+			let clock = 1_000_000;
+			const client = createBanedagbokaClient({now: () => clock, maxEntries: 3, log: quiet});
+			const [w1, w2, w3, w4, w5] = weeksFrom('2026-11-30', 5);
+			for (const week of [w1, w2, w3]) {
+				await client.getWeek(origin, 33848, week);
+			}
+			clock += 300_001;
+			await client.getWeek(origin, 33848, w2); // a newer success for the middle week
+			await client.getWeek(origin, 33848, w4); // evicts w1, the oldest success
+			await client.getWeek(origin, 33848, w5); // evicts w3, now older than w2
+			assert.equal(client.cacheSize(), 3);
+
+			mode = '500';
+			const answers = {};
+			for (const week of [w1, w2, w3, w4, w5]) {
+				clock += 300_001; // past any cooldown, so each week is asked and fails
+				answers[week] = (await client.getWeek(origin, 33848, week)).state;
+			}
+			assert.deepEqual(Object.values(answers), ['unavailable', 'stale', 'unavailable', 'stale', 'stale']);
+		});
 	});
+
+	describe('the per-venue breaker', () => {
+		test('no upstream call during the cooldown, for any week of the venue; one call after it', async () => {
+			reset('500');
+			let clock = 1_000_000;
+			const lines = [];
+			const client = createBanedagbokaClient({now: () => clock, log: line => lines.push(line)});
+			await client.getWeek(origin, 33848, '2026-11-30');
+			assert.equal(hits.length, 1);
+
+			const weeks = weeksFrom('2026-11-30', 6);
+			for (let i = 0; i < 20; i++) {
+				clock += 1_000; // 20 s in all, inside the 30 s cooldown
+				await Promise.all(weeks.map(week => client.getWeek(origin, 33848, week)));
+			}
+			assert.equal(hits.length, 1, '120 requests during the cooldown reached the upstream');
+			assert.equal(lines.length, 1, 'no log line per request');
+
+			clock = 1_000_000 + 30_000;
+			await Promise.all(weeks.map(week => client.getWeek(origin, 33848, week)));
+			assert.equal(hits.length, 2, 'one retry for the venue, not one per week');
+		});
+
+		test('another venue is not held back', async () => {
+			reset('500');
+			const client = createBanedagbokaClient({now: () => 1_000_000, log: quiet});
+			await client.getWeek(origin, 33848, '2026-11-30');
+			await client.getWeek(origin, 40000, '2026-11-30');
+			assert.equal(hits.length, 2);
+		});
+
+		test('the cooldown grows 30, 60, 120, 240, 300 s and stays at 300 s', async () => {
+			reset('500');
+			let clock = 1_000_000;
+			const lines = [];
+			const client = createBanedagbokaClient({now: () => clock, log: line => lines.push(line)});
+			await client.getWeek(origin, 33848, '2026-11-30');
+			for (const cooldown of [30_000, 60_000, 120_000, 240_000, 300_000, 300_000]) {
+				const before = hits.length;
+				clock += cooldown - 1;
+				await client.getWeek(origin, 33848, '2026-11-30');
+				assert.equal(hits.length, before, `no call 1 ms before the ${cooldown / 1000} s cooldown ends`);
+				clock += 1;
+				await client.getWeek(origin, 33848, '2026-11-30');
+				assert.equal(hits.length, before + 1, `one call when the ${cooldown / 1000} s cooldown ends`);
+			}
+			assert.deepEqual(lines.map(line => line.match(/cooldown_s=(\d+)$/)[1]), ['30', '60', '120', '240', '300', '300', '300']);
+		});
+
+		test('a success resets it, and says so once', async () => {
+			reset('500');
+			let clock = 1_000_000;
+			const lines = [];
+			const client = createBanedagbokaClient({now: () => clock, log: line => lines.push(line)});
+			for (const step of [0, 30_000, 60_000]) {
+				clock += step;
+				await client.getWeek(origin, 33848, '2026-11-30');
+			}
+			assert.match(lines.at(-1), /failures=3 cooldown_s=120$/);
+
+			mode = 'ok';
+			clock += 120_000;
+			assert.equal((await client.getWeek(origin, 33848, '2026-11-30')).state, 'ok');
+			assert.match(lines.at(-1), /upstream venue=33848 recovered after failures=3$/);
+
+			mode = '500';
+			clock += 300_001; // past the TTL of that success
+			await client.getWeek(origin, 33848, '2026-11-30');
+			assert.match(lines.at(-1), /failures=1 cooldown_s=30$/, 'the count starts again');
+		});
+
+		test('the retry after the cooldown is the only call in flight for the venue', async () => {
+			reset('500');
+			let clock = 1_000_000;
+			const client = createBanedagbokaClient({now: () => clock, log: quiet});
+			await client.getWeek(origin, 33848, '2026-11-30');
+
+			mode = 'ok';
+			clock += 30_000;
+			const weeks = weeksFrom('2026-12-07', 3);
+			const answers = await Promise.all(weeks.map(week => client.getWeek(origin, 33848, week)));
+			assert.equal(hits.length, 2, 'one retry');
+			assert.deepEqual(answers.map(answer => answer.state), ['ok', 'unavailable', 'unavailable']);
+
+			assert.equal((await client.getWeek(origin, 33848, weeks[1])).state, 'ok', 'after the recovery the venue is asked normally');
+			assert.equal(hits.length, 3);
+		});
+
+		test('calls for the venue queued behind the parallel limit are not made once it has failed', async () => {
+			reset('500');
+			const client = createBanedagbokaClient({now: () => 1_000_000, maxParallel: 1, log: quiet});
+			const answers = await Promise.all(weeksFrom('2026-11-30', 4).map(week => client.getWeek(origin, 33848, week)));
+			assert.equal(hits.length, 1);
+			assert.ok(answers.every(answer => answer.state === 'unavailable'));
+		});
+
+		test('parallel calls that fail together count as one failure', async () => {
+			reset('500');
+			const lines = [];
+			const client = createBanedagbokaClient({now: () => 1_000_000, log: line => lines.push(line)});
+			await Promise.all(weeksFrom('2026-11-30', 3).map(week => client.getWeek(origin, 33848, week)));
+			assert.equal(hits.length, 3, 'the calls were in flight before the first failure');
+			assert.equal(lines.length, 1);
+			assert.match(lines[0], /failures=1 cooldown_s=30$/);
+		});
+
+		test('the retry is lazy: nothing is called while nobody asks', async () => {
+			reset('500');
+			const client = createBanedagbokaClient({baseCooldownMs: 20, maxCooldownMs: 20, log: quiet});
+			await client.getWeek(origin, 33848, '2026-11-30');
+			await new Promise(resolve => setTimeout(resolve, 150));
+			assert.equal(hits.length, 1);
+		});
+	});
+});
+
+describe('breakerCooldownMs', () => {
+	for (const [failures, ms] of [[0, 0], [1, 30_000], [2, 60_000], [3, 120_000], [4, 240_000], [5, 300_000], [6, 300_000], [1_000, 300_000]]) {
+		test(`${failures} failures → ${ms} ms`, () => assert.equal(breakerCooldownMs(failures), ms));
+	}
 });

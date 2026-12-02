@@ -22,8 +22,8 @@ export interface SlotRule {
 export const SLOT_RULES_BY_EVENT_TYPE: ReadonlyMap<string, readonly SlotRule[]> = new Map([
 	['external_match', [
 		{slot: 'organizer', component: 'matchLabel'},
-		// In `minimal` the time's slot props cap it at 35px (maxWidth); the title has no maxWidth, so it takes the
-		// line and leaves room for the resource circles after it (titleRenderer, reserveWidth).
+		// In `minimal` the time's slot props cap it at 35px (maxWidth); the title has no maxWidth, so the teams take
+		// the line and the resource circles follow only when they fit after them (horizontalTitle.ts).
 		{slot: 'time', component: 'title', layouts: ['minimal', 'short']},
 	]],
 ]);

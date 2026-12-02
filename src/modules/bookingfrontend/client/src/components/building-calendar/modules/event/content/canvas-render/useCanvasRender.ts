@@ -4,7 +4,7 @@ import { formatEventTime } from "@/service/util";
 import { FCEventContentArg } from "@/components/building-calendar/building-calendar.types";
 import { determineLayoutType, setupCanvas, drawDebugOutline, DEBUG_CANVAS_DIMENSIONS, DEBUG_CANVAS_VISUAL } from './utils';
 import { LayoutSlot, layoutSlotsForEvent } from './eventTypeComponents';
-import { horizontalCirclesReserve } from './resourceCircleMetrics';
+import { resourceCirclesWidth } from './resourceCircleMetrics';
 import {
   componentRegistry, // New component registry
   registerAllComponents // Function to register all components
@@ -128,7 +128,7 @@ export function useCanvasRender({
         title: eventInfo.event.title,
         displayTime: timeText,
         // Used only in a horizontal layout, where the resource circles follow the title on its line
-        reserveWidth: horizontalCirclesReserve(eventInfo.event.extendedProps.source.resources?.length ?? 0)
+        circlesWidth: resourceCirclesWidth(eventInfo.event.extendedProps.source.resources?.length ?? 0)
       },
       organizer: { eventData },
       resourceCircles: {
@@ -177,6 +177,11 @@ export function useCanvasRender({
       // Calculate available space
       const availableWidth = actualDimensions.width - currentX;
       const availableHeight = actualDimensions.height - currentY;
+
+      // On a horizontal line, a component with no room left is not drawn
+      if (isHorizontalRendering && availableWidth <= 0) {
+        continue;
+      }
 
       if (DEBUG_CANVAS_DIMENSIONS) {
         console.log(`Rendering component ${componentName}`, {

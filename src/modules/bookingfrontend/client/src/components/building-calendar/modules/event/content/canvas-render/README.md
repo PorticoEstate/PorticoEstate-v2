@@ -22,7 +22,7 @@ This module provides a high-performance, configurable rendering system for calen
 - `time`: Renders the event time (start-end)
   - Props: `timeText`, `maxWidth`, `maxHeight`
 - `title`: Renders the event title with truncation
-  - Props: `title`, `displayTime`, `maxHeight`, `reserveWidth` (horizontal layouts only)
+  - Props: `title`, `displayTime`, `maxHeight`, `circlesWidth` (horizontal layouts only)
 - `organizer`: Renders the event organizer 
   - Props: `eventData`, `maxHeight`
 - `resourceCircles`: Renders resource indicators as colored circles with overflow counter
@@ -125,9 +125,11 @@ A rule can be limited to named layouts. A Banedagboka match (`external_match`) h
 
 Every other event type renders exactly the components the rule names.
 
-In a horizontal layout the `title` component leaves `reserveWidth` free for the resource circles after it
-(`horizontalCirclesReserve` in `resourceCircleMetrics.ts`, which also holds the circles' own geometry) and
-advances X past the text it drew, as `time` does.
+In a horizontal layout the `title` component may use the whole line: the teams come first and are never truncated
+to make room for the resource circles. Afterwards it advances X past its text when all the circles fit in what is
+left of the line (`circlesWidth`, from `resourceCirclesWidth` in `resourceCircleMetrics.ts`, which also holds the
+circles' own geometry), and to the end of the line otherwise, so the circles are left out (`horizontalTitle.ts`).
+On a horizontal line, a component with no room left is not drawn.
 
 ## Layout Configuration
 

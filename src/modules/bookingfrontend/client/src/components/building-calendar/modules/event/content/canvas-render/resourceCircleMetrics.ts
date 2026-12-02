@@ -1,6 +1,6 @@
 /**
- * The geometry of the resource circles (renderers/resourceCirclesRenderer.ts), shared with the components that lay
- * themselves out before the circles. Kept free of imports so the unit tests can load it directly.
+ * The geometry of the resource circles (renderers/resourceCirclesRenderer.ts), shared with the title when it sits
+ * before them on one line. Kept free of imports so the unit tests can load it directly.
  */
 export const CIRCLE_RADIUS = 7;
 
@@ -18,20 +18,23 @@ export function circleSpacing(usableWidth: number): number {
 	return 4;
 }
 
-/** A component before the circles in a horizontal layout leaves room for at most this many; more show «+N». */
-export const MAX_RESERVED_CIRCLES = 3;
-
 /**
- * The width a component placed before the resource circles in a horizontal layout leaves free, so the circles of
- * `count` resources (at most MAX_RESERVED_CIRCLES) fit without a counter: the narrow spacing applies, as the
- * reserved width stays under 100px.
+ * The narrowest width in which the circles renderer draws the circles of `count` resources, every one of them and
+ * without a «+N» counter: the circles, the spacing that width gives them, and the right margin. The renderer draws
+ * nothing unless the usable width is MORE than one circle, so a single circle needs one pixel more than its diameter.
  */
-export function horizontalCirclesReserve(count: number): number {
-	const circles = Math.min(Math.max(0, Math.floor(count)), MAX_RESERVED_CIRCLES);
+export function resourceCirclesWidth(count: number): number {
+	const circles = Math.max(0, Math.floor(count));
 	if (circles === 0) {
 		return 0;
 	}
-	// The narrow spacing: 3 circles take 46px, well under the 100px where it would widen.
-	const usable = circles * CIRCLE_RADIUS * 2 + (circles - 1) * circleSpacing(0);
-	return usable + CIRCLES_RIGHT_MARGIN;
+	const diameter = CIRCLE_RADIUS * 2;
+	// The spacing depends on the usable width, which depends on the spacing: take the narrowest consistent one.
+	for (const spacing of [2, 3, 4]) {
+		const usable = circles * diameter + (circles - 1) * spacing;
+		if (circleSpacing(usable) === spacing) {
+			return Math.max(usable, diameter + 1) + CIRCLES_RIGHT_MARGIN;
+		}
+	}
+	return circles * diameter + (circles - 1) * 4 + CIRCLES_RIGHT_MARGIN;
 }

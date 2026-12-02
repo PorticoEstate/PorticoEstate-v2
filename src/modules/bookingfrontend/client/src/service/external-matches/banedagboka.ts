@@ -12,8 +12,9 @@
  * - A failure opens a per-venue breaker: no upstream call for that venue until its cooldown has passed,
  *   then one retry, made lazily by the next request. No timers, so nothing is called while nobody asks.
  * - A failure is a transport error, a timeout, a non-2xx answer, a body that is too large, not JSON or
- *   without a `matches` array, or a body whose rows are present but none can be read (the upstream has
- *   changed its shape). A well-formed empty answer is a success, and so is a week of reservations only.
+ *   without a `matches` array, or a body with non-reservation rows present but none readable (the upstream
+ *   has changed its shape; a reservation row that kept its shape does not make it a success). A well-formed
+ *   empty answer is a success, and so is a week of reservations only.
  */
 import {DateTime} from 'luxon';
 
@@ -145,10 +146,12 @@ export function parseMatchRow(row: unknown): BanedagbokaMatch | null {
  * `unreadable` the rows that are neither a match nor a reservation.
  *
  * Throws UpstreamError('bad_shape') when the body is not the expected object, and UpstreamError('schema')
- * when it has rows but every one is unreadable: that is the upstream changing its shape, and answering it
- * as a week without matches would replace the last good answer and end the breaker. A row that is read
- * and left out (a reservation, a match outside the week, a duplicate) is not unreadable, so an empty
- * `matches` array or a week with no match in it is still a success.
+ * when it has non-reservation rows but every one of them is unreadable: that is the upstream changing its
+ * shape, and answering it as a week without matches would replace the last good answer and end the
+ * breaker. Reservation rows do not count either way, as a shape change can leave `isReservation` intact
+ * while the match fields move. A row that is read and left out (a match outside the week, a duplicate) is
+ * not unreadable, so an empty `matches` array, a week of reservations only or a week with no match in it
+ * is still a success.
  */
 export function parseWeekResponse(
 	body: unknown,
@@ -179,7 +182,11 @@ export function parseWeekResponse(
 		}
 		byId.set(match.matchId, match);
 	}
-	if (rows.length > 0 && unreadable === rows.length) {
+	// `reservations` counts exactly the rows flagged `isReservation: true`, readable or not (parseMatchRow
+	// never reads one), so every other row is either a match or unreadable: `unreadable` counts a subset of
+	// the `nonReservation` rows, and equals it only when not one of them could be read.
+	const nonReservation = rows.length - reservations;
+	if (nonReservation > 0 && unreadable === nonReservation) {
 		throw new UpstreamError('schema');
 	}
 	return {

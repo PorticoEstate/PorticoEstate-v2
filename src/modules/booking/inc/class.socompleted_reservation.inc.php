@@ -95,6 +95,25 @@ class booking_socompleted_reservation extends booking_socommon
 		}
 	}
 
+	public function find_for_order_edit($reservation_type, $reservation_id)
+	{
+		$stmt = $this->db->prepare('SELECT id, building_id, export_file_id FROM bb_completed_reservation
+			WHERE reservation_type = :type AND reservation_id = :id');
+		$stmt->execute(array(':type' => $reservation_type, ':id' => $reservation_id));
+		$matches = $stmt->fetchAll(PDO::FETCH_ASSOC);
+		if (count($matches) > 1)
+		{
+			throw new RuntimeException('Multiple completed reservations found for this reservation.');
+		}
+		return $matches[0] ?? null;
+	}
+
+	public function update_order_cost($id, $cost)
+	{
+		$stmt = $this->db->prepare('UPDATE bb_completed_reservation SET cost = :cost WHERE id = :id');
+		$stmt->execute(array(':cost' => $cost, ':id' => $id));
+	}
+
 	public function lock_for_order_update($id, $reservation_type, $reservation_id)
 	{
 		$stmt = $this->db->prepare('SELECT export_file_id, exported FROM bb_completed_reservation

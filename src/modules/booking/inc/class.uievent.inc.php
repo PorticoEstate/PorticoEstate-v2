@@ -1229,19 +1229,10 @@ class booking_uievent extends booking_uicommon
 			? (int)Sanitizer::get_var('completed_reservation_id', 'int', 'POST') : 0;
 		if ($completed_order_summary)
 		{
-			$db = Db::getInstance();
-			$stmt = $db->prepare("SELECT id, building_id, export_file_id FROM bb_completed_reservation
-				WHERE reservation_type = 'event' AND reservation_id = :id");
-			$stmt->execute(array(':id' => $id));
-			$matches = $stmt->fetchAll(PDO::FETCH_ASSOC);
-			if (count($matches) > 1)
-			{
-				throw new RuntimeException('Multiple completed reservations found for this event.');
-			}
-			$completed_reservation = $matches[0] ?? null;
+			$completed_bo = createObject('booking.bocompleted_reservation');
+			$completed_reservation = $completed_bo->so->find_for_order_edit('event', $id);
 			if ($completed_reservation)
 			{
-				$completed_bo = createObject('booking.bocompleted_reservation');
 				$building_role = $completed_bo->accessable_buildings($this->userSettings['id']);
 				$can_edit_completed_order = isset($this->userSettings['apps']['admin'])
 					|| in_array($completed_reservation['building_id'], $building_role);
@@ -1767,6 +1758,7 @@ class booking_uievent extends booking_uicommon
 
 					if ($completed_order_edit_requested)
 					{
+						$db = Db::getInstance();
 						try
 						{
 							$db->transaction_begin();
@@ -1784,8 +1776,7 @@ class booking_uievent extends booking_uicommon
 							{
 								throw new InvalidArgumentException('There is set a cost, but no invoice data is filled inn');
 							}
-							$stmt = $db->prepare('UPDATE bb_completed_reservation SET cost = :cost WHERE id = :id');
-							$stmt->execute(array(':cost' => $event['cost'], ':id' => $completed_order_edit_requested));
+							$completed_so->update_order_cost($completed_order_edit_requested, $event['cost']);
 							if ($event['cost'] != $stored_cost)
 							{
 								$this->add_cost_history($event, Sanitizer::get_var('cost_comment'), $event['cost']);

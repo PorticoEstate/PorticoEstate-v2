@@ -43,6 +43,7 @@ namespace {
 		public ?float $total = 1412.50;
 		public string $failure = '';
 		public array $arguments = [];
+		public array $cost = [];
 		public $refreshed = null;
 		public function lock_for_order_update($id, $type, $reservationId)
 		{
@@ -57,18 +58,22 @@ namespace {
 			return $this->total;
 		}
 		public function refresh_export_totals($id) { $this->refreshed = $id; }
+		public function update_order_cost($id, $cost) { $this->cost = [':cost' => $cost, ':id' => $id]; }
 	}
 
 	class EventDatabaseStub
 	{
 		public bool $committed = false;
 		public bool $aborted = false;
-		public array $cost = [];
 		public function transaction_begin() {}
 		public function transaction_commit() { return $this->committed = true; }
 		public function transaction_abort() { $this->aborted = true; }
-		public function prepare($sql) { return $this; }
-		public function execute($values) { $this->cost = $values; }
+	}
+
+	class Db
+	{
+		public static $instance;
+		public static function getInstance() { return self::$instance; }
 	}
 
 	class EventSaveHarness
@@ -112,6 +117,7 @@ namespace {
 			$completed_reservation = ['id' => 20];
 			$completed_bo = (object)['so' => $this->completed];
 			$db = $this->db;
+			Db::$instance = $this->db;
 			$order_resources = [7];
 			$order_application_id = 1;
 			$stored_cost = $completed ? 11387.50 : $posted;
@@ -167,7 +173,7 @@ namespace {
 	}
 	$editable = new EventSaveHarness();
 	[$saved, $errors, $history] = $editable->run($billedOrders, true, ['948_1_9_900_0_101', '953_2_75_100_0_102'], 1.00, true, true);
-	if ($errors || $saved['cost'] !== 1412.50 || $editable->db->cost !== [':cost' => 1412.50, ':id' => 20]
+	if ($errors || $saved['cost'] !== 1412.50 || $editable->completed->cost !== [':cost' => 1412.50, ':id' => 20]
 		|| !$editable->db->committed || $editable->completed->refreshed !== 42
 		|| $editable->completed->arguments['lines'] !== [1, 'event', 1, [7], ['948_1_9_900_0_101', '953_2_75_100_0_102'], 'snapshot']
 		|| $history !== [1412.50] || PurchaseOrderStub::$writes !== 0)
@@ -187,7 +193,7 @@ namespace {
 	$editable = new EventSaveHarness();
 	$editable->completed->total = null;
 	[$saved, $errors] = $editable->run([], true, [], 7000.00, true, true);
-	if ($errors || $saved['cost'] !== 7000.00 || $editable->db->cost[':cost'] !== 7000.00)
+	if ($errors || $saved['cost'] !== 7000.00 || $editable->completed->cost[':cost'] !== 7000.00)
 	{
 		throw new \RuntimeException('An empty completed order must preserve manual costs');
 	}

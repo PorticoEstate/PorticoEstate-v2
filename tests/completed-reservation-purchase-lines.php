@@ -69,20 +69,19 @@ class CompletedLockStatement
 	public function __construct(private CompletedLockDatabase $db, private string $sql) {}
 	public function execute(array $params): void { $this->db->params = $params; }
 	public function fetch(int $mode) { return $this->db->row; }
+	public function fetchAll(int $mode): array { return $this->db->rows; }
 }
 
 class CompletedLockDatabase
 {
 	public $row = ['export_file_id' => null, 'exported' => 42];
+	public array $rows = [];
 	public array $params = [];
 	public array $queries = [];
+	public string $prepared = '';
 	public function prepare(string $sql): CompletedLockStatement
 	{
-		if (!str_contains($sql, 'FOR UPDATE') || !str_contains($sql, 'reservation_type = :type')
-			|| !str_contains($sql, 'reservation_id = :reservation_id'))
-		{
-			throw new RuntimeException('Reservation lock must match the source and lock the row');
-		}
+		$this->prepared = $sql;
 		return new CompletedLockStatement($this, $sql);
 	}
 	public function query(string $sql, ...$args): void { $this->queries[] = $sql; }
@@ -95,8 +94,36 @@ class CompletedLockHarness extends booking_socompleted_reservation
 
 $lockDb = new CompletedLockDatabase();
 $completed = new CompletedLockHarness($lockDb);
+if ($completed->find_for_order_edit('event', 3) !== null || $lockDb->params !== [':type' => 'event', ':id' => 3])
+{
+	throw new RuntimeException('Missing completed reservation must not be editable');
+}
+$lockDb->rows = [['id' => 20, 'building_id' => 7, 'export_file_id' => 123]];
+if ($completed->find_for_order_edit('event', 3) !== $lockDb->rows[0])
+{
+	throw new RuntimeException('Completed reservation lookup must include exported records');
+}
+$lockDb->rows[] = $lockDb->rows[0];
+try
+{
+	$completed->find_for_order_edit('event', 3);
+	throw new RuntimeException('Duplicate completed reservations were accepted');
+}
+catch (RuntimeException $expected)
+{
+	if ($expected->getMessage() !== 'Multiple completed reservations found for this reservation.') throw $expected;
+}
+$completed->update_order_cost(20, 1412.50);
+if ($lockDb->params !== [':cost' => 1412.50, ':id' => 20]
+	|| !str_contains($lockDb->prepared, 'UPDATE bb_completed_reservation SET cost = :cost'))
+{
+	throw new RuntimeException('Completed reservation cost was not updated');
+}
 if ($completed->lock_for_order_update(20, 'event', 3)['exported'] !== 42
-	|| $lockDb->params !== [':id' => 20, ':type' => 'event', ':reservation_id' => 3])
+	|| $lockDb->params !== [':id' => 20, ':type' => 'event', ':reservation_id' => 3]
+	|| !str_contains($lockDb->prepared, 'FOR UPDATE')
+	|| !str_contains($lockDb->prepared, 'reservation_type = :type')
+	|| !str_contains($lockDb->prepared, 'reservation_id = :reservation_id'))
 {
 	throw new RuntimeException('Editable completed reservation was not locked');
 }

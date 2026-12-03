@@ -89,7 +89,7 @@ class booking_async_task_update_reservation_state extends booking_async_task
 					 * For vipps kan det være flere krav, for etterfakturering vil det være ett
 					 */
 					$_reservation = $bo->read_single($reservation['id']);
-					$_cost = (float)$_reservation['cost'];
+					$_cost = $orders ? 0 : (float)$_reservation['cost'];
 					foreach ($orders as $order_id)
 					{
 						$this->add_payment($order_id);

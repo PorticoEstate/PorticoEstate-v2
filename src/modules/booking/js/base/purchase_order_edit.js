@@ -378,6 +378,12 @@ function set_mandatory(xTable)
 	for (var i = 0; i < mandatory.length; i++)
 	{
 		tr = mandatory[i].parentNode.parentNode;
+		if (typeof completed_reservation_id !== 'undefined'
+			&& (mandatory[i].value || !tr.getElementsByClassName('order_line_id')[0].value))
+		{
+			tr.classList.add('completed-article-parent');
+			tr.childNodes[2].classList.add('completed-article-name');
+		}
 		if (typeof completed_reservation_id !== 'undefined' && !tr.getElementsByClassName('order_line_id')[0].value)
 		{
 			tr.childNodes[0].replaceChildren();

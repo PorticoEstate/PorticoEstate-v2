@@ -105,6 +105,11 @@ foreach ([$rows, []] as $articleRows)
 	{
 		throw new RuntimeException('The completed reservation show table does not render all grouped lines');
 	}
+	if ($articleRows && ($xpath->query('//*[@id="articles_container"]//tbody/tr[contains(@class, "completed-article-parent")]')->length !== 2
+		|| $rendered->item(2)->getAttribute('class') !== ''))
+	{
+		throw new RuntimeException('Only parent articles should be highlighted');
+	}
 	if (!$articleRows && ($rendered->length !== 1 || trim($rendered->item(0)->textContent) !== 'no_results'))
 	{
 		throw new RuntimeException('The completed reservation show table does not handle empty orders');

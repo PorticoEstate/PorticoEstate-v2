@@ -53,7 +53,10 @@
 											<xsl:when test="reservation/articles">
 												<xsl:for-each select="reservation/articles">
 													<tr>
-														<td><xsl:value-of select="name"/></td>
+														<xsl:if test="mandatory = 1 or id = 'hospitality'">
+															<xsl:attribute name="class">completed-article-parent</xsl:attribute>
+														</xsl:if>
+														<td class="completed-article-name"><xsl:value-of select="name"/></td>
 														<td style="text-align:center;"><xsl:value-of select="lang_unit"/></td>
 														<td style="text-align:right;"><xsl:value-of select="ex_tax_price"/></td>
 														<td style="text-align:right;"><xsl:value-of select="tax"/></td>

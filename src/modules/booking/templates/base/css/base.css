@@ -45,6 +45,16 @@
 	background-color: #dcecff;
 }
 
+#articles_container :is(.pure-table, .table) tr.completed-article-parent > td:not(.article-editable-cell) {
+	background-color: #e4edf5;
+	color: #1a3047;
+}
+
+#articles_container tr.completed-article-parent > td.completed-article-name {
+	font-weight: 700;
+	border-inline-start: 4px solid #39678d;
+}
+
 #inactive {
 	background-color: #ff5555;
 	width: 10em;

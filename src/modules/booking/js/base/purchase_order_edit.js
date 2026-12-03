@@ -776,7 +776,8 @@ function set_sum(xTable)
 	tableFooter.appendChild(tableFooterTr);
 	xTable.appendChild(tableFooter);
 
-	if (document.getElementById('hospitality_orders_container') && typeof update_event_cost === 'function')
+	if (document.getElementById('hospitality_orders_container') && typeof update_event_cost === 'function'
+		&& (typeof hospitality_application_only === 'undefined' || !hospitality_application_only))
 	{
 		update_event_cost();
 	}

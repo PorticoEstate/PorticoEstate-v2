@@ -10,6 +10,8 @@ function include_class(...$args) {}
 function lang($value) { return $value; }
 function get_phpgw_info($key) { return 'pure'; }
 function js_lang(...$keys) { return '{}'; }
+function pretty_timestamp($value) { return ''; }
+function get_phpgw_link(...$args) { return ''; }
 require __DIR__ . '/../src/modules/booking/inc/class.boarticle_mapping.inc.php';
 require __DIR__ . '/../src/modules/booking/inc/class.socompleted_reservation.inc.php';
 require __DIR__ . '/../src/modules/phpgwapi/inc/class.xmlhelper.inc.php';
@@ -243,6 +245,38 @@ foreach (['unprocessed', 'readonly', 'editable'] as $state)
 		|| $xpath->query('//*[@id="articles_container"]')->length !== 1)
 	{
 		throw new RuntimeException('Event order display must follow the completed state');
+	}
+}
+foreach (['allocation_edit.xsl', 'allocation.xsl'] as $allocationTemplate)
+{
+	$sheet = new DOMDocument();
+	$sheet->loadXML('<xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:php="http://php.net/xsl">'
+		. '<xsl:template name="msgbox"/><xsl:template name="jquery_phpgw_i18n"/>'
+		. file_get_contents(__DIR__ . '/../src/modules/booking/templates/base/purchase_order_summary.xsl')
+		. file_get_contents(__DIR__ . '/../src/modules/booking/templates/base/' . $allocationTemplate)
+		. '</xsl:stylesheet>');
+	$allocationProcessor = new XSLTProcessor();
+	$allocationProcessor->registerPHPFunctions(['lang', 'get_phpgw_info', 'js_lang', 'pretty_timestamp', 'get_phpgw_link']);
+	$allocationProcessor->importStylesheet($sheet);
+	foreach (['unprocessed', 'readonly', 'editable'] as $state)
+	{
+		$allocation = ['id' => 3, 'application_id' => 1, 'resources_json' => '[]', 'articles' => $rows, 'article_total' => '1375.00'];
+		if ($state !== 'unprocessed') $allocation += ['completed' => 1, 'completed_order_summary' => 1];
+		if ($state === 'editable' && $allocationTemplate === 'allocation_edit.xsl') $allocation += ['completed_order_editable' => 1, 'completed_reservation_id' => 20];
+		$xml = new DOMDocument();
+		$xml->loadXML(phpgwapi_xmlhelper::toXML(['data' => ['allocation' => $allocation,
+			'config' => ['activate_application_articles' => 1], 'tax_code_list' => '[]']], 'PHPGW'));
+		$html = new DOMDocument();
+		$html->loadHTML($allocationProcessor->transformToXML($xml), LIBXML_NOERROR | LIBXML_NOWARNING);
+		$xpath = new DOMXPath($html);
+		$editable = $state === 'editable' && $allocationTemplate === 'allocation_edit.xsl';
+		if (($xpath->query('//*[@id="hospitality_orders_container"]')->length === 1) !== ($state === 'unprocessed')
+			|| ($xpath->query('//*[@id="articles_container"]//tbody/tr')->length === 3) !== ($state !== 'unprocessed' && !$editable)
+			|| ($xpath->query('//input[@name="completed_reservation_id"]')->length === 1) !== $editable
+			|| ($xpath->query('//input[@type="submit" and @disabled]')->length === 1) !== $editable)
+		{
+			throw new RuntimeException("Allocation $allocationTemplate does not render the $state order state correctly");
+		}
 	}
 }
 $duplicate = $lines[0];

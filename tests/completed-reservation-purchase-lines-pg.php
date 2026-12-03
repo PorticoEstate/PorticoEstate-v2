@@ -73,6 +73,26 @@ try
 	{
 		throw new RuntimeException('Deleting an original line did not update its order');
 	}
+	$db->exec("INSERT INTO bb_purchase_order VALUES
+		(20,1,'allocation',30,NULL,NULL),(21,1,'allocation',30,NULL,NULL),(22,1,'allocation',31,NULL,NULL)");
+	$db->exec("INSERT INTO bb_purchase_order_line VALUES
+		(201,20,1,0,948,1,900,900,'NOK',900,9,225),
+		(202,21,1,0,953,2,100,100,'NOK',200,75,50),
+		(203,22,1,0,953,1,100,100,'NOK',100,75,25)");
+	$db->exec("INSERT INTO bb_payment VALUES
+		(20,2,'new',NULL,NULL,1125),(21,2,'new',NULL,NULL,250),(22,2,'new',NULL,NULL,125)");
+	$lines = $orders->get_purchase_order(1, 'allocation', 30)['lines'];
+	$hash = hash('sha256', json_encode($lines, JSON_THROW_ON_ERROR));
+	$total = $orders->update_completed_reservation_lines(1, 'allocation', 30,
+		['948_1_9_900.00_0_201', '953_3_75_100.00_0_202'], $hash, [948]);
+	$stmt = $db->prepare('SELECT order_id, amount FROM bb_payment WHERE order_id IN (20,21,22) ORDER BY order_id');
+	$stmt->execute();
+	$amounts = array_map('floatval', array_column($stmt->fetchAll(PDO::FETCH_ASSOC), 'amount'));
+	if ($total !== 1500.00 || $amounts !== [1125.0, 375.0, 125.0]
+		|| count($orders->get_purchase_order(1, 'allocation', 31)['lines']) !== 1)
+	{
+		throw new RuntimeException('Completed allocation edits must update their own multi-order totals only');
+	}
 	echo "Completed reservation PostgreSQL purchase lines: passed\n";
 }
 finally

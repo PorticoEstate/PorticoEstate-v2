@@ -671,6 +671,7 @@ JS;
 		$active_tab = 'completed_reservation';
 
 		$config = CreateObject('phpgwapi.config', 'booking')->read();
+		self::add_template_file('purchase_order_summary');
 
 		if (!empty($config['activate_application_articles']))
 		{
@@ -779,26 +780,14 @@ JS;
 				try
 				{
 					$db->transaction_begin();
-					$stmt = $db->prepare('SELECT export_file_id, exported FROM bb_completed_reservation WHERE id = :id FOR UPDATE');
-					$stmt->execute(array(':id' => $reservation['id']));
-					$locked = $stmt->fetch(PDO::FETCH_ASSOC);
-					if (!$locked || !empty($locked['export_file_id']))
-					{
-						throw new InvalidArgumentException('This reservation has already been exported.');
-					}
+					$locked = $this->bo->so->lock_for_order_update($reservation['id'], $reservation['reservation_type'], $reservation['reservation_id']);
 					$reservation['exported'] = $locked['exported'];
 					if (!empty($config['activate_application_articles']))
 					{
-						$sopurchase_order = createObject('booking.sopurchase_order');
-						$articles = createObject('booking.boarticle_mapping')->get_articles($_reservation['resources']);
-						$fixed_articles = array_column(array_filter($articles, static function ($article)
-						{
-							return isset($article['resource_id']);
-						}), 'id');
-						$total = $sopurchase_order->update_completed_reservation_lines(
+						$total = $this->bo->so->update_order_lines(
 							$reservation['application_id'], $reservation['reservation_type'], $reservation['reservation_id'],
-							(array)Sanitizer::get_var('selected_articles'), Sanitizer::get_var('order_snapshot', 'string', 'POST'),
-							$fixed_articles
+							$_reservation['resources'],
+							(array)Sanitizer::get_var('selected_articles'), Sanitizer::get_var('order_snapshot', 'string', 'POST')
 						);
 						if ($total !== null)
 						{
@@ -813,15 +802,7 @@ JS;
 						$_reservation['cost'] = $reservation['cost'];
 						createObject("booking.bo{$reservation['reservation_type']}")->update($_reservation);
 					}
-					if (!empty($locked['exported']))
-					{
-						$export_id = (int)$locked['exported'];
-						$db->query("SELECT id FROM bb_completed_reservation_export WHERE id = {$export_id} FOR UPDATE", __LINE__, __FILE__);
-						$db->query("UPDATE bb_completed_reservation_export SET
-							total_cost = (SELECT COALESCE(SUM(cost), 0) FROM bb_completed_reservation WHERE exported = {$export_id}),
-							total_items = (SELECT COUNT(*) FROM bb_completed_reservation WHERE exported = {$export_id} AND cost > 0)
-							WHERE id = {$export_id}", __LINE__, __FILE__);
-					}
+					$this->bo->so->refresh_export_totals($locked['exported']);
 					if (!$db->transaction_commit())
 					{
 						throw new RuntimeException('Transaction failed.');

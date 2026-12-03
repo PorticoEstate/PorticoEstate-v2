@@ -5,11 +5,13 @@ require __DIR__ . '/../src/modules/booking/inc/class.sopurchase_order.inc.php';
 
 class phpgw { public static function import_class($name) {} }
 class phpgwapi_bocommon {}
+class booking_socommon { protected $db; }
 function include_class(...$args) {}
 function lang($value) { return $value; }
 function get_phpgw_info($key) { return 'pure'; }
 function js_lang(...$keys) { return '{}'; }
 require __DIR__ . '/../src/modules/booking/inc/class.boarticle_mapping.inc.php';
+require __DIR__ . '/../src/modules/booking/inc/class.socompleted_reservation.inc.php';
 require __DIR__ . '/../src/modules/phpgwapi/inc/class.xmlhelper.inc.php';
 
 class ArticleHarness extends booking_boarticle_mapping
@@ -62,6 +64,59 @@ class PurchaseHarness extends booking_sopurchase_order
 	}
 }
 
+class CompletedLockStatement
+{
+	public function __construct(private CompletedLockDatabase $db, private string $sql) {}
+	public function execute(array $params): void { $this->db->params = $params; }
+	public function fetch(int $mode) { return $this->db->row; }
+}
+
+class CompletedLockDatabase
+{
+	public $row = ['export_file_id' => null, 'exported' => 42];
+	public array $params = [];
+	public array $queries = [];
+	public function prepare(string $sql): CompletedLockStatement
+	{
+		if (!str_contains($sql, 'FOR UPDATE') || !str_contains($sql, 'reservation_type = :type')
+			|| !str_contains($sql, 'reservation_id = :reservation_id'))
+		{
+			throw new RuntimeException('Reservation lock must match the source and lock the row');
+		}
+		return new CompletedLockStatement($this, $sql);
+	}
+	public function query(string $sql, ...$args): void { $this->queries[] = $sql; }
+}
+
+class CompletedLockHarness extends booking_socompleted_reservation
+{
+	public function __construct(public CompletedLockDatabase $fake) { $this->db = $fake; }
+}
+
+$lockDb = new CompletedLockDatabase();
+$completed = new CompletedLockHarness($lockDb);
+if ($completed->lock_for_order_update(20, 'event', 3)['exported'] !== 42
+	|| $lockDb->params !== [':id' => 20, ':type' => 'event', ':reservation_id' => 3])
+{
+	throw new RuntimeException('Editable completed reservation was not locked');
+}
+foreach ([false, ['export_file_id' => 123, 'exported' => 42]] as $lockedRow)
+{
+	$lockDb->row = $lockedRow;
+	try
+	{
+		$completed->lock_for_order_update(20, 'event', 3);
+		throw new RuntimeException('Missing or exported completed reservation was accepted');
+	}
+	catch (InvalidArgumentException $expected) {}
+}
+$completed->refresh_export_totals(42);
+if (count($lockDb->queries) !== 2 || !str_contains($lockDb->queries[0], 'FOR UPDATE')
+	|| !str_contains($lockDb->queries[1], 'SUM(cost)') || !str_contains($lockDb->queries[1], 'exported = 42'))
+{
+	throw new RuntimeException('Pending export totals were not recalculated under lock');
+}
+
 $lines = [
 	['line_id' => 101, 'order_id' => 10, 'article_mapping_id' => 948, 'parent_mapping_id' => 0,
 		'quantity' => 1.0, 'unit_price' => 900.0, 'tax_code' => 9, 'tax_percent' => 25,
@@ -85,6 +140,7 @@ $xsl->loadXML('<xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/X
 	xmlns:php="http://php.net/xsl" xmlns:func="http://exslt.org/functions"
 	xmlns:phpgw="http://www.phpgroupware.org" extension-element-prefixes="func">
 	<func:function name="phpgw:booking_customer_identifier_show"><xsl:param name="entity"/><xsl:param name="label"/><func:result select="\'\'"/></func:function>'
+	. file_get_contents(__DIR__ . '/../src/modules/booking/templates/base/purchase_order_summary.xsl')
 	. $fragment . '</xsl:stylesheet>');
 $processor = new XSLTProcessor();
 $processor->registerPHPFunctions(['lang', 'get_phpgw_info', 'js_lang', 'ucfirst']);
@@ -129,6 +185,38 @@ $xpath = new DOMXPath($html);
 if ($xpath->query('//*[@id="hospitality_orders_container"]')->length !== 1)
 {
 	throw new RuntimeException('Hospitality display must remain available when articles are disabled');
+}
+$eventXsl = file_get_contents(__DIR__ . '/../src/modules/booking/templates/base/event_edit.xsl');
+$label = strpos($eventXsl, '<label for="articles_container">');
+$start = strrpos(substr($eventXsl, 0, $label), '<div class="pure-control-group">');
+$end = strpos($eventXsl, '<div class="heading">', $label);
+if ($label === false || $start === false || $end === false)
+{
+	throw new RuntimeException('Event article controls not found');
+}
+$eventStylesheet = new DOMDocument();
+$eventStylesheet->loadXML('<xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:php="http://php.net/xsl">'
+	. file_get_contents(__DIR__ . '/../src/modules/booking/templates/base/purchase_order_summary.xsl')
+	. '<xsl:template match="data"><div>' . substr($eventXsl, $start, $end - $start) . '</div></xsl:template></xsl:stylesheet>');
+$eventProcessor = new XSLTProcessor();
+$eventProcessor->registerPHPFunctions(['lang', 'get_phpgw_info']);
+$eventProcessor->importStylesheet($eventStylesheet);
+foreach (['unprocessed', 'readonly', 'editable'] as $state)
+{
+	$event = ['articles' => $rows, 'article_total' => '1375.00'];
+	if ($state !== 'unprocessed') $event['completed_order_summary'] = 1;
+	if ($state === 'editable') $event['completed_order_editable'] = 1;
+	$xml = new DOMDocument();
+	$xml->loadXML(phpgwapi_xmlhelper::toXML(['data' => ['event' => $event]], 'PHPGW'));
+	$html = new DOMDocument();
+	$html->loadHTML($eventProcessor->transformToXML($xml), LIBXML_NOERROR | LIBXML_NOWARNING);
+	$xpath = new DOMXPath($html);
+	if (($xpath->query('//*[@id="hospitality_orders_container"]')->length === 0) !== ($state !== 'unprocessed')
+		|| ($xpath->query('//*[@id="articles_container"]//tbody/tr')->length === 3) !== ($state === 'readonly')
+		|| $xpath->query('//*[@id="articles_container"]')->length !== 1)
+	{
+		throw new RuntimeException('Event order display must follow the completed state');
+	}
 }
 $duplicate = $lines[0];
 $duplicate['line_id'] = 104;

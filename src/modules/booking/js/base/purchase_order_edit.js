@@ -27,7 +27,8 @@ function populateTableChkArticles(selection, resources, application_id, reservat
 			if (settings.url === url && (xhr.status < 200 || xhr.status >= 300
 				|| !xhr.responseJSON || !Array.isArray(xhr.responseJSON.data)))
 			{
-				$('#articles_container').text(lang['Unable to load articles']);
+				var message = lang['Unable to load articles'];
+				$('#articles_container').text(message && message.charAt(0) !== '!' ? message : 'Unable to load articles.');
 			}
 		});
 	}

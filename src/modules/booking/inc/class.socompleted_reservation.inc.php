@@ -95,6 +95,45 @@ class booking_socompleted_reservation extends booking_socommon
 		}
 	}
 
+	public function lock_for_order_update($id, $reservation_type, $reservation_id)
+	{
+		$stmt = $this->db->prepare('SELECT export_file_id, exported FROM bb_completed_reservation
+			WHERE id = :id AND reservation_type = :type AND reservation_id = :reservation_id FOR UPDATE');
+		$stmt->execute(array(':id' => $id, ':type' => $reservation_type, ':reservation_id' => $reservation_id));
+		$locked = $stmt->fetch(PDO::FETCH_ASSOC);
+		if (!$locked || !empty($locked['export_file_id']))
+		{
+			throw new InvalidArgumentException('This reservation has already been exported.');
+		}
+		return $locked;
+	}
+
+	public function refresh_export_totals($exported)
+	{
+		if (empty($exported))
+		{
+			return;
+		}
+		$export_id = (int)$exported;
+		$this->db->query("SELECT id FROM bb_completed_reservation_export WHERE id = {$export_id} FOR UPDATE", __LINE__, __FILE__);
+		$this->db->query("UPDATE bb_completed_reservation_export SET
+			total_cost = (SELECT COALESCE(SUM(cost), 0) FROM bb_completed_reservation WHERE exported = {$export_id}),
+			total_items = (SELECT COUNT(*) FROM bb_completed_reservation WHERE exported = {$export_id} AND cost > 0)
+			WHERE id = {$export_id}", __LINE__, __FILE__);
+	}
+
+	public function update_order_lines($application_id, $reservation_type, $reservation_id, $resources, $selected, $snapshot)
+	{
+		$articles = createObject('booking.boarticle_mapping')->get_articles($resources);
+		$fixed_articles = array_column(array_filter($articles, static function ($article)
+		{
+			return isset($article['resource_id']);
+		}), 'id');
+		return createObject('booking.sopurchase_order')->update_completed_reservation_lines(
+			$application_id, $reservation_type, $reservation_id, $selected, $snapshot, $fixed_articles
+		);
+	}
+
 	public function get_customer_types()
 	{
 		return self::$customerTypes;

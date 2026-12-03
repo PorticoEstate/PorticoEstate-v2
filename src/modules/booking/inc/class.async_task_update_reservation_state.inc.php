@@ -148,11 +148,26 @@ class booking_async_task_update_reservation_state extends booking_async_task
 						  AND p.payment_method_id = 1
 						  AND p.status NOT IN ('voided', 'refunded')
 					)
-				  )
-				ORDER BY ho.id, ol.id";
+				  )";
+
+		$params = [':application_id' => $application_id];
+		if ($reservation_type === 'allocation')
+		{
+			// Serving times are UTC; allocation ranges are Europe/Oslo wall-clock times.
+			$sql .= " AND :reservation_id = (
+				SELECT a.id
+				FROM bb_allocation a
+				WHERE a.application_id = ho.application_id AND (a.active != 0 OR a.completed = 1)
+				ORDER BY CASE WHEN (ho.serving_time_iso AT TIME ZONE 'UTC' AT TIME ZONE 'Europe/Oslo')
+					BETWEEN a.from_ AND a.to_ THEN 0 ELSE 1 END, a.from_, a.id
+				LIMIT 1
+			)";
+			$params[':reservation_id'] = $reservation_id;
+		}
+		$sql .= " ORDER BY ho.id, ol.id";
 
 		$stmt = $db->prepare($sql);
-		$stmt->execute([':application_id' => $application_id]);
+		$stmt->execute($params);
 		$rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
 		if (empty($rows))

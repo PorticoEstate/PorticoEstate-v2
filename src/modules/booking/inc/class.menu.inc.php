@@ -71,6 +71,11 @@ class booking_menu
 						'image' => array('property', 'project_request'),
 						'icon' => 'fas fa-2x fa-file-alt'
 					),
+					'bulk_assign' => array(
+						'text' => lang('bulk update assigned'),
+						'url' => phpgw::link('/index.php', array('menuaction' => 'booking.uiapplication.bulk_assign')),
+						'image' => array('property', 'project_request'),
+					),
 					'allocations' => array(
 						'text' => lang('Allocations'),
 						'url' => phpgw::link('/index.php', array('menuaction' => 'booking.uiallocation.index')),
@@ -316,6 +321,10 @@ class booking_menu
 				)
 			),
 		);
+		if (!$acl->check('.application', ACL_EDIT, 'booking'))
+		{
+			unset($menus['navigation']['applications']['children']['bulk_assign']);
+		}
 		if (isset($userSettings['apps']['admin']))
 		{
 			$menus['navigation']['settings'] = array(

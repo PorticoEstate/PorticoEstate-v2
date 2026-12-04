@@ -9,6 +9,7 @@ use App\modules\phpgwapi\security\Acl;
 use App\modules\bookingfrontend\helpers\UserHelper;
 use App\modules\phpgwapi\models\ServerSettings;
 use App\modules\booking\services\EmailService;
+use App\modules\booking\repositories\ApplicationRepository;
 
 
 phpgw::import_class('booking.uicommon');
@@ -30,6 +31,7 @@ class booking_uiapplication extends booking_uicommon
 	public $public_functions	 = array(
 		'index'						 => true,
 		'query'						 => true,
+		'bulk_assign'				 => true,
 		'add'						 => true,
 		'confirm'					 => true,
 		'show'						 => true,
@@ -574,6 +576,103 @@ class booking_uiapplication extends booking_uicommon
 			);
 		}
 		return $filters;
+	}
+
+	private function bulk_assign_text($key, $value = '')
+	{
+		$text = lang($key, $value);
+		return strpos($text, '!') === 0 ? str_replace('%1', (string)$value, $key) : $text;
+	}
+
+	public function bulk_assign()
+	{
+		if (!$this->acl_edit)
+		{
+			phpgw::no_access();
+		}
+
+		self::set_active_menu('booking::applications::bulk_assign');
+		$repo = new ApplicationRepository();
+		$from = Sanitizer::get_var('from', 'int', 'REQUEST', 0);
+		if (!is_int($from) || $from < 0)
+		{
+			phpgw::no_access();
+		}
+		$users = $repo->fetchBulkAssignmentTargets();
+		$target_ids = array_column($users, 'id');
+
+		if ($_SERVER['REQUEST_METHOD'] === 'POST')
+		{
+			$token = Sanitizer::get_var('token', 'string', 'POST', '');
+			if (!is_string($token) || empty($_SESSION['booking_bulk_assign_token']) || !hash_equals($_SESSION['booking_bulk_assign_token'], $token))
+			{
+				phpgw::no_access();
+			}
+
+			$to = Sanitizer::get_var('to', 'int', 'POST', 0);
+			$ids_json = Sanitizer::get_var('application_ids', 'string', 'POST', '');
+			$ids = is_string($ids_json) ? json_decode($ids_json, true) : null;
+			if (!$from || !is_int($to) || !$to || $from == $to || !in_array($to, $target_ids) || !is_array($ids) || !$ids
+				|| array_filter($ids, static function ($id) { return !is_int($id) || $id <= 0; }))
+			{
+				Cache::message_set($this->bulk_assign_text('Please select applications and a different case officer'), 'error');
+			}
+			else
+			{
+				$ids = array_values(array_unique($ids));
+				$target = $repo->fetchAccountName($to);
+				try
+				{
+					if ($target === null)
+					{
+						throw new \RuntimeException('Target account no longer exists');
+					}
+					$repo->bulkReassignCaseOfficer($ids, $from, $to, $this->current_account_fullname(),
+						Sanitizer::clean_html(sprintf(lang("User '%s' was assigned"), $target)));
+					Cache::message_set($this->bulk_assign_text('%1 applications updated', count($ids)));
+					self::redirect(array('menuaction' => 'booking.uiapplication.bulk_assign', 'from' => $from));
+					return;
+				}
+				catch (\RuntimeException $e)
+				{
+					error_log('Bulk application reassignment failed: ' . $e->getMessage());
+					Cache::message_set($this->bulk_assign_text('The applications could not be updated. Please reload and try again.'), 'error');
+				}
+			}
+		}
+
+		if (empty($_SESSION['booking_bulk_assign_token']))
+		{
+			$_SESSION['booking_bulk_assign_token'] = bin2hex(random_bytes(32));
+		}
+		$from_users = $this->bo->so->get_user_list();
+		foreach ($from_users as &$user)
+		{
+			$user['selected'] = $user['id'] == $from ? 1 : 0;
+		}
+		unset($user);
+
+		$applications = $from ? $repo->fetchApplicationsForCaseOfficer($from) : array();
+		foreach ($applications as &$application)
+		{
+			$application['link'] = phpgw::link('/index.php', array('menuaction' => 'booking.uiapplication.show', 'id' => $application['id']));
+			$application['status'] = lang($application['status']);
+		}
+		unset($application);
+
+		Settings::getInstance()->update('flags', ['app_header' => lang('booking') . ' :: ' . $this->bulk_assign_text('bulk update assigned')]);
+		phpgwapi_jquery::load_widget('select2');
+		self::add_javascript('booking', 'base', 'application_bulk_assign.js');
+		self::render_template_xsl('application_bulk_assign', array(
+			'form_action' => self::link(array('menuaction' => 'booking.uiapplication.bulk_assign')),
+			'filter_action' => phpgw::link('/index.php'),
+			'from' => $from,
+			'from_users' => array('user' => $from_users),
+			'target_users' => array('user' => $users),
+			'applications' => array('application' => $applications),
+			'selection_help' => $this->bulk_assign_text('Only selected applications are updated; status is unchanged'),
+			'token' => $_SESSION['booking_bulk_assign_token'],
+		));
 	}
 
 	public function index()

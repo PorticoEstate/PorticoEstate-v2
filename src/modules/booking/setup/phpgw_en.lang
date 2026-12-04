@@ -2,8 +2,13 @@
 %1 already rejected	booking	en	%1 already rejected
 %1 archived as accepted	booking	en	%1 archived as accepted
 %1 archived as rejected	booking	en	%1 archived as rejected
+%1 applications updated	booking	en	%1 applications updated
 %1 e-mails were not sent successfully	booking	en	%1 e-mails were not sent successfully
 %1 e-mails were sent successfully	booking	en	%1 e-mails were sent successfully
+bulk update assigned	booking	en	Bulk reassignment
+Only selected applications are updated; status is unchanged	booking	en	Only selected applications are updated; status is unchanged.
+Please select applications and a different case officer	booking	en	Please select applications and a different case officer.
+The applications could not be updated. Please reload and try again.	booking	en	The applications could not be updated. Please reload and try again.
 - Actions -	booking	en	- actions -
 - Created -	booking	en	- created -
 -- select a building --	booking	en	-- select a building --

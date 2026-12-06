@@ -14,7 +14,8 @@
  *   `nif` (NIF's official venue matches, with NIF_CLIENT_ID, NIF_CLIENT_SECRET and optionally NIF_SCOPE,
  *   NIF_DATA_BASE_URL, NIF_VENUE_MATCHES_PATH, NIF_CACHE_TTL_S). A source that cannot run logs one line and
  *   answers every linked venue as unavailable; see external-matches-source.ts and nif-venue-matches.ts.
- * - EXTERNAL_MATCHES_TEST_UPSTREAM_ORIGIN points the fetch at a stub, honoured only outside production.
+ * - EXTERNAL_MATCHES_TEST_UPSTREAM_ORIGIN points the fetch at a stub, honoured only when NODE_ENV is
+ *   development or test; any other NODE_ENV, unset included, counts as production.
  */
 import {NextRequest, NextResponse} from 'next/server';
 import {DateTime} from 'luxon';

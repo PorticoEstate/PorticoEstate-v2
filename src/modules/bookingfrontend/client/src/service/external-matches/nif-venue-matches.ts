@@ -209,7 +209,7 @@ export function buildVenueMatchesUrl(origin: string, path: string, venueUnitId: 
 }
 
 export interface NifConfig {
-	/** One of NIF_ENVIRONMENTS' data hosts, or the test seam's stub outside production. */
+	/** One of NIF_ENVIRONMENTS' data hosts, or the test seam's stub when NODE_ENV is development or test. */
 	dataOrigin: string;
 	tokenUrl: string;
 	path: string;
@@ -243,7 +243,9 @@ function credential(value: string | undefined): string | null {
  * - NIF_DATA_BASE_URL may only be one of NIF_ENVIRONMENTS' hosts (default https://data.nif.no), and the token
  *   endpoint is the one that belongs to it: the client secret is never sent anywhere else.
  * - EXTERNAL_MATCHES_TEST_UPSTREAM_ORIGIN points both at a stub (data at its origin, the token at
- *   <origin>/connect/token), honoured only outside production, as for handball.no.
+ *   <origin>/connect/token), honoured only when NODE_ENV is `development` or `test`, as for handball.no. Any
+ *   other NODE_ENV, unset included, counts as production: a server started without one never sends the client
+ *   secret to a stub.
  */
 export function resolveNifConfig(env: NifEnv): { config: NifConfig } | { error: string } {
 	const clientId = credential(env.NIF_CLIENT_ID);
@@ -274,7 +276,7 @@ export function resolveNifConfig(env: NifEnv): { config: NifConfig } | { error: 
 		return {error: `NIF_DATA_BASE_URL is not one of ${[...NIF_ENVIRONMENTS.keys()].join(', ')}`};
 	}
 	const override = env.EXTERNAL_MATCHES_TEST_UPSTREAM_ORIGIN;
-	if (env.NODE_ENV !== 'production' && override) {
+	if ((env.NODE_ENV === 'development' || env.NODE_ENV === 'test') && override) {
 		let stub: URL | null;
 		try {
 			stub = new URL(override);

@@ -304,16 +304,35 @@ describe('resolveNifConfig', () => {
 		}
 	});
 
-	test('the test seam points data and token at a stub outside production', () => {
-		const {config} = resolveNifConfig(env({NODE_ENV: 'development', EXTERNAL_MATCHES_TEST_UPSTREAM_ORIGIN: 'http://127.0.0.1:1234/x'}));
-		assert.equal(config.dataOrigin, 'http://127.0.0.1:1234');
-		assert.equal(config.tokenUrl, 'http://127.0.0.1:1234/connect/token');
+	test('under development or test the seam points data and token at a stub', () => {
+		for (const nodeEnv of ['development', 'test']) {
+			const {config} = resolveNifConfig(env({NODE_ENV: nodeEnv, EXTERNAL_MATCHES_TEST_UPSTREAM_ORIGIN: 'http://127.0.0.1:1234/x'}));
+			assert.equal(config.dataOrigin, 'http://127.0.0.1:1234', nodeEnv);
+			assert.equal(config.tokenUrl, 'http://127.0.0.1:1234/connect/token', nodeEnv);
+		}
 	});
 
 	test('production never honours the test seam', () => {
 		const {config} = resolveNifConfig(env({NODE_ENV: 'production', EXTERNAL_MATCHES_TEST_UPSTREAM_ORIGIN: 'http://127.0.0.1:1234'}));
 		assert.equal(config.dataOrigin, 'https://data.nif.no');
 		assert.equal(config.tokenUrl, 'https://id.nif.no/connect/token');
+	});
+
+	test('an unset NODE_ENV counts as production: data and token stay on NIF\'s hosts', () => {
+		const unset = env({EXTERNAL_MATCHES_TEST_UPSTREAM_ORIGIN: 'http://127.0.0.1:1234'});
+		delete unset.NODE_ENV;
+		assert.equal('NODE_ENV' in unset, false);
+		const {config} = resolveNifConfig(unset);
+		assert.equal(config.dataOrigin, 'https://data.nif.no');
+		assert.equal(config.tokenUrl, 'https://id.nif.no/connect/token');
+	});
+
+	test('any NODE_ENV other than development or test counts as production', () => {
+		for (const nodeEnv of ['', 'staging', 'prod', 'Development', ' development']) {
+			const {config} = resolveNifConfig(env({NODE_ENV: nodeEnv, EXTERNAL_MATCHES_TEST_UPSTREAM_ORIGIN: 'http://127.0.0.1:1234'}));
+			assert.equal(config.tokenUrl, 'https://id.nif.no/connect/token', JSON.stringify(nodeEnv));
+			assert.equal(config.dataOrigin, 'https://data.nif.no', JSON.stringify(nodeEnv));
+		}
 	});
 
 	test('an unusable seam is an error, never a fall-through to NIF', () => {

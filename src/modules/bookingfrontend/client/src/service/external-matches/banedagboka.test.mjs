@@ -197,8 +197,17 @@ describe('buildUpstreamUrl and resolveUpstreamOrigin', () => {
 	test('production always uses the live origin', () => {
 		assert.equal(resolveUpstreamOrigin('production', 'http://127.0.0.1:1234'), BANEDAGBOKA_ORIGIN);
 	});
-	test('outside production the test seam is honoured', () => {
+	test('an unset NODE_ENV counts as production: the test seam is ignored', () => {
+		assert.equal(resolveUpstreamOrigin(undefined, 'http://127.0.0.1:1234'), BANEDAGBOKA_ORIGIN);
+	});
+	test('any NODE_ENV other than development or test counts as production', () => {
+		for (const nodeEnv of ['', 'staging', 'prod', 'Development', ' development']) {
+			assert.equal(resolveUpstreamOrigin(nodeEnv, 'http://127.0.0.1:1234'), BANEDAGBOKA_ORIGIN, JSON.stringify(nodeEnv));
+		}
+	});
+	test('under development or test the test seam is honoured', () => {
 		assert.equal(resolveUpstreamOrigin('development', 'http://127.0.0.1:1234/x'), 'http://127.0.0.1:1234');
+		assert.equal(resolveUpstreamOrigin('test', 'http://127.0.0.1:1234/x'), 'http://127.0.0.1:1234');
 		assert.equal(resolveUpstreamOrigin('development', undefined), BANEDAGBOKA_ORIGIN);
 	});
 	test('an unusable override never falls through to the live origin', () => {

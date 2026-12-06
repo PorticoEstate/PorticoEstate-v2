@@ -20,7 +20,7 @@ import {DateTime} from 'luxon';
 
 const OSLO_ZONE = 'Europe/Oslo';
 
-/** The live upstream. The route may replace it with a stub origin outside production (a test seam). */
+/** The live upstream. Under `next dev` or a test run the route may replace it with a stub origin (a test seam). */
 export const BANEDAGBOKA_ORIGIN = 'https://www.handball.no';
 const BANEDAGBOKA_PATH = '/api/AjaxData/SortedMatchesReservationsForVenue';
 /** A generic User-Agent: no product, installation or municipality name. */
@@ -208,11 +208,13 @@ export function buildUpstreamUrl(origin: string, venueUnitId: number, monday: st
 }
 
 /**
- * The origin to call: the live one, or — only when not in production — a stub given by the test seam.
+ * The origin to call: the live one, or a stub given by the test seam, honoured only when NODE_ENV is
+ * `development` or `test`. Any other NODE_ENV, unset included, counts as production, so a server started
+ * without one never follows the seam. The NIF source applies the same rule (resolveNifConfig).
  * Returns null for an unusable override, so a misconfigured test never falls through to the live upstream.
  */
 export function resolveUpstreamOrigin(nodeEnv: string | undefined, override: string | undefined): string | null {
-	if (nodeEnv === 'production' || !override) {
+	if ((nodeEnv !== 'development' && nodeEnv !== 'test') || !override) {
 		return BANEDAGBOKA_ORIGIN;
 	}
 	try {

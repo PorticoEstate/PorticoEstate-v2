@@ -23,6 +23,14 @@ https://localhost {
 		}
 	}
 
+	@legacy_root {
+		expression `'{$PORTICO_LEGACY_PREFIX}' == '/'`
+		not path {$PORTICO_PROXY_PREFIX} {$PORTICO_PROXY_PREFIX}/*
+	}
+	handle @legacy_root {
+		redir * {$PORTICO_PROXY_PREFIX}{uri} 307
+	}
+
 	@legacy {
 		path {$PORTICO_LEGACY_PREFIX} {$PORTICO_LEGACY_PREFIX}/*
 		not path {$PORTICO_PROXY_PREFIX} {$PORTICO_PROXY_PREFIX}/*

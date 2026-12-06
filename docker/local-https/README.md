@@ -57,8 +57,10 @@ Set `PORTICO_PROXY_PREFIX` before starting Compose to change the prefix; it must
 begin with `/` and must not end with `/`. Recreate the proxy after changing it.
 The proxy redirects URLs under the application's existing `/portico` prefix to
 the public prefix, including form submissions. If the application's existing
-prefix differs, set `PORTICO_LEGACY_PREFIX` to match it (also beginning with `/`
-and without a trailing `/`).
+prefix differs, set `PORTICO_LEGACY_PREFIX` to match it. Use `/` for an
+application that generates root-relative URLs; this redirects **all** paths
+outside the public prefix, so it is unsuitable when other applications share the
+same hostname. Other legacy prefixes must begin with `/` and not end with `/`.
 
 This only changes proxy routing, not application-generated URLs. A working
 prefixed deployment also requires matching application public URL, authentication

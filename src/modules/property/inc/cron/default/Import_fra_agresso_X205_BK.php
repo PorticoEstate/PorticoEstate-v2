@@ -40,7 +40,6 @@ use League\Flysystem\Filesystem;
 use League\Flysystem\Ftp\FtpAdapter;
 use League\Flysystem\Ftp\FtpConnectionOptions;
 use League\Flysystem\FilesystemException;
-use League\Flysystem\UnableToDeleteFile;
 use App\modules\phpgwapi\services\Cache;
 
 
@@ -266,9 +265,9 @@ class Import_fra_agresso_X205_BK extends property_cron_parent
 								$filesystem->delete("arkiv/{$file_name}");
 								echo "Deleted duplicate File remote: {$directory_remote}/arkiv/{$file_name}<br/>";
 							}
-							catch (FilesystemException | UnableToDeleteFile $exception)
+							catch (FilesystemException $exception)
 							{
-								// handle the error
+								$this->receipt['error'][] = array('msg' => $exception->getMessage());
 							}
 						}
 
@@ -277,7 +276,7 @@ class Import_fra_agresso_X205_BK extends property_cron_parent
 							$filesystem->move($file_remote, "arkiv/{$file_name}");
 							echo "File remote: {$file_remote} was moved to remote: {$directory_remote}/arkiv/{$file_name}<br/>";
 						}
-						catch (FilesystemException | UnableToDeleteFile $exception)
+						catch (FilesystemException $exception)
 						{
 							// handle the error
 							echo "ERROR! File remote: {$file_remote} failed to move to remote: {$directory_remote}/arkiv/{$file_name}<br/>";

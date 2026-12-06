@@ -38,6 +38,7 @@ use App\modules\phpgwapi\services\Settings;
 use App\modules\phpgwapi\controllers\Locations;
 
 use League\Flysystem\Filesystem;
+use League\Flysystem\FilesystemException;
 use League\Flysystem\PhpseclibV3\SftpConnectionProvider;
 use League\Flysystem\PhpseclibV3\SftpAdapter;
 use League\Flysystem\UnixVisibility\PortableVisibilityConverter;
@@ -1155,7 +1156,7 @@ class export_conv
 						$connection->write(basename($Filnavn), $data_to_send);
 						$transfer_ok = true;
 					}
-					catch (FilesystemException | UnableToWriteFile $exception)
+					catch (FilesystemException $exception)
 					{
 						// handle the error
 						$transfer_ok = false;

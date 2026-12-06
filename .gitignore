@@ -18,6 +18,7 @@ Dockerfile.local
 *.local
 structure.txt
 docker-compose.override.yml
+/docker/local-https/Caddyfile
 
 # .env* (not just .env): backups like .env.bak carry the same plaintext SMTP
 # password and were showing up in `git status`, one `git add -A` from being committed.
@@ -49,3 +50,4 @@ test_scripts/
 !/storage/emails/.gitkeep
 /dmail/node_modules/
 /dmail/dist/
+portico-local-ca.crt

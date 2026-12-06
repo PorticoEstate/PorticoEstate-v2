@@ -1,0 +1,38 @@
+https://localhost {
+	tls internal
+
+	redir {$PORTICO_PROXY_PREFIX} {$PORTICO_PROXY_PREFIX}/ 308
+	handle_path {$PORTICO_PROXY_PREFIX}/* {
+		reverse_proxy slim:80 {
+			header_up X-Forwarded-Prefix {$PORTICO_PROXY_PREFIX}
+			header_down Location "^/([^/].*)?$" "{$PORTICO_PROXY_PREFIX}/$1"
+
+			@already_prefixed {
+				header Location {$PORTICO_PROXY_PREFIX}
+				header Location {$PORTICO_PROXY_PREFIX}/*
+				header Location {$PORTICO_PROXY_PREFIX}?*
+				header Location {$PORTICO_PROXY_PREFIX}#*
+			}
+			handle_response @already_prefixed {
+				header {
+					Location "{rp.header.Location}"
+					defer
+				}
+				copy_response
+			}
+		}
+	}
+
+	@legacy {
+		path {$PORTICO_LEGACY_PREFIX} {$PORTICO_LEGACY_PREFIX}/*
+		not path {$PORTICO_PROXY_PREFIX} {$PORTICO_PROXY_PREFIX}/*
+	}
+	handle @legacy {
+		route {
+			uri strip_prefix {$PORTICO_LEGACY_PREFIX}
+			redir * {$PORTICO_PROXY_PREFIX}{uri} 307
+		}
+	}
+
+	respond 404
+}

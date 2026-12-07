@@ -1,5 +1,5 @@
-// Unit tests for a match tile's rows fitted into the tile, so that none is drawn past its bottom (part of GH issue
-// 1583). The browser check is the draw calls themselves; these tests hold the arithmetic and the scope.
+// Unit tests for the rows of a calendar tile fitted into the tile, so that none is drawn past its bottom, for every
+// event type. The browser check is the draw calls themselves; these tests hold the arithmetic and the scope.
 // Run: yarn test:unit
 import {test, describe} from 'node:test';
 import assert from 'node:assert/strict';
@@ -9,7 +9,6 @@ import {
 	resourceRowNeed,
 	RESOURCE_COMPONENTS,
 	RESOURCE_LIST_ROW_HEIGHT,
-	ROW_FIT_EVENT_TYPES,
 	TEXT_ROW_HEIGHT,
 } from './rowFit.ts';
 import {layoutSlotsForEvent} from './eventTypeComponents.ts';
@@ -38,24 +37,42 @@ function layoutTiers() {
 
 const TIERS = layoutTiers();
 const VERTICAL = TIERS.filter(tier => !tier.horizontal);
+const tier = name => TIERS.find(candidate => candidate.name === name);
 const DIAMETER = CIRCLE_RADIUS * 2;
 // The tallest height the large tier is tried at.
 const TALLEST = 320;
 
-const componentsFor = (tier, eventType) => layoutSlotsForEvent(tier.components, eventType, tier.name).map(slot => slot.component);
-const heightsOf = tier => Array.from({length: Math.min(tier.max, TALLEST) - tier.min + 1}, (_, i) => tier.min + i);
-const fit = (tier, eventType, height, resourceCount) => fittedRowHeights({
-	eventType, components: componentsFor(tier, eventType), horizontal: tier.horizontal, height, resourceCount, circleDiameter: DIAMETER,
-});
+/**
+ * The tiles as the renderers see them: the event type picks the components (a match's label and teams), and whether
+ * the organizer row has anything to draw (only an event with an organizer does; a booking or an allocation never).
+ */
+const TILES = [
+	{name: 'a booking', eventType: 'booking', organizer: false},
+	{name: 'an allocation', eventType: 'allocation', organizer: false},
+	{name: 'an event with an organizer', eventType: 'event', organizer: true},
+	{name: 'an event without one', eventType: 'event', organizer: false},
+	{name: 'a match', eventType: 'external_match', organizer: false},
+];
+
+const componentsFor = (layout, tile) => layoutSlotsForEvent(layout.components, tile.eventType, layout.name).map(slot => slot.component);
+const drawnFor = (components, tile) => components.map(component => component !== 'organizer' || tile.organizer);
+const heightsOf = layout => Array.from({length: Math.min(layout.max, TALLEST) - layout.min + 1}, (_, i) => layout.min + i);
+const fit = (layout, tile, height, resourceCount) => {
+	const components = componentsFor(layout, tile);
+	return fittedRowHeights({
+		components, drawn: drawnFor(components, tile), horizontal: layout.horizontal, height, resourceCount, circleDiameter: DIAMETER,
+	});
+};
 
 /**
  * The rows of a vertical layout as the renderers draw them, given each row's maxHeight (undefined: none). A text row
- * is min(available, maxHeight, 24) high with its text centred in it. The circles are centred in min(available, 24,
- * maxHeight) (the circles' props carry maxHeight 24). The resource list draws lines of 24px while more than 20px
- * are left: as many resources as fit, the last line given to «+N» when two or more fit and not all do, and a «+N»
- * line under the one resource that fits when not all do. Returns each row's drawn top and bottom.
+ * with something to draw is min(available, maxHeight, 24) high with its text centred in it; one with nothing to draw
+ * advances by nothing. The circles are centred in min(available, 24, maxHeight) (the circles' props carry maxHeight
+ * 24). The resource list draws lines of 24px while more than 20px are left: as many resources as fit, the last line
+ * given to «+N» when two or more fit and not all do, and a «+N» line under the one resource that fits when not all
+ * do; a list line counts whole. Returns each row's drawn top and bottom.
  */
-function drawnRows(components, height, caps, resourceCount) {
+function drawnRows(components, drawn, height, caps, resourceCount) {
 	let y = 0;
 	return components.map((component, index) => {
 		const available = height - y;
@@ -81,6 +98,9 @@ function drawnRows(components, height, caps, resourceCount) {
 			y += row.height;
 			return row;
 		}
+		if (!drawn[index]) {
+			return {component, top: y, bottom: y, height: 0, empty: true};
+		}
 		const rowHeight = Math.min(available, cap, TEXT_ROW_HEIGHT);
 		const row = {component, top: y, bottom: y + rowHeight, height: rowHeight};
 		y += rowHeight;
@@ -89,6 +109,11 @@ function drawnRows(components, height, caps, resourceCount) {
 }
 /** The lowest point any row is drawn to. */
 const drawnBottom = rows => Math.max(...rows.map(row => row.bottom));
+const rowsOf = (layout, tile, height, caps, resourceCount) => {
+	const components = componentsFor(layout, tile);
+	return drawnRows(components, drawnFor(components, tile), height, caps, resourceCount);
+};
+const range = (from, to) => Array.from({length: to - from + 1}, (_, i) => from + i);
 
 describe('the constants and the layouts are the renderers\' and LAYOUT_RULES\'', () => {
 	test('a text row is 24px, the text renderers\' default height', () => {
@@ -105,8 +130,24 @@ describe('the constants and the layouts are the renderers\' and LAYOUT_RULES\'',
 		assert.match(source('./renderers/resourceCirclesRenderer.ts'), /const defaultHeight = Math\.max\(24, \(circleRadius \* 2\) \+ 10\);/);
 		assert.ok(DIAMETER + 10 <= 24);
 	});
+	test('the renderers that can have nothing to draw say so, and the hook asks them', () => {
+		assert.match(source('./renderers/organizerRenderer.ts'), /hasContent: \(props\) => hasOrganizer\(props\?\.eventData\),/);
+		assert.match(source('./renderers/organizerRenderer.ts'), /if \(!hasOrganizer\(eventData\)\) \{/);
+		assert.match(source('./renderers/matchLabelRenderer.ts'), /hasContent: \(props\) => !!props\?\.text,/);
+		assert.match(source('./renderers/resourceCirclesRenderer.ts'), /hasContent: \(props\) => !!props\?\.resources\?\.length,/);
+		assert.match(source('./renderers/resourceListRenderer.ts'), /hasContent: \(props\) => !!props\?\.resources\?\.length,/);
+		assert.match(source('./useCanvasRender.ts'), /drawn: slots\.map\(slot => componentRegistry\.get\(slot\.component\)\?\.hasContent\?\.\(layoutPropsFor\(slot\)\) \?\? true\),/);
+	});
+	// The hook cannot be loaded here (React, extensionless imports), so its wiring is read from its source.
+	test('the hook fits every tile, whatever its event type, and gives each row its fitted height', () => {
+		const hook = source('./useCanvasRender.ts');
+		assert.match(hook, /const rowHeights = fittedRowHeights\(\{\n\s+components,\n/);
+		assert.doesNotMatch(hook.slice(hook.indexOf('const rowHeights'), hook.indexOf('// Process components in order')), /extendedProps\.type/);
+		assert.match(hook, /return \{ \.\.\.merged, maxHeight: Math\.min\(merged\.maxHeight \?\? rowHeight, rowHeight\) \};/);
+		assert.match(hook, /propsFor\(slots\[i\], i\),\n\s+currentX,/);
+	});
 	test('the tiers read from utils.ts are the five known ones, and only minimal is horizontal', () => {
-		assert.deepEqual(TIERS.map(tier => [tier.name, tier.min, tier.max, tier.horizontal]), [
+		assert.deepEqual(TIERS.map(layout => [layout.name, layout.min, layout.max, layout.horizontal]), [
 			['minimal', 0, 30, true],
 			['short', 31, 50, false],
 			['medium', 51, 80, false],
@@ -114,126 +155,137 @@ describe('the constants and the layouts are the renderers\' and LAYOUT_RULES\'',
 			['large', 107, Infinity, false],
 		]);
 	});
-	test('every layout draws the resources in its last row and only there, for a match and for a booking', () => {
-		for (const tier of TIERS) {
-			for (const eventType of ['external_match', 'booking']) {
-				const components = componentsFor(tier, eventType);
-				assert.ok(RESOURCE_COMPONENTS.includes(components.at(-1)), `${eventType} ${tier.name}`);
-				assert.ok(components.slice(0, -1).every(component => !RESOURCE_COMPONENTS.includes(component)), `${eventType} ${tier.name}`);
+	test('every layout draws the resources in its last row and only there, for every tile', () => {
+		for (const layout of TIERS) {
+			for (const tile of TILES) {
+				const components = componentsFor(layout, tile);
+				assert.ok(RESOURCE_COMPONENTS.includes(components.at(-1)), `${tile.name} ${layout.name}`);
+				assert.ok(components.slice(0, -1).every(component => !RESOURCE_COMPONENTS.includes(component)), `${tile.name} ${layout.name}`);
 			}
 		}
 	});
 });
 
 describe('the clip, as the layout draws today (the failing arm)', () => {
-	// The heights at which a match's last row is drawn past the bottom without fitting, with two resources.
-	const clipped = tier => heightsOf(tier).filter(height => drawnBottom(drawnRows(componentsFor(tier, 'external_match'), height, undefined, 2)) > height);
-	const range = (from, to) => Array.from({length: to - from + 1}, (_, i) => from + i);
+	// The heights at which the last row is drawn past the bottom without fitting, with two resources.
+	const clipped = (layout, tile) => heightsOf(layout).filter(height => drawnBottom(rowsOf(layout, tile, height, undefined, 2)) > height);
 
-	// A resource list line counts whole (24px): its «+N» text ends some 8px above the line's end.
-	test('short from 31 to 37px, medium from 51 to 61px, standard from 81 to 85px, large from 107 to 119px', () => {
-		assert.deepEqual(clipped(VERTICAL.find(tier => tier.name === 'short')), range(31, 37));
-		assert.deepEqual(clipped(VERTICAL.find(tier => tier.name === 'medium')), range(51, 61));
-		assert.deepEqual(clipped(VERTICAL.find(tier => tier.name === 'standard')), range(81, 85));
-		assert.deepEqual(clipped(VERTICAL.find(tier => tier.name === 'large')), range(107, 119));
+	test('a booking or an allocation: short from 31 to 37px and medium from 51 to 61px; standard and large fit', () => {
+		for (const tile of TILES.filter(candidate => !candidate.organizer && candidate.eventType !== 'external_match')) {
+			assert.deepEqual(clipped(tier('short'), tile), range(31, 37), tile.name);
+			assert.deepEqual(clipped(tier('medium'), tile), range(51, 61), tile.name);
+			assert.deepEqual(clipped(tier('standard'), tile), [], tile.name);
+			assert.deepEqual(clipped(tier('large'), tile), [], tile.name);
+		}
 	});
-	test('the 12 Dec match (medium, 55px canvas, two resources) draws its circles at y 52 ± 7, 4px past the bottom', () => {
-		const rows = drawnRows(['time', 'title', 'resourceCircles'], 55, undefined, 2);
-		assert.deepEqual(rows.at(-1), {component: 'resourceCircles', top: 45, bottom: 59, height: 7});
+	// A resource list line counts whole (24px): its «+N» text ends some 8px above the line's end.
+	test('an event with an organizer, and a match with its label: also standard from 81 to 85px and large from 107 to 119px', () => {
+		for (const tile of TILES.filter(candidate => candidate.organizer || candidate.eventType === 'external_match')) {
+			assert.deepEqual(clipped(tier('short'), tile), range(31, 37), tile.name);
+			assert.deepEqual(clipped(tier('medium'), tile), range(51, 61), tile.name);
+			assert.deepEqual(clipped(tier('standard'), tile), range(81, 85), tile.name);
+			assert.deepEqual(clipped(tier('large'), tile), range(107, 119), tile.name);
+		}
+	});
+	test('a 70-minute allocation (medium, 55px canvas, two resources) draws its circles at y 52 ± 7, 4px past the bottom', () => {
+		assert.deepEqual(rowsOf(tier('medium'), TILES[1], 55, undefined, 2).at(-1), {component: 'resourceCircles', top: 45, bottom: 59, height: 7});
 	});
 });
 
-describe('a match\'s rows fitted into the tile', () => {
+describe('the rows fitted into the tile, for every event type', () => {
 	test('no row is drawn past the bottom, at every height of every vertical tier, with 0 to 6 resources', () => {
-		for (const tier of VERTICAL) {
-			for (const height of heightsOf(tier)) {
-				for (let resources = 0; resources <= 6; resources++) {
-					const components = componentsFor(tier, 'external_match');
-					const rows = drawnRows(components, height, fit(tier, 'external_match', height, resources), resources);
-					assert.ok(drawnBottom(rows) <= height, `${tier.name} ${height}px, ${resources} resources: drawn to ${drawnBottom(rows)}`);
+		for (const tile of TILES) {
+			for (const layout of VERTICAL) {
+				for (const height of heightsOf(layout)) {
+					for (let resources = 0; resources <= 6; resources++) {
+						const rows = rowsOf(layout, tile, height, fit(layout, tile, height, resources), resources);
+						assert.ok(drawnBottom(rows) <= height, `${tile.name} ${layout.name} ${height}px, ${resources} resources: drawn to ${drawnBottom(rows)}`);
+					}
 				}
 			}
 		}
 	});
 
 	test('every row is still drawn, in order: each text row at least 16px, the resources\' row what they need', () => {
-		for (const tier of VERTICAL) {
-			for (const height of heightsOf(tier)) {
-				for (let resources = 1; resources <= 6; resources++) {
-					const components = componentsFor(tier, 'external_match');
-					const rows = drawnRows(components, height, fit(tier, 'external_match', height, resources), resources);
-					const label = `${tier.name} ${height}px, ${resources} resources`;
-					rows.slice(0, -1).forEach(row => assert.ok(row.height >= 16, `${label}: ${row.component} is ${row.height}px`));
-					assert.ok(rows.at(-1).height >= resourceRowNeed(components.at(-1), resources, DIAMETER), label);
-					rows.slice(1).forEach((row, i) => assert.ok(row.top >= rows[i].top, `${label}: ${row.component} above ${rows[i].component}`));
+		for (const tile of TILES) {
+			for (const layout of VERTICAL) {
+				for (const height of heightsOf(layout)) {
+					for (let resources = 1; resources <= 6; resources++) {
+						const components = componentsFor(layout, tile);
+						const rows = rowsOf(layout, tile, height, fit(layout, tile, height, resources), resources);
+						const label = `${tile.name} ${layout.name} ${height}px, ${resources} resources`;
+						rows.slice(0, -1).filter(row => !row.empty).forEach(row => assert.ok(row.height >= 16, `${label}: ${row.component} is ${row.height}px`));
+						assert.ok(rows.at(-1).height >= resourceRowNeed(components.at(-1), resources, DIAMETER), label);
+						rows.slice(1).forEach((row, i) => assert.ok(row.top >= rows[i].top, `${label}: ${row.component} above ${rows[i].component}`));
+					}
 				}
 			}
 		}
 	});
 
 	test('a tile whose rows already fit is drawn as before: fitted exactly when the layout would clip', () => {
-		for (const tier of VERTICAL) {
-			for (const height of heightsOf(tier)) {
-				for (let resources = 0; resources <= 6; resources++) {
-					const clips = drawnBottom(drawnRows(componentsFor(tier, 'external_match'), height, undefined, resources)) > height;
-					assert.equal(fit(tier, 'external_match', height, resources) !== undefined, clips, `${tier.name} ${height}px, ${resources} resources`);
+		for (const tile of TILES) {
+			for (const layout of VERTICAL) {
+				for (const height of heightsOf(layout)) {
+					for (let resources = 0; resources <= 6; resources++) {
+						const clips = drawnBottom(rowsOf(layout, tile, height, undefined, resources)) > height;
+						assert.equal(fit(layout, tile, height, resources) !== undefined, clips, `${tile.name} ${layout.name} ${height}px, ${resources} resources`);
+					}
 				}
 			}
 		}
 	});
 
-	test('the operator\'s tiles: the 70-min match gets 20px text rows, the 50-min match a 22px teams row', () => {
-		const medium = VERTICAL.find(tier => tier.name === 'medium');
-		const short = VERTICAL.find(tier => tier.name === 'short');
-		assert.deepEqual(fit(medium, 'external_match', 55, 2), [20, 20, undefined]);
-		assert.deepEqual(fit(medium, 'external_match', 56, 2), [21, 21, undefined]);
-		assert.deepEqual(fit(short, 'external_match', 35, 2), [21, undefined]);
-		assert.deepEqual(fit(short, 'external_match', 36, 2), [22, undefined]);
-		assert.deepEqual(drawnRows(['time', 'title', 'resourceCircles'], 55, [20, 20, undefined], 2).at(-1),
+	test('a row with nothing to draw takes no row: an allocation at 81px fits as it is, an event with an organizer does not', () => {
+		assert.equal(fit(tier('standard'), TILES[1], 81, 2), undefined);
+		assert.deepEqual(fit(tier('standard'), TILES[2], 81, 2), [22, 22, 22, undefined]);
+		assert.equal(fit(tier('large'), TILES[1], 107, 2), undefined);
+		assert.deepEqual(fit(tier('large'), TILES[2], 107, 2), [19, 19, 19, undefined]);
+		assert.equal(fit(tier('standard'), TILES[3], 81, 2), undefined);
+	});
+
+	test('the tiles measured: 70 min (55px) gets 20px text rows; 45 min (31px) a 17px time row; 100 min (84px) and 130 min (113px) events', () => {
+		for (const tile of TILES.filter(candidate => !candidate.organizer)) {
+			assert.deepEqual(fit(tier('medium'), tile, 55, 2), [20, 20, undefined], tile.name);
+			assert.deepEqual(fit(tier('short'), tile, 31, 2), [17, undefined], tile.name);
+		}
+		assert.deepEqual(fit(tier('standard'), TILES[2], 84, 2), [23, 23, 23, undefined]);
+		assert.deepEqual(fit(tier('large'), TILES[2], 113, 2), [21, 21, 21, undefined]);
+		assert.deepEqual(rowsOf(tier('medium'), TILES[1], 55, [20, 20, undefined], 2).at(-1),
 			{component: 'resourceCircles', top: 41, bottom: 55, height: 15});
 	});
 
 	test('the tier edges: the lowest height of each tier, and the first height that fits unchanged', () => {
-		const tier = name => VERTICAL.find(candidate => candidate.name === name);
-		assert.deepEqual(fit(tier('short'), 'external_match', 31, 2), [17, undefined]);
-		assert.equal(fit(tier('short'), 'external_match', 38, 2), undefined);
-		assert.deepEqual(fit(tier('medium'), 'external_match', 51, 2), [18, 18, undefined]);
-		assert.deepEqual(fit(tier('medium'), 'external_match', 61, 2), [23, 23, undefined]);
-		assert.equal(fit(tier('medium'), 'external_match', 62, 2), undefined);
-		assert.deepEqual(fit(tier('standard'), 'external_match', 81, 2), [22, 22, 22, undefined]);
-		assert.equal(fit(tier('standard'), 'external_match', 86, 2), undefined);
-		assert.deepEqual(fit(tier('large'), 'external_match', 107, 2), [19, 19, 19, undefined]);
-		assert.equal(fit(tier('large'), 'external_match', 120, 2), undefined);
-		assert.equal(fit(tier('large'), 'external_match', 107, 1), undefined);
+		const event = TILES[2];
+		assert.deepEqual(fit(tier('short'), event, 31, 2), [17, undefined]);
+		assert.equal(fit(tier('short'), event, 38, 2), undefined);
+		assert.deepEqual(fit(tier('medium'), event, 51, 2), [18, 18, undefined]);
+		assert.deepEqual(fit(tier('medium'), event, 61, 2), [23, 23, undefined]);
+		assert.equal(fit(tier('medium'), event, 62, 2), undefined);
+		assert.equal(fit(tier('standard'), event, 86, 2), undefined);
+		assert.equal(fit(tier('large'), event, 120, 2), undefined);
+		assert.equal(fit(tier('large'), event, 107, 1), undefined);
 	});
 });
 
 describe('what is not fitted', () => {
-	test('booking, allocation, event and temporary tiles, and a typeless one, keep the layout\'s rows at every height', () => {
-		for (const eventType of ['booking', 'allocation', 'event', 'temporary', undefined]) {
-			assert.ok(!ROW_FIT_EVENT_TYPES.has(eventType));
-			for (const tier of TIERS) {
-				for (let height = 0; height <= TALLEST; height++) {
-					assert.equal(fit(tier, eventType, height, 2), undefined, `${eventType} ${tier.name} ${height}px`);
-				}
+	test('a horizontal layout (minimal) is not fitted, however short', () => {
+		for (const tile of TILES) {
+			for (let height = 0; height <= 30; height++) {
+				assert.equal(fit(tier('minimal'), tile, height, 3), undefined);
 			}
 		}
 	});
-	test('only the match is fitted', () => {
-		assert.deepEqual([...ROW_FIT_EVENT_TYPES], ['external_match']);
-	});
-	test('a horizontal layout (minimal) is not fitted, however short', () => {
-		const minimal = TIERS.find(tier => tier.horizontal);
-		for (let height = 0; height <= 30; height++) {
-			assert.equal(fit(minimal, 'external_match', height, 3), undefined);
+	test('a layout whose last row is not the resources, or with resources above the last row, is not fitted', () => {
+		const args = {horizontal: false, height: 10, resourceCount: 2, circleDiameter: DIAMETER};
+		const drawn = components => components.map(() => true);
+		for (const components of [['time', 'title'], ['resourceCircles', 'title', 'resourceList'], ['resourceCircles'], []]) {
+			assert.equal(fittedRowHeights({...args, components, drawn: drawn(components)}), undefined, components.join());
 		}
 	});
-	test('a layout whose last row is not the resources, or with resources above the last row, is not fitted', () => {
-		const args = {eventType: 'external_match', horizontal: false, height: 10, resourceCount: 2, circleDiameter: DIAMETER};
-		assert.equal(fittedRowHeights({...args, components: ['time', 'title']}), undefined);
-		assert.equal(fittedRowHeights({...args, components: ['resourceCircles', 'title', 'resourceList']}), undefined);
-		assert.equal(fittedRowHeights({...args, components: ['resourceCircles']}), undefined);
-		assert.equal(fittedRowHeights({...args, components: []}), undefined);
+	test('a layout with no text row to share the height is not fitted', () => {
+		assert.equal(fittedRowHeights({components: ['organizer', 'resourceCircles'], drawn: [false, true], horizontal: false,
+			height: 5, resourceCount: 2, circleDiameter: DIAMETER}), undefined);
 	});
 });
 
@@ -245,7 +297,7 @@ describe('resourceRowNeed', () => {
 	});
 	test('a text row is never capped at 0px, which a renderer would read as no cap', () => {
 		const rows = fittedRowHeights({
-			eventType: 'external_match', components: ['time', 'title', 'resourceCircles'], horizontal: false,
+			components: ['time', 'title', 'resourceCircles'], drawn: [true, true, true], horizontal: false,
 			height: 10, resourceCount: 2, circleDiameter: DIAMETER,
 		});
 		assert.deepEqual(rows, [1, 1, undefined]);

@@ -9,6 +9,7 @@ import { drawTruncatedText, drawDebugOutline } from "../utils";
  */
 export const matchLabelRenderer: CanvasComponentRenderer = {
   name: 'matchLabel',
+  hasContent: (props) => !!props?.text,
   render: (
     context: CanvasDrawContext,
     props: {

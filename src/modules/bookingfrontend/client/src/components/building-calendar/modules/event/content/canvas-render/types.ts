@@ -38,6 +38,11 @@ export interface ComponentRenderResult {
 // Interface for canvas component renderers
 export interface CanvasComponentRenderer {
   name: string;
+  /**
+   * Whether the component has anything to draw for these props. One that has nothing advances by nothing, so it
+   * takes no row (see rowFit.ts). Absent: it always draws.
+   */
+  hasContent?: (props: any) => boolean;
   render: (
     context: CanvasDrawContext,
     props: any,

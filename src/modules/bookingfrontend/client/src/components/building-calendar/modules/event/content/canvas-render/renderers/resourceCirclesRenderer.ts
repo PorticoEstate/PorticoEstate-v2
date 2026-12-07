@@ -7,6 +7,7 @@ import { CIRCLE_RADIUS, CIRCLES_RIGHT_MARGIN, circleSpacing as circleSpacingFor 
  */
 export const resourceCirclesRenderer: CanvasComponentRenderer = {
   name: 'resourceCircles',
+  hasContent: (props) => !!props?.resources?.length,
   render: (
     context: CanvasDrawContext,
     props: {

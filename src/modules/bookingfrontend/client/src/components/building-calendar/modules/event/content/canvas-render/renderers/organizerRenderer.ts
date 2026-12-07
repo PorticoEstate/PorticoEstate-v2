@@ -2,11 +2,15 @@ import { CanvasComponentRenderer, CanvasDrawContext, ComponentRenderResult } fro
 import { drawTruncatedText, drawDebugOutline, DEBUG_CANVAS_DIMENSIONS, DEBUG_CANVAS_VISUAL } from "../utils";
 import { IEventIsAPIEvent } from "@/service/pecalendar.types";
 
+/** Whether the event has an organizer to show. */
+const hasOrganizer = (eventData: any): boolean => IEventIsAPIEvent(eventData) && !!eventData?.organizer;
+
 /**
  * Organizer component renderer implementation
  */
 export const organizerRenderer: CanvasComponentRenderer = {
   name: 'organizer',
+  hasContent: (props) => hasOrganizer(props?.eventData),
   render: (
     context: CanvasDrawContext,
     props: {
@@ -30,7 +34,7 @@ export const organizerRenderer: CanvasComponentRenderer = {
     };
 
     // Only render if there's organizer data
-    if (!IEventIsAPIEvent(eventData) || !eventData?.organizer) {
+    if (!hasOrganizer(eventData)) {
       if (DEBUG_CANVAS_DIMENSIONS) {
         console.log(`Organizer component has no data to render`, {
           hasOrganizerData: IEventIsAPIEvent(eventData) && !!eventData?.organizer

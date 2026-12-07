@@ -1,22 +1,18 @@
 /**
- * The rows of a vertical layout fitted into the tile, so that none is drawn past the canvas bottom (part of GH issue
- * 1583).
+ * The rows of a vertical layout fitted into the tile, so that none is drawn past the canvas bottom.
  *
  * Each text row (time, title, organizer, matchLabel) takes 24px when it has room, and only the last row, the
  * resources, is given less: the layout rules (LAYOUT_RULES in utils.ts) start a tier lower than its rows need.
  * `short` starts at 31px and needs 38, `medium` starts at 51 and needs 62, `standard` starts at 81 and needs 86 once
- * its organizer row is drawn, and `large` starts at 107 and needs 120 to list two resources or more. Below that the
- * resource circles, or the list's «+N» line, are drawn past the bottom edge and cut off.
+ * its organizer row is drawn, and `large` starts at 107 and needs 120 to list two resources or more under an
+ * organizer row. Below that the resource circles, or the list's «+N» line, are drawn past the bottom edge and cut off.
  *
- * A Banedagboka match fits its rows instead: when they do not fit, the text rows share the height the last row
- * leaves, so every row is drawn whole and in the same order. A tile with room is drawn as before, and every other
- * event type keeps the layout's row heights.
+ * So when the rows do not fit, the text rows share the height the last row leaves, and every row is drawn whole and
+ * in the same order. This holds for every event type. A row whose component has nothing to draw (the organizer of an
+ * event without one) takes no height, and a tile whose rows fit is drawn exactly as before.
  *
  * Kept free of imports so the unit tests can load it directly.
  */
-
-/** The event types whose rows are fitted into the tile. */
-export const ROW_FIT_EVENT_TYPES: ReadonlySet<string> = new Set(['external_match']);
 
 /** The height a text row takes when it has room: the text renderers' default height. */
 export const TEXT_ROW_HEIGHT = 24;
@@ -30,7 +26,8 @@ export const RESOURCE_COMPONENTS: readonly string[] = ['resourceCircles', 'resou
 /**
  * The height the resources' row needs to be drawn whole: a circle's diameter, as the circles are centred in their
  * row; or two lines of the resource list, as with room for one line only the list still draws a «+N» line under the
- * first resource. A single resource needs one line. Without resources nothing is drawn, so nothing is needed.
+ * first resource (a list line counts whole). A single resource needs one line. Without resources nothing is drawn,
+ * so nothing is needed.
  */
 export function resourceRowNeed(component: string, resourceCount: number, circleDiameter: number): number {
 	if (resourceCount <= 0) {
@@ -46,10 +43,13 @@ export function resourceRowNeed(component: string, resourceCount: number, circle
 }
 
 export interface RowFitInput {
-	/** The event type; only ROW_FIT_EVENT_TYPES are fitted. */
-	eventType: string | undefined;
 	/** The components the layout draws, one row each from the top: the text rows, then the resources. */
 	components: readonly string[];
+	/**
+	 * Whether each component has anything to draw (its renderer's hasContent). One that has nothing, such as the
+	 * organizer of an event without one, takes no row: its renderer then advances by nothing.
+	 */
+	drawn: readonly boolean[];
 	/** Whether the layout draws its components on one line (horizontalRendering); such a layout is not fitted. */
 	horizontal: boolean;
 	/** The canvas height. */
@@ -62,28 +62,29 @@ export interface RowFitInput {
 
 /**
  * The height each row is capped at (its maxHeight), one entry per component, or undefined when the rows are not
- * changed: for every event type but those in ROW_FIT_EVENT_TYPES, for a horizontal layout, for a layout whose last
- * row is not the resources, and whenever the rows already fit.
+ * changed: for a horizontal layout, for a layout whose last row is not the resources, and whenever the rows already
+ * fit.
  *
- * Otherwise every text row gets the same share of what the resources' row leaves, and the resources' row gets the
- * rest, at least what it needs.
+ * Otherwise every text row that is drawn gets the same share of what the resources' row leaves, and the resources'
+ * row gets the rest, at least what it needs.
  */
 export function fittedRowHeights(input: RowFitInput): (number | undefined)[] | undefined {
-	const {eventType, components, horizontal, height, resourceCount, circleDiameter} = input;
-	if (eventType === undefined || !ROW_FIT_EVENT_TYPES.has(eventType) || horizontal) {
+	const {components, drawn, horizontal, height, resourceCount, circleDiameter} = input;
+	if (horizontal) {
 		return undefined;
 	}
-	const textRows = components.length - 1;
-	const last = components[textRows];
-	if (textRows < 1 || !RESOURCE_COMPONENTS.includes(last)
-		|| components.slice(0, textRows).some(component => RESOURCE_COMPONENTS.includes(component))) {
+	const last = components.length - 1;
+	if (last < 1 || !RESOURCE_COMPONENTS.includes(components[last])
+		|| components.slice(0, last).some(component => RESOURCE_COMPONENTS.includes(component))) {
 		return undefined;
 	}
-	const need = resourceRowNeed(last, resourceCount, circleDiameter);
-	if (textRows * TEXT_ROW_HEIGHT + need <= height) {
+	const isTextRow = (index: number) => index < last && drawn[index] !== false;
+	const textRows = components.filter((_, index) => isTextRow(index)).length;
+	const need = resourceRowNeed(components[last], resourceCount, circleDiameter);
+	if (textRows === 0 || textRows * TEXT_ROW_HEIGHT + need <= height) {
 		return undefined;
 	}
 	// At least 1px: a renderer treats a maxHeight of 0 as no cap at all.
 	const rowHeight = Math.max(1, Math.floor((height - need) / textRows));
-	return components.map((_, index) => index < textRows ? rowHeight : undefined);
+	return components.map((_, index) => isTextRow(index) ? rowHeight : undefined);
 }

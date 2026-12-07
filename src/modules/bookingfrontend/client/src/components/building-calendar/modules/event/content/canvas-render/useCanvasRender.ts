@@ -84,17 +84,6 @@ export function useCanvasRender({
     const slots = layoutSlotsForEvent(layoutSlotNames, eventInfo.event.extendedProps.type, layoutType);
     const components = slots.map(slot => slot.component);
 
-    // A match's rows are fitted into the tile so that none is drawn past its bottom (rowFit.ts); undefined keeps the
-    // layout's row heights, as for every other event type
-    const rowHeights = fittedRowHeights({
-      eventType: eventInfo.event.extendedProps.type,
-      components,
-      horizontal: layoutConfig.horizontalRendering === true,
-      height: actualDimensions.height,
-      resourceCount: eventInfo.event.extendedProps.source.resources?.length ?? 0,
-      circleDiameter: CIRCLE_RADIUS * 2
-    });
-
     // Get event data
     const eventData = eventInfo.event.extendedProps.source;
     const timeText = formatEventTime(eventInfo.event);
@@ -164,11 +153,27 @@ export function useCanvasRender({
       }
     };
 
-    // A component's props, with the custom props the layout config gives its slot, and its row's fitted height
-    const propsFor = ({ slot, component }: LayoutSlot, index: number) => {
+    // A component's props, with the custom props the layout config gives its slot
+    const layoutPropsFor = ({ slot, component }: LayoutSlot) => {
       const props = (componentProps as any)[component];
       const fromLayout = layoutConfig.componentProps?.[slot];
-      const merged = props && fromLayout ? { ...props, ...fromLayout } : props;
+      return props && fromLayout ? { ...props, ...fromLayout } : props;
+    };
+
+    // The rows are fitted into the tile so that none is drawn past its bottom (rowFit.ts); undefined keeps the
+    // layout's row heights, as whenever they fit. A component with nothing to draw takes no row.
+    const rowHeights = fittedRowHeights({
+      components,
+      drawn: slots.map(slot => componentRegistry.get(slot.component)?.hasContent?.(layoutPropsFor(slot)) ?? true),
+      horizontal: layoutConfig.horizontalRendering === true,
+      height: actualDimensions.height,
+      resourceCount: eventInfo.event.extendedProps.source.resources?.length ?? 0,
+      circleDiameter: CIRCLE_RADIUS * 2
+    });
+
+    // A component's props, with its row's fitted height
+    const propsFor = (slot: LayoutSlot, index: number) => {
+      const merged = layoutPropsFor(slot);
       const rowHeight = rowHeights?.[index];
       if (rowHeight === undefined || !merged) {
         return merged;

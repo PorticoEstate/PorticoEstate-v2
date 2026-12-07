@@ -399,8 +399,9 @@ function set_mandatory(xTable)
 		$('#tax_code_element_' + i).on("click", function (event)
 		{
 			var tax_code_cell = this;
-			alertify.myAlert(tax_code_select)
-				.set('onclose', function (closeEvent)
+			tax_code_select.value = tax_code_cell.textContent.trim();
+			alertify.myAlert(tax_code_select, {
+				onConfirm: function ()
 				{
 					var tax_code_value = $('#tax_code_select').val();
 					$(tax_code_cell).html(tax_code_value);
@@ -437,7 +438,8 @@ function set_mandatory(xTable)
 					set_sum(xTable);
 
 					alertify.success('Ok');
-				});
+				}
+			});
 
 		});
 
@@ -481,9 +483,8 @@ function set_mandatory(xTable)
 							value: $(unit_price_cell).html(),
 							min: 0,
 							step: 0.01
-						}
-					})
-						.set('onclose', function (closeEvent)
+						},
+						onConfirm: function ()
 						{
 							var unit_price_value = $('#unit_price_select').val();
 
@@ -517,7 +518,8 @@ function set_mandatory(xTable)
 							set_sum(xTable);
 
 							alertify.success('Ok');
-						});
+						}
+					});
 
 				}
 
@@ -862,6 +864,7 @@ if (!alertify.myAlert)
 		return {
 			main: function (select_options, opts)
 			{
+				this.onConfirm = opts && opts.onConfirm;
 				var wrap = document.createElement('div');
 				var selectEl = null;
 
@@ -939,6 +942,13 @@ if (!alertify.myAlert)
 				}
 
 				this.setContent(wrap);
+			},
+			callback: function ()
+			{
+				if (typeof this.onConfirm === 'function')
+				{
+					this.onConfirm();
+				}
 			},
 			setup: function ()
 			{

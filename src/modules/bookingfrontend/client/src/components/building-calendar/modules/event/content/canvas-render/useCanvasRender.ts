@@ -4,7 +4,8 @@ import { formatEventTime } from "@/service/util";
 import { FCEventContentArg } from "@/components/building-calendar/building-calendar.types";
 import { determineLayoutType, setupCanvas, drawDebugOutline, DEBUG_CANVAS_DIMENSIONS, DEBUG_CANVAS_VISUAL } from './utils';
 import { LayoutSlot, layoutSlotsForEvent } from './eventTypeComponents';
-import { resourceCirclesWidth } from './resourceCircleMetrics';
+import { CIRCLE_RADIUS, resourceCirclesWidth } from './resourceCircleMetrics';
+import { fittedRowHeights } from './rowFit';
 import {
   componentRegistry, // New component registry
   registerAllComponents // Function to register all components
@@ -83,6 +84,17 @@ export function useCanvasRender({
     const slots = layoutSlotsForEvent(layoutSlotNames, eventInfo.event.extendedProps.type, layoutType);
     const components = slots.map(slot => slot.component);
 
+    // A match's rows are fitted into the tile so that none is drawn past its bottom (rowFit.ts); undefined keeps the
+    // layout's row heights, as for every other event type
+    const rowHeights = fittedRowHeights({
+      eventType: eventInfo.event.extendedProps.type,
+      components,
+      horizontal: layoutConfig.horizontalRendering === true,
+      height: actualDimensions.height,
+      resourceCount: eventInfo.event.extendedProps.source.resources?.length ?? 0,
+      circleDiameter: CIRCLE_RADIUS * 2
+    });
+
     // Get event data
     const eventData = eventInfo.event.extendedProps.source;
     const timeText = formatEventTime(eventInfo.event);
@@ -152,11 +164,16 @@ export function useCanvasRender({
       }
     };
 
-    // A component's props, with the custom props the layout config gives its slot
-    const propsFor = ({ slot, component }: LayoutSlot) => {
+    // A component's props, with the custom props the layout config gives its slot, and its row's fitted height
+    const propsFor = ({ slot, component }: LayoutSlot, index: number) => {
       const props = (componentProps as any)[component];
       const fromLayout = layoutConfig.componentProps?.[slot];
-      return props && fromLayout ? { ...props, ...fromLayout } : props;
+      const merged = props && fromLayout ? { ...props, ...fromLayout } : props;
+      const rowHeight = rowHeights?.[index];
+      if (rowHeight === undefined || !merged) {
+        return merged;
+      }
+      return { ...merged, maxHeight: Math.min(merged.maxHeight ?? rowHeight, rowHeight) };
     };
 
     // Process components in order
@@ -190,14 +207,14 @@ export function useCanvasRender({
           availableWidth,
           availableHeight,
           horizontalRendering: isHorizontalRendering,
-          componentProps: propsFor(slots[i])
+          componentProps: propsFor(slots[i], i)
         });
       }
 
       // Render the component
       const result = component.render(
         drawContext,
-        propsFor(slots[i]),
+        propsFor(slots[i], i),
         currentX,
         currentY,
         availableWidth,

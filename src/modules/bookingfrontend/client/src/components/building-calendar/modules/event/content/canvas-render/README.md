@@ -131,6 +131,15 @@ left of the line (`circlesWidth`, from `resourceCirclesWidth` in `resourceCircle
 circles' own geometry), and to the end of the line otherwise, so the circles are left out (`horizontalTitle.ts`).
 On a horizontal line, a component with no room left is not drawn.
 
+### Fitted Rows
+
+A vertical layout gives each text row 24px and the resources' row (the last) what is left, and every tier starts
+lower than its rows need: from `short` to `large`, the resource circles or the list's «+N» line of a tile at the
+bottom of its tier are drawn past the canvas bottom and cut off. For the event types in `ROW_FIT_EVENT_TYPES`
+(`rowFit.ts`, a Banedagboka match only), the rows are fitted instead: when they do not fit, every text row gets the
+same share of the height the resources' row leaves, passed to it as `maxHeight`. Every row is still drawn, in the same
+order. A tile whose rows fit is drawn as before, and every other event type keeps the layout's row heights.
+
 ## Layout Configuration
 
 ### Layout Rule Properties

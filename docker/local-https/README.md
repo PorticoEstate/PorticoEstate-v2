@@ -2,7 +2,7 @@
 
 The `local-https` Compose profile exposes `https://localhost/portico_test/`
 on the local machine only, forwarding requests to the `slim` service. It does
-not change the existing port 8088 mapping or application settings.
+not change application settings.
 
 Add the following to `docker-compose.override.yml` in the repository root.
 If the file already exists, merge the service and volume into its existing
@@ -26,11 +26,31 @@ services:
         depends_on:
             - slim
 
+    slim:
+        ports: !reset []
+
 volumes:
     local_https_data:
 ```
 
 The override file is local and is not tracked by Git.
+
+`ports: !reset []` removes the base file's published port 8088. Caddy can
+still reach `slim:80` on the Docker network, but the application will not be
+reachable from the host when the `local-https` profile is stopped. Recreate
+`slim` when applying this change; an already-running container keeps its old
+port mapping until recreated.
+
+For local HTTP testing instead, replace `ports: !reset []` with:
+
+```yaml
+        ports: !override
+            - "127.0.0.1:8088:80"
+```
+
+This still permits local access without Caddy or HTTPS. The `!override` tag
+requires Docker Compose 2.24.4 or newer. Do not simply add the localhost
+mapping to the base mapping: Compose merges port entries.
 
 Create the local configuration if it does not already exist:
 
@@ -42,7 +62,13 @@ The local Caddyfile is ignored by Git. The accompanying `.htaccess` blocks web
 access when Apache is configured to honor it; verify equivalent protection if
 using another web server. Do not put secrets in the Caddyfile.
 
-Start the proxy with `docker compose --profile local-https up -d local-https`.
+Start the proxy and recreate `slim` to apply the port change:
+
+```sh
+docker compose --profile local-https up -d --force-recreate slim local-https
+docker compose --profile local-https ps
+```
+
 Caddy generates a local CA and certificate, stored in the `local_https_data`
 Docker volume. To avoid browser certificate warnings, export the CA certificate:
 
@@ -105,7 +131,6 @@ docker compose --profile local-https up -d --no-deps --force-recreate local-http
 
 After renewing or replacing the certificate files, recreate the proxy again.
 For access from other machines, change the proxy port mapping from
-`127.0.0.1:443:443` to `443:443`, and configure DNS and firewall rules. The
-existing port 8088 mapping remains exposed separately and can bypass the proxy;
-restrict it if direct access is not intended. Configure the application's public
-URL and authentication callbacks for the chosen hostname and prefix.
+`127.0.0.1:443:443` to `443:443`, and configure DNS and firewall rules.
+Configure the application's public URL and authentication callbacks for the
+chosen hostname and prefix.

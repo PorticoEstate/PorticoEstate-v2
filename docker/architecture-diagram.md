@@ -1,8 +1,9 @@
 # Architecture Diagram
 
-Kartet viser tjenestene som er definert i Docker Compose og den lokale
-HTTPS-overstyringen. Valgfrie tjenester kjører bare når den aktuelle profilen
-er aktivert.
+Kartet viser Docker Compose med den anbefalte HTTPS-overstyringen i
+`local-https/README.md`, der port 8088 ikke publiseres. Dette forutsetter at
+overstyringen er lagt inn og `slim` er gjenopprettet. Valgfrie tjenester kjører
+bare når den aktuelle profilen er aktivert.
 
 ## Application Architecture
 
@@ -20,7 +21,6 @@ flowchart TD
     end
     Db1[("Konfigurert database")]
     Browser1 -->|"HTTPS 443"| Caddy1
-    Browser1 -->|"HTTP 8088 direkte"| Slim1
     Caddy1 -->|"HTTP 80"| Slim1
     Slim1 -->|"/bookingfrontend/client - port 3000"| Next1
     Slim1 -->|"/wss - port 8080"| Ws1
@@ -53,7 +53,8 @@ autentisering og e-post avhenger av installasjonens konfigurasjon.
 ### Key Architectural Decisions
 
 - Apache i `slim` videresender frontend og WebSocket-trafikk internt.
-- `local-https` er en lokal Compose-overstyring; port 8088 kan fortsatt omgå den.
+- Den anbefalte overstyringen fjerner publisering av port 8088. Uten den er
+  porten fortsatt tilgjengelig direkte og kan omgå Caddy.
 - `redis_data`, `postgres_data` og `local_https_data` er Docker-volumer;
   kildekode, avhengigheter og logger er også montert inn i aktuelle tjenester.
 

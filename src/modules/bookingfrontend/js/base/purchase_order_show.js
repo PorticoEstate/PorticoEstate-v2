@@ -14,7 +14,7 @@ $(document).ready(function ()
 		/*
 		 * Frontend
 		 */
-		if(menuaction.includes("bookingfrontend"))
+		if (menuaction.includes("bookingfrontend"))
 		{
 			oArgs = {
 				menuaction: 'bookingfrontend.uiarticle_mapping.get_articles',
@@ -22,7 +22,8 @@ $(document).ready(function ()
 				application_id: application_id,
 				reservation_type: reservation_type,
 				reservation_id: reservation_id,
-				collection: 1
+				collection: 1,
+				resources: resources
 			};
 			url = phpGWLink('bookingfrontend/', oArgs, true);
 
@@ -35,16 +36,10 @@ $(document).ready(function ()
 				application_id: application_id,
 				reservation_type: reservation_type,
 				reservation_id: reservation_id,
-				collection: 1
+				collection: 1,
+				resources: resources
 			};
 			url = phpGWLink('index.php', oArgs, true);
-		}
-
-
-
-		for (var r in resources)
-		{
-			url += '&resources[]=' + resources[r];
 		}
 
 		var container = 'articles_container';
@@ -53,43 +48,43 @@ $(document).ready(function ()
 				key: 'name',
 				label: lang['article'],
 				attrs: [
-					{name: 'style', value: "text-align:left;"}
+					{ name: 'style', value: "text-align:left;" }
 				]
 			},
 			{
 				key: 'lang_unit',
 				label: lang['unit'],
 				attrs: [
-					{name: 'style', value: "text-align:center;"}
+					{ name: 'style', value: "text-align:center;" }
 				]
 			},
 			{
 				key: 'ex_tax_price',
 				label: lang['unit cost'],
 				attrs: [
-					{name: 'style', value: "text-align:right;"}
+					{ name: 'style', value: "text-align:right;" }
 				]
 			},
 			{
 				key: 'tax',
 				label: lang['tax'],
 				attrs: [
-					{name: 'style', value: "text-align:right;"}
+					{ name: 'style', value: "text-align:right;" }
 				]
 			},
 			{
 				key: 'selected_quantity',
 				label: lang['quantity'],
 				attrs: [
-					{name: 'style', value: "text-align:right;"}
+					{ name: 'style', value: "text-align:right;" }
 				]
 			},
 			{
 				key: 'selected_sum',
 				label: lang['Sum'],
 				attrs: [
-					{name: 'class', value: "selected_sum"},
-					{name: 'style', value: "text-align:right;"}
+					{ name: 'class', value: "selected_sum" },
+					{ name: 'style', value: "text-align:right;" }
 				]
 			}
 
@@ -177,6 +172,10 @@ function set_sum(xTable)
 	tableFooter.appendChild(tableFooterTr);
 	xTable.appendChild(tableFooter);
 
+	if (document.getElementById('hospitality_orders_container') && typeof update_event_cost === 'function')
+	{
+		update_event_cost();
+	}
 }
 
 

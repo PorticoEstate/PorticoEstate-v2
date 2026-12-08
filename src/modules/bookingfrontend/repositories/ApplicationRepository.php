@@ -2,6 +2,7 @@
 namespace App\modules\bookingfrontend\repositories;
 
 use App\helpers\OwnerIdentifier;
+use App\modules\bookingfrontend\helpers\ApplicationDeactivation;
 use App\modules\bookingfrontend\helpers\UserHelper;
 use App\modules\bookingfrontend\models\Article;
 use App\modules\bookingfrontend\models\User;
@@ -484,13 +485,16 @@ class ApplicationRepository
      */
     private function resolveBuildingName($buildingId): ?string
     {
-        if (!is_numeric($buildingId) || (int)$buildingId <= 0)
+        // Read as the «Deaktiver søknad» guard reads it (a bool is the id PDO stores it as), so the building an
+        // application is judged under, the id stored and the name stored are one building (ref #1567)
+        $buildingId = ApplicationDeactivation::buildingId($buildingId);
+        if ($buildingId === null)
         {
             return null;
         }
 
         $stmt = $this->db->prepare("SELECT name FROM bb_building WHERE id = :id");
-        $stmt->execute([':id' => (int)$buildingId]);
+        $stmt->execute([':id' => $buildingId]);
         $name = $stmt->fetchColumn();
 
         return $name === false ? null : $name;
@@ -706,6 +710,19 @@ class ApplicationRepository
 
         $stmt = $this->db->prepare($sql);
         $stmt->execute($params);
+    }
+
+    /**
+     * Lock an application's row for the rest of the open transaction and say whether it is in the cart (stored status
+     * NEWPARTIAL1). False for any other status and for no such row. While the lock is held a checkout that changes the
+     * status waits, and a status that is already changed is read here (READ COMMITTED re-reads a row it waited for).
+     */
+    public function lockApplicationInCart(int $id): bool
+    {
+        $stmt = $this->db->prepare("SELECT status FROM bb_application WHERE id = :id FOR UPDATE");
+        $stmt->execute([':id' => $id]);
+
+        return $stmt->fetchColumn() === 'NEWPARTIAL1';
     }
 
     /**
@@ -1228,7 +1245,9 @@ class ApplicationRepository
      * Two statements, because either end of the relation can be the row that just
      * changed: the first re-derives THIS row (as a parent, if it is one), the second
      * re-derives its parent (if it is a child). The second is a no-op for every row
-     * whose parent_id is NULL or equal to its own id.
+     * whose parent_id is NULL or equal to its own id, and for a parent that is no longer
+     * in the cart: a child in the cart never writes into a submitted application
+     * (operator ruling 2026-11-25), whatever its parent_id says.
      */
     public function syncApplicationFromDate(int $applicationId): void
     {
@@ -1266,7 +1285,8 @@ class ApplicationRepository
         WHERE id = (
             SELECT parent_id FROM bb_application
              WHERE id = :app_id AND parent_id IS NOT NULL AND parent_id != id
-        )";
+        )
+        AND status = 'NEWPARTIAL1'";
         $stmt = $this->db->prepare($sql);
         $stmt->execute([':app_id' => $applicationId]);
     }

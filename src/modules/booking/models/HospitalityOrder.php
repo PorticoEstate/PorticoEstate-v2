@@ -105,6 +105,12 @@ class HospitalityOrder
      */
     public $modified_by;
 
+    /**
+     * @OA\Property(type="integer", readOnly=true)
+     * @Expose
+     */
+    public $billed = 0;
+
     // -- Computed fields --
 
     /**

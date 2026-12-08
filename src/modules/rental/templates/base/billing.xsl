@@ -1,6 +1,7 @@
 
 <!-- $Id: billing.xsl 12604 2015-01-15 17:06:11Z nelson224 $ -->
 <xsl:template match="data">
+	<xsl:call-template name="jquery_phpgw_i18n"/>
 	<xsl:choose>
 		<xsl:when test="step1">
 			<xsl:apply-templates select="step1"/>
@@ -15,7 +16,6 @@
 			<xsl:apply-templates select="view"/>
 		</xsl:when>
 	</xsl:choose>
-	<xsl:call-template name="jquery_phpgw_i18n"/>
 </xsl:template>
 
 <xsl:template xmlns:php="http://php.net/xsl" match="step1">

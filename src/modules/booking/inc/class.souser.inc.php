@@ -15,13 +15,13 @@ use App\modules\bookingfrontend\helpers\UserHelper;
 				'name'				 => array('type' => 'string', 'required' => True, 'query' => True),
 				'homepage'			 => array('type' => 'string', 'required' => False, 'query' => True),
 				'phone'				 => array('type' => 'string', 'query' => True),
-				'email'				 => array('type' => 'string', 'query' => True, 'sf_validator' => createObject('booking.sfValidatorEmail', array(), array(
+				'email'				 => array('type' => 'string', 'query' => True, 'validator' => \App\Validation\FieldRule::email(array(), array(
 						'invalid' => '%field% is invalid'))),
 				'street'			 => array('type' => 'string'),
 				'zip_code'			 => array('type' => 'string'),
 				'city'				 => array('type' => 'string'),
 				'customer_number'	 => array('type' => 'string', 'required' => False),
-				'customer_ssn'		 => array('type' => 'string', 'sf_validator' => createObject('booking.sfValidatorNorwegianSSN'),
+				'customer_ssn'		 => array('type' => 'string', 'validator' => \App\Validation\FieldRule::ssn(),
 					'required'		 => true, 'query' => True)
 			);
 
@@ -249,9 +249,8 @@ use App\modules\bookingfrontend\helpers\UserHelper;
 
 		function collect_users($ssn = '')
 		{
-			$sf_validator = createObject('booking.sfValidatorNorwegianSSN', array(), array(
+			$validationRule = \App\Validation\FieldRule::ssn(array(), array(
 				'invalid' => 'ssn is invalid'));
-			$sf_validator->setOption('required', true);
 
 			if($ssn)
 			{
@@ -286,9 +285,9 @@ use App\modules\bookingfrontend\helpers\UserHelper;
 				$customer_ssn = $this->db->f('customer_ssn');
 				try
 				{
-					$sf_validator->clean($customer_ssn);
+					$validationRule->clean($customer_ssn);
 				}
-				catch (sfValidatorError $e)
+				catch (\App\Validation\ValidationFailedException $e)
 				{
 					continue;
 				}
@@ -502,9 +501,8 @@ use App\modules\bookingfrontend\helpers\UserHelper;
 		public function get_customer_list( $get_persons_only = false, $last_billing = false)
 		{
 
-			$sf_validator = createObject('booking.sfValidatorNorwegianOrganizationNumber', array(), array(
+			$validationRule = \App\Validation\FieldRule::orgNumber(array(), array(
 				'invalid' => 'ssn is invalid'));
-			$sf_validator->setOption('required', true);
 
 			$sql = "SELECT * FROM bb_user WHERE length(bb_user.customer_ssn) = 11 AND substring(bb_user.customer_ssn, 1, 4) != '0000'";
 
@@ -573,9 +571,9 @@ use App\modules\bookingfrontend\helpers\UserHelper;
 				$organization_number = $this->db->f('customer_organization_number');
 				try
 				{
-					$sf_validator->clean($organization_number);
+					$validationRule->clean($organization_number);
 				}
-				catch (sfValidatorError $e)
+				catch (\App\Validation\ValidationFailedException $e)
 				{
 					continue;
 				}

@@ -1395,14 +1395,14 @@ abstract class booking_socommon
 				}
 			}
 
-			if (!$empty && $params['sf_validator'])
+			$validator = $params['validator'] ?? null;
+			if (!$empty && $validator)
 			{
 				try
 				{
-					$params['sf_validator']->setOption('required', false);
-					$params['sf_validator']->clean($entity[$field]);
+					$validator->clean($entity[$field], false);
 				}
-				catch (sfValidatorError $e)
+				catch (\App\Validation\ValidationFailedException $e)
 				{
 					$errors[$error_key] = lang(strtr($e->getMessage(), array('%field%' => $error_key)));
 				}

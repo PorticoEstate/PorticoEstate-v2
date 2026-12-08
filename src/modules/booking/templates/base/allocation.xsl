@@ -73,7 +73,20 @@
 						<label>
 							<xsl:value-of select="php:function('lang', 'Articles')" />
 						</label>
-						<div id="articles_container" class="pure-custom" style="display:inline-block;"></div>
+						<xsl:choose>
+							<xsl:when test="allocation/completed_order_summary = 1">
+								<xsl:call-template name="purchase_order_summary">
+									<xsl:with-param name="reservation" select="allocation"/>
+								</xsl:call-template>
+							</xsl:when>
+							<xsl:otherwise><div id="articles_container" class="pure-custom" style="display:inline-block;"></div></xsl:otherwise>
+						</xsl:choose>
+					</div>
+				</xsl:if>
+				<xsl:if test="not(allocation/completed = 1) and allocation/application_id != ''">
+					<div class="pure-control-group">
+						<label><xsl:value-of select="php:function('lang', 'hospitality_orders')"/> (<xsl:value-of select="php:function('lang', 'Application')"/>)</label>
+						<div id="hospitality_orders_container" class="pure-custom" style="display:inline-block;"></div>
 					</div>
 				</xsl:if>
 				<!--additional_invoice_information-->
@@ -142,8 +155,10 @@
 		var allocation_id = '<xsl:value-of select="allocation/id"/>';
 		var reservation_type = 'allocation';
 		var reservation_id = '<xsl:value-of select="allocation/id"/>';
+		var application_id = '<xsl:value-of select="allocation/application_id"/>';
+		<xsl:if test="not(allocation/completed = 1) and allocation/application_id != ''">var hospitality_application_only = true;</xsl:if>
 		var initialSelection = <xsl:value-of select="allocation/resources_json"/>;
-		var lang = <xsl:value-of select="php:function('js_lang', 'Name', 'Resource Type', 'phone', 'email', 'quantity', 'from', 'to', 'tax', 'article', 'unit', 'unit cost', 'Selected', 'Sum')"/>;
+		var lang = <xsl:value-of select="php:function('js_lang', 'Name', 'Resource Type', 'phone', 'email', 'quantity', 'from', 'to', 'tax', 'tax code', 'percent', 'article', 'unit', 'unit cost', 'Selected', 'Sum', 'Unable to calculate hospitality cost')"/>;
     <![CDATA[
 //        var resourcesURL = 'index.php?menuaction=booking.uiresource.index&sort=name&phpgw_return_as=json&' + resourceIds;
 		var resourcesURL = phpGWLink('index.php', {menuaction:'booking.uiresource.index', sort:'name', length:-1}, true) +'&' + resourceIds;

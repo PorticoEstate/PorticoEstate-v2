@@ -18,7 +18,6 @@ class EmailMessageContentTest extends TestCase
 	protected function setUp(): void
 	{
 		$this->settingsProperty = new \ReflectionProperty(Settings::class, 'instance');
-		$this->settingsProperty->setAccessible(true);
 		$this->originalSettings = $this->settingsProperty->getValue();
 		$this->settingsProperty->setValue(null, new class
 		{

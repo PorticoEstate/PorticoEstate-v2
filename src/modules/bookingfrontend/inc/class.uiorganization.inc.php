@@ -66,13 +66,13 @@ class bookingfrontend_uiorganization extends booking_uiorganization
 			{
 				try
 				{
-					$org_number = createObject('booking.sfValidatorNorwegianOrganizationNumber')->clean($session_org_id);
+					$org_number = \App\Validation\FieldRule::orgNumber()->clean($session_org_id);
 					if ($org_number)
 					{
 						$bouser->change_org($org_number);
 					}
 				}
-				catch (sfValidatorError $e)
+				catch (\App\Validation\ValidationFailedException $e)
 				{
 					$session_org_id = -1;
 				}

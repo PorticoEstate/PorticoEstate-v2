@@ -452,6 +452,15 @@ namespace
 		{
 		}
 
+		/**
+		 * Stand-in for the «Deaktiver søknad» check the two controller methods ask before the price stop (ref #1567).
+		 * This harness is about the price stop, so it neither records nor refuses; that the check comes first, and that
+		 * a refusal writes nothing, is pinned in tests/application-deactivated/run_pg.php (group O).
+		 */
+		public function assertCartAllowed(string $sessionId): void
+		{
+		}
+
 		public function stopIfPriceSetBeforeSubmit(string $sessionId): void
 		{
 			$this->calls[] = 'stop';

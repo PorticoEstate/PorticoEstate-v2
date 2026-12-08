@@ -1047,6 +1047,20 @@ export class CheckoutSubmitError extends Error {
 	get isPriceSet(): boolean {
 		return this.status === 409 && this.payload.code === 'price_set';
 	}
+
+	/**
+	 * «Deaktiver søknad» was set on a resource in the cart, or its building, after the cart was made:
+	 * nothing was submitted (ref #1567).
+	 */
+	get isApplicationDeactivated(): boolean {
+		return this.status === 422 && this.payload.code === 'application_deactivated';
+	}
+
+	/** The names of the refused resources, as the server gave them */
+	get deactivatedResourceNames(): string[] {
+		const names = this.payload.resource_names;
+		return Array.isArray(names) ? names.filter((n): n is string => typeof n === 'string') : [];
+	}
 }
 
 export async function initiateVippsPayment(paymentData: VippsPaymentData): Promise<VippsPaymentResponse> {

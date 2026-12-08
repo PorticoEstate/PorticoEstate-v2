@@ -651,6 +651,58 @@ class ApplicationRepository
 		return $row ? $row['fullname'] : null;
 	}
 
+	public function fetchBulkAssignmentTargets(): array
+	{
+		$stmt = $this->db->prepare(
+			"SELECT DISTINCT a.account_id AS id, a.account_lastname || ', ' || a.account_firstname AS name
+			 FROM phpgw_accounts a
+			 JOIN bb_permission p ON p.subject_id = a.account_id
+			 WHERE p.object_type = 'building' AND a.account_status = 'A' AND a.account_type = 'u'
+			 ORDER BY name"
+		);
+		$stmt->execute();
+		return $stmt->fetchAll(PDO::FETCH_ASSOC);
+	}
+
+	public function fetchApplicationsForCaseOfficer(int $accountId): array
+	{
+		$stmt = $this->db->prepare(
+			"SELECT id, name, building_name, status, parent_id FROM bb_application
+			 WHERE case_officer_id = :id ORDER BY id DESC"
+		);
+		$stmt->execute([':id' => $accountId]);
+		return $stmt->fetchAll(PDO::FETCH_ASSOC);
+	}
+
+	public function bulkReassignCaseOfficer(array $ids, int $from, int $to, string $author, string $comment): void
+	{
+		$this->db->transaction_begin();
+		try
+		{
+			$stmt = $this->db->prepare(
+				"UPDATE bb_application SET case_officer_id = :to WHERE id = :id AND case_officer_id = :from"
+			);
+			foreach ($ids as $id)
+			{
+				$stmt->execute([':to' => $to, ':id' => $id, ':from' => $from]);
+				if ($stmt->rowCount() !== 1)
+				{
+					throw new \RuntimeException('Application assignment changed');
+				}
+				$this->addComment($id, $author, $comment, 'ownership');
+			}
+			if (!$this->db->transaction_commit())
+			{
+				throw new \RuntimeException('Could not commit application assignments');
+			}
+		}
+		catch (\Throwable $e)
+		{
+			$this->db->transaction_abort();
+			throw $e;
+		}
+	}
+
 	// ── User list (for case officer assignment dropdown) ─────────────────
 
 	public function fetchUserList(): array

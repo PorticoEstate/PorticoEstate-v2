@@ -34,6 +34,16 @@ namespace
 	}
 }
 
+namespace App\modules\property\helpers
+{
+	if (!function_exists(__NAMESPACE__ . '\\include_class'))
+	{
+		function include_class($module, $class, $path = 'inc/'): void
+		{
+		}
+	}
+}
+
 namespace Tests\Helpers
 {
 	use App\modules\property\helpers\WorkorderFormHelper;
@@ -82,7 +92,7 @@ namespace Tests\Helpers
 					return $this->projects[$projectId] ?? array();
 				}
 
-				protected function readGeneric(string $type, int $id): array
+				protected function readGeneric(string $type, string $id): array
 				{
 					return $this->genericByType[$type][$id] ?? array();
 				}
@@ -556,7 +566,7 @@ namespace Tests\Helpers
 					return array('ecodimb' => '123');
 				}
 
-				protected function readGeneric(string $type, int $id): array
+				protected function readGeneric(string $type, string $id): array
 				{
 					if ($type === 'budget_account')
 					{

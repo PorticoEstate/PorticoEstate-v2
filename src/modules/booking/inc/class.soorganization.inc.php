@@ -16,14 +16,14 @@ class booking_soorganization extends booking_socommon
 
 		$fields = array(
 			'id' => array('type' => 'int'),
-			'organization_number' => array('type' => 'string', 'query' => true, 'sf_validator' => createObject('booking.sfValidatorNorwegianOrganizationNumber', array(), array(
+			'organization_number' => array('type' => 'string', 'query' => true, 'validator' => \App\Validation\FieldRule::orgNumber(array(), array(
 				'invalid' => '%field% is invalid'
 			))),
 			'name' => array('type' => 'string', 'required' => True, 'query' => True),
 			'shortname' => array('type' => 'string', 'required' => False, 'query' => True),
 			'homepage' => array('type' => 'string', 'required' => False, 'query' => True),
 			'phone' => array('type' => 'string'),
-			'email' => array('type' => 'string', 'sf_validator' => createObject('booking.sfValidatorEmail', array(), array(
+			'email' => array('type' => 'string', 'validator' => \App\Validation\FieldRule::email(array(), array(
 				'invalid' => '%field% is invalid'
 			))),
 			'description_json' => array('type' => 'json', 'required' => false),
@@ -37,7 +37,7 @@ class booking_soorganization extends booking_socommon
 			'activity_id' => array('type' => 'int', 'required' => true),
 			'customer_identifier_type' => array('type' => 'string', 'required' => False),
 			'customer_number' => array('type' => 'string', 'required' => False),
-			'customer_organization_number' => array('type' => 'string', 'sf_validator' => createObject('booking.sfValidatorNorwegianOrganizationNumber', array(), array(
+			'customer_organization_number' => array('type' => 'string', 'validator' => \App\Validation\FieldRule::orgNumber(array(), array(
 				'invalid' => '%field% is invalid'
 			))),
 			'customer_internal' => array('type' => 'int', 'required' => true),
@@ -59,8 +59,8 @@ class booking_soorganization extends booking_socommon
 					'key' => 'organization_id',
 					'column' => array(
 						'name',
-						//							'ssn' => array('sf_validator' => createObject('booking.sfValidatorNorwegianSSN')),
-						'email' => array('sf_validator' => createObject('booking.sfValidatorEmail', array(), array(
+						//							'ssn' => array('validator' => \App\Validation\FieldRule::ssn()),
+						'email' => array('validator' => \App\Validation\FieldRule::email(array(), array(
 							'invalid' => '%field% contains an invalid email'
 						))),
 						'phone'
@@ -78,8 +78,8 @@ class booking_soorganization extends booking_socommon
 			|| (Settings::getInstance()->get('menuaction') == 'bookingfrontend.uiorganization.add' && Sanitizer::get_var('customer_ssn', 'bool', 'POST'))
 		)
 		{
-			$fields['customer_ssn'] = array('type' => 'string', 'sf_validator' => createObject('booking.sfValidatorNorwegianSSN'),	'required' => false);
-			$fields['contacts']['manytomany']['column']['ssn'] = array('sf_validator' => createObject('booking.sfValidatorNorwegianSSN'));
+			$fields['customer_ssn'] = array('type' => 'string', 'validator' => \App\Validation\FieldRule::ssn(),	'required' => false);
+			$fields['contacts']['manytomany']['column']['ssn'] = array('validator' => \App\Validation\FieldRule::ssn());
 		}
 
 

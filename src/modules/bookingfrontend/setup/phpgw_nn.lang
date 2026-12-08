@@ -1322,3 +1322,27 @@ cancellation_deadline_passed_orders	bookingfrontend	nn	Gjeld bevertning:
 cancellation_deadline_info_order	bookingfrontend	nn	Bevertning %1 kan avbestillast innan %2
 catering_amount_too_large	bookingfrontend	nn	Beløpet for éi av linjene er for stort.
 catering_order_total_too_large	bookingfrontend	nn	Totalbeløpet for bestillinga er for stort.
+catering_checkout_serving_time	bookingfrontend	nn	kl. %1
+special_requirements_help	bookingfrontend	nn	Går til kjøkenet. Skriv kor mange og kva, til dømes «2 glutenfrie, 1 med nøtteallergi». Ikkje skriv namn.
+hospitality_available	bookingfrontend	nn	Mat og drikke kan bestillast
+hospitality_available_title	bookingfrontend	nn	Mat og drikke
+hospitality_available_room_info	bookingfrontend	nn	Du kan bestille mat og drikke til dette rommet. Det gjer du i siste steg, før du sender søknaden.
+hospitality_available_form_info	bookingfrontend	nn	Du kan bestille mat og drikke til romma du har valt. Det gjer du i siste steg, før du sender søknaden.
+catering_day_sum	bookingfrontend	nn	Sum bevertning %1
+catering_day_sum_undated	bookingfrontend	nn	Sum bevertning
+catering_offers_in_building	bookingfrontend	nn	Bygget tilbyr bevertning: %1.
+hospitality_dialog_day_help	bookingfrontend	nn	Romma du har søkt om denne dagen
+hospitality_dialog_time_within_kitchen	bookingfrontend	nn	Innanfor serveringstida i %1, %2–%3
+hospitality_dialog_on_site_place_help	bookingfrontend	nn	Maten blir servert i %1 og blir ikkje levert til eit rom.
+hospitality_dialog_time_before_day	bookingfrontend	nn	Vel dag for å sjå klokkesletta som kan veljast
+hospitality_dialog_time_none	bookingfrontend	nn	Ingen tider tilgjengeleg denne dagen
+checkout_steps_aria	bookingfrontend	nn	Steg %1 av %2
+checkout_step_send	bookingfrontend	nn	Send
+no_longer_on_menu	bookingfrontend	nn	ikkje lenger på menyen
+overlap_conflict_at	bookingfrontend	nn	Første kollisjon: {{res}}, {{when}}.
+overlap_multi_day_hint	bookingfrontend	nn	Tida du har valt går samanhengande frå {{from}} til {{to}}. Ønskjer du same tid kvar veke, vel du sluttid same dag som starttid, slår på «{{toggle}}» og set «{{until}}» til {{last}}.
+application_deactivated	bookingfrontend	nn	Bestilling er ikkje tilgjengeleg for denne ressursen
+application_deactivated_in_cart	bookingfrontend	nn	Handlekorga inneheld ein ressurs det ikkje er mogleg å bestille: {{names}}. Fjern han frå handlekorga og prøv igjen.
+tips while waiting text	bookingfrontend	nn	Tekst i «Tips medan du ventar»
+tips while waiting text note	bookingfrontend	nn	Blir vist på ein søknad i Mi side medan han ventar på behandling. Fyll ut alle språk; er bokmål eller nynorsk tom, blir den andre brukt. La alle stå tomme for å vise standardteksten.
+tips_while_waiting_text_incomplete	bookingfrontend	nn	«Tips medan du ventar» er ikkje lagra: eit språk manglar tekst. Fyll ut alle språk (bokmål og nynorsk kan bruke kvarandre sin tekst), eller la alle stå tomme for å bruke standardteksten.

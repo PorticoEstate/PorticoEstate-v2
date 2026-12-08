@@ -27,12 +27,22 @@
 						<xsl:value-of select="php:function('lang', 'reservation')"/> #<xsl:value-of select="reservation/id"/>
 					</h2>
 
-					<xsl:if test="config/activate_application_articles">
+					<xsl:if test="config/activate_application_articles != '' and config/activate_application_articles != '0'">
 						<div class="pure-control-group">
 							<label>
 								<xsl:value-of select="php:function('lang', 'Articles')" />
 							</label>
-							<div id="articles_container" class="pure-custom" style="display:inline-block;"></div>
+							<xsl:call-template name="purchase_order_summary">
+								<xsl:with-param name="reservation" select="reservation"/>
+							</xsl:call-template>
+						</div>
+					</xsl:if>
+					<xsl:if test="(not(config/activate_application_articles) or config/activate_application_articles = '' or config/activate_application_articles = '0') and reservation/application_id &gt; 0">
+						<div class="pure-control-group">
+							<label for="hospitality_orders_container">
+								<xsl:value-of select="php:function('lang', 'hospitality_orders')" />
+							</label>
+							<div id="hospitality_orders_container" class="pure-custom" style="display:inline-block;"></div>
 						</div>
 					</xsl:if>
 					<div class="pure-control-group">
@@ -163,7 +173,7 @@
 		</div>
 	</div>
 	<div class="form-buttons">
-		<xsl:if test="reservation/exported=php:function('lang', 'No') or reservation/exported = ''">
+		<xsl:if test="not(reservation/export_file_id/href)">
 			<xsl:if test="show_edit_button = 1">
 				<button onclick="window.location.href='{reservation/edit_link}'" class="pure-button pure-button-primary">
 					<xsl:value-of select="php:function('lang', 'Edit')" />
@@ -188,7 +198,8 @@
 		var template_set = '<xsl:value-of select="php:function('get_phpgw_info', 'user|preferences|common|template_set')" />';
 		var reservation_type = '<xsl:value-of select="reservation/reservation_type"/>';
 		var reservation_id = '<xsl:value-of select="reservation/reservation_id"/>';
+		var application_id = '<xsl:value-of select="reservation/application_id"/>';
 		var initialSelection = <xsl:value-of select="reservation/resources_json"/>;
-		var lang = <xsl:value-of select="php:function('js_lang', 'Name', 'Resource Type', 'phone', 'email', 'quantity', 'from', 'to', 'tax', 'article', 'unit', 'unit cost', 'Selected', 'Sum')"/>;
+		var lang = <xsl:value-of select="php:function('js_lang', 'Name', 'Resource Type', 'phone', 'email', 'quantity', 'from', 'to', 'tax', 'tax code', 'percent', 'article', 'unit', 'unit cost', 'Selected', 'Sum', 'Unable to calculate hospitality cost')"/>;
 	</script>
 </xsl:template>

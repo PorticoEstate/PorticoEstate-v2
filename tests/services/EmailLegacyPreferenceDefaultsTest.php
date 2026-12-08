@@ -56,7 +56,6 @@ namespace Tests\Services
 		protected function setUp(): void
 		{
 			$property = new \ReflectionProperty(Settings::class, 'instance');
-			$property->setAccessible(true);
 			$this->originalSettings = $property->getValue();
 			$property->setValue(null, (new \ReflectionClass(Settings::class))->newInstanceWithoutConstructor());
 		}
@@ -64,7 +63,6 @@ namespace Tests\Services
 		protected function tearDown(): void
 		{
 			$property = new \ReflectionProperty(Settings::class, 'instance');
-			$property->setAccessible(true);
 			$property->setValue(null, $this->originalSettings);
 		}
 
@@ -85,7 +83,6 @@ namespace Tests\Services
 			] as $name => $value)
 			{
 				$property = new \ReflectionProperty(Preferences::class, $name);
-				$property->setAccessible(true);
 				$property->setValue($preferences, $value);
 			}
 			return $preferences;
@@ -185,7 +182,6 @@ namespace Tests\Services
 			$preferences->account_id = 99;
 			$preferences->data['email'] = [];
 			$property = new \ReflectionProperty(Preferences::class, 'serverSettings');
-			$property->setAccessible(true);
 			$property->setValue($preferences, ['mail_server_type' => 'imap', 'mail_server' => 'imap.example.test',
 				'mail_login_type' => 'ispman', 'mail_suffix' => 'example.test']);
 			$result = $preferences->create_email_preferences(99)['email'];
@@ -213,7 +209,6 @@ namespace Tests\Services
 				}
 			};
 			$property = new \ReflectionProperty(Preferences::class, 'db');
-			$property->setAccessible(true);
 			$property->setValue($preferences, $database);
 			try
 			{

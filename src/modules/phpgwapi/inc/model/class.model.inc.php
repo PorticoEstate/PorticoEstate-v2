@@ -415,14 +415,14 @@ abstract class phpgwapi_model
 				}
 			}
 
-			if (!$empty && $params['sf_validator'])
+			$validator = $params['validator'] ?? null;
+			if (!$empty && $validator)
 			{
 				try
 				{
-					$params['sf_validator']->setOption('required', false);
-					$params['sf_validator']->clean($value);
+					$validator->clean($value, false);
 				}
-				catch (sfValidatorError $e)
+				catch (\App\Validation\ValidationFailedException $e)
 				{
 					$errors[$error_key] = lang(strtr($e->getMessage(), array('%field%' => $error_key)));
 				}

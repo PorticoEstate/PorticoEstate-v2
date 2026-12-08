@@ -90,21 +90,21 @@ function filter_grouping(year, month, district_id, param, details)
 {
 	if (details)
 	{
-		oTable.dataTableSettings[0]['ajax']['data']['grouping'] = param;
+		customFilters.grouping = param;
 		$("#grouping").val(param);
 	}
 	else
 	{
-		oTable.dataTableSettings[0]['ajax']['data']['grouping'] = '';
+		customFilters.grouping = '';
 		$("#grouping").val('');
-		oTable.dataTableSettings[0]['ajax']['data']['b_account'] = param;
+		customFilters.b_account = param;
 	}
 
 	/*oMenuButton_0.set("label", ("<em>" + year + "</em>"));
 	 path_values.year= year;*/
-	oTable.dataTableSettings[0]['ajax']['data']['year'] = year;
+	customFilters.year = year;
 
-	oTable.dataTableSettings[0]['ajax']['data']['month'] = month;
+	customFilters.month = month;
 
 	if (month === 0 || month === '')
 	{
@@ -118,10 +118,10 @@ function filter_grouping(year, month, district_id, param, details)
 
 	if (district_id !== 0)
 	{
-		oTable.dataTableSettings[0]['ajax']['data']['district_id'] = district_id;
+		customFilters.district_id = district_id;
 		$("#district_id").val(district_id);
 	}
 
-	oTable.dataTableSettings[0]['ajax']['data']['details'] = details;
+	customFilters.details = details;
 	oTable.api().draw();
 }

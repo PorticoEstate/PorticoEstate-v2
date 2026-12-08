@@ -233,7 +233,11 @@ namespace
 		'dates' => [['from_' => '2027-08-01T06:00:00.000Z', 'to_' => '2027-08-01T07:00:00.000Z']],
 		'resources' => [952], 'parent_id' => OWN_OTHER,
 	];
-	$accepted['the other fields arrive as sent beside parent_id OWN_OTHER'] = [$beside, $beside + ['id' => OWN]];
+	// The body reaches the service as sent, except `status` and `customer_ssn`: the controller drops both
+	// (applicant-status-only-withdraw: the status is the checkout's and the case officer's, the ssn is the session's)
+	$arrives = $beside;
+	unset($arrives['status'], $arrives['customer_ssn']);
+	$accepted['the other fields arrive as sent beside parent_id OWN_OTHER, the status and customer_ssn dropped'] = [$beside, $arrives + ['id' => OWN]];
 
 	foreach ($accepted as $label => [$body, $expected])
 	{

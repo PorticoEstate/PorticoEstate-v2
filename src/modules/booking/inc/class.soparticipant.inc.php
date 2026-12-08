@@ -13,7 +13,7 @@
 				'from_' => array('type' => 'timestamp', 'required' => False,'read_callback' => 'modify_by_timezone'),
 				'to_' => array('type' => 'timestamp', 'required' => False, 'read_callback' => 'modify_by_timezone'),
 				'phone' => array('type' => 'string', 'query' => true, 'required' => true),
-				'email' => array('type' => 'string', 'required' => False,'sf_validator' => createObject('booking.sfValidatorEmail', array(), array(
+				'email' => array('type' => 'string', 'required' => False,'validator' => \App\Validation\FieldRule::email(array(), array(
 						'invalid' => '%field% is invalid'))),
 				'quantity' => array('type' => 'int', 'query' => false, 'required' => true),
 				)

@@ -203,7 +203,7 @@ class eventplanner_customer extends phpgwapi_model
 				'type' => 'string',
 				'required' => true,
 				'query' => true,
-				'sf_validator' => createObject('booking.sfValidatorEmail', array(), array('invalid' => '%field% is invalid')),
+				'validator' => \App\Validation\FieldRule::email(array(), array('invalid' => '%field% is invalid')),
 				'label' => 'contact email',
 			),
 			'contact_phone' => array(
@@ -225,7 +225,7 @@ class eventplanner_customer extends phpgwapi_model
 				'type' => 'string',
 				'required' => false,
 				'query' => true,
-				'sf_validator' => createObject('booking.sfValidatorEmail', array(), array('invalid' => '%field% is invalid')),
+				'validator' => \App\Validation\FieldRule::email(array(), array('invalid' => '%field% is invalid')),
 				'label' => 'contact email 2',
 			),
 			'contact2_phone' => array(
@@ -247,7 +247,7 @@ class eventplanner_customer extends phpgwapi_model
 				'type' => 'string',
 				'required' => true,
 				'query' => true,
-				'sf_validator' => createObject('booking.sfValidatorNorwegianOrganizationNumber', array(), array('invalid' => '%field% is invalid')),
+				'validator' => \App\Validation\FieldRule::orgNumber(array(), array('invalid' => '%field% is invalid')),
 				'label' => 'organization number'
 			),
 			'max_events' => array(

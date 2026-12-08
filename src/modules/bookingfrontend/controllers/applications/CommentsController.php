@@ -235,14 +235,19 @@ class CommentsController
                 ], 400, $response);
             }
 
-            // Validate status
-            $allowedStatuses = ['NEW', 'PENDING', 'ACCEPTED', 'REJECTED', 'CANCELLED'];
+            // An applicant may only WITHDRAW. Every caller canUpdateStatus lets in is an applicant (the
+            // emailed secret link, the cart's own session, a logged-in owner): accepting, rejecting or
+            // re-opening an application is the case officer's, through the booking module, and the
+            // checkout sets NEW/ACCEPTED/REJECTED itself. Any other value is refused 403 (the caller may
+            // see the application but may not make that change; not 400, because resending a corrected
+            // body would not help) here, BEFORE the comment, the status, the notifications and the
+            // schedule deactivation below, so a refused request leaves no trace.
             $newStatus = strtoupper($data['status']);
-            
-            if (!in_array($newStatus, $allowedStatuses)) {
+
+            if ($newStatus !== 'CANCELLED') {
                 return ResponseHelper::sendErrorResponse([
-                    'error' => 'Invalid status. Allowed values: ' . implode(', ', $allowedStatuses)
-                ], 400, $response);
+                    'error' => 'An applicant may only withdraw an application (status CANCELLED)'
+                ], 403, $response);
             }
 
             // When withdrawing/cancelling, the booking must not have started and the

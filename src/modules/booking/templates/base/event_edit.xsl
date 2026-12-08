@@ -7,6 +7,9 @@
 	<xsl:call-template name="msgbox"/>
 	<form action="" method="POST" id='form' class="pure-form pure-form-stacked" name="form">
 		<input type="hidden" name="tab" value=""/>
+		<xsl:if test="event/completed_order_editable = 1">
+			<input type="hidden" name="completed_reservation_id" value="{event/completed_reservation_id}"/>
+		</xsl:if>
 		<div id="tab-content">
 			<xsl:value-of disable-output-escaping="yes" select="event/tabs"/>
 			<div id="event_edit" class="booking-container">
@@ -456,7 +459,15 @@
 								</input>
 							</div>
 							<div class="pure-control-group">
-								<label for="field_cost">
+								<label for="field_cost" id="field_cost_label">
+									<xsl:attribute name="data-cost-label"><xsl:value-of select="php:function('lang', 'Cost')"/></xsl:attribute>
+									<xsl:attribute name="data-hospitality-label">
+										<xsl:variable name="total_label" select="php:function('lang', 'Total including hospitality (incl. VAT)')"/>
+										<xsl:choose>
+											<xsl:when test="starts-with($total_label, '!')"><xsl:value-of select="php:function('lang', 'Cost')"/> + <xsl:value-of select="php:function('lang', 'hospitality_orders')"/> (<xsl:value-of select="php:function('lang', 'catering_log_incl_vat')"/>)</xsl:when>
+											<xsl:otherwise><xsl:value-of select="$total_label"/></xsl:otherwise>
+										</xsl:choose>
+									</xsl:attribute>
 									<xsl:value-of select="php:function('lang', 'Cost')" />
 								</label>
 								<input id="field_cost" name="cost" type="text" class="pure-u-1 pure-u-sm-1-2 pure-u-md-1">
@@ -640,18 +651,31 @@
 								<label for="articles_container">
 									<xsl:value-of select="php:function('lang', 'Articles')" />
 								</label>
-								<div id="articles_container" class="pure-custom" style="display:inline-block;"></div>
+								<xsl:choose>
+									<xsl:when test="event/completed_order_summary = 1 and not(event/completed_order_editable = 1)">
+										<xsl:call-template name="purchase_order_summary">
+											<xsl:with-param name="reservation" select="event"/>
+										</xsl:call-template>
+									</xsl:when>
+									<xsl:otherwise><div id="articles_container" class="pure-custom" style="display:inline-block;"></div></xsl:otherwise>
+								</xsl:choose>
 							</div>
-							<div class="pure-control-group">
-								<div id="participant_container"/>
-							</div>
+							<xsl:if test="not(event/completed_order_summary = 1)">
+								<div class="pure-control-group">
+									<label for="hospitality_orders_container">
+										<xsl:value-of select="php:function('lang', 'hospitality_orders')" />
+									</label>
+									<div id="hospitality_orders_container" class="pure-custom" style="display:inline-block;"></div>
+								</div>
+							</xsl:if>
 
 							<div class="heading">
-								<!--<legend>-->
 								<h3>
 									<xsl:value-of select="php:function('lang', 'participants')" />
 								</h3>
-								<!--</legend>-->
+								<div class="pure-control-group">
+									<div id="participant_container" />
+								</div>
 							</div>
 							<div class="pure-control-group">
 								<label for="field_sms_content">
@@ -739,6 +763,7 @@
 		</div>
 		<div class="form-buttons">
 			<input type="submit" class="pure-button pure-button-primary">
+				<xsl:if test="event/completed_order_editable = 1"><xsl:attribute name="disabled">disabled</xsl:attribute></xsl:if>
 				<xsl:attribute name="value">
 					<xsl:value-of select="php:function('lang', 'save')"/>
 				</xsl:attribute>
@@ -769,12 +794,14 @@
 		$('#field_customer_identifier_type,#field_customer_ssn,#field_customer_organization_number').removeClass('pure-input-1').addClass('pure-u-1 pure-u-sm-1-2 pure-u-md-1');
 		var reservation_type = 'event';
 		var reservation_id = '<xsl:value-of select="event/id"/>';
+		<xsl:if test="event/completed_order_editable = 1">var completed_reservation_id = <xsl:value-of select="event/completed_reservation_id"/>;</xsl:if>
 		var initialSelection = <xsl:value-of select="event/resources_json"/>;
 		var initialAudience = <xsl:value-of select="event/audience_json"/>;
+		var application_id = '<xsl:value-of select="event/application_id"/>';
 		$('#field_customer_identifier_type').attr("data-validation","customer_identifier").attr("data-validation-error-msg","<xsl:value-of select="php:function('lang', 'There is set a cost, but no invoice data is filled inn')" />");
 
 		var event_id = <xsl:value-of select="event/id"/>;
-		var lang = <xsl:value-of select="php:function('js_lang','Name', 'phone', 'email', 'Resource Type', 'quantity', 'from', 'to', 'send sms', 'article', 'Select', 'price', 'unit', 'tax', 'unit cost', 'quantity', 'Selected', 'Delete', 'Sum', 'tax code', 'percent', 'sms_send_failed')"/>;
+		var lang = <xsl:value-of select="php:function('js_lang','Name', 'phone', 'email', 'Resource Type', 'quantity', 'from', 'to', 'send sms', 'article', 'Select', 'price', 'unit', 'tax', 'unit cost', 'quantity', 'Selected', 'Delete', 'Sum', 'tax code', 'percent', 'sms_send_failed', 'Unable to calculate hospitality cost', 'Unable to load articles')"/>;
 
 
     <![CDATA[

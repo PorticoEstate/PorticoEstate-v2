@@ -10,8 +10,8 @@
 				'id' => array('type' => 'int'),
 				'organization_id' => array('type' => 'int', 'required' => True),
 				'name' => array('type' => 'string', 'required' => True, 'query' => True),
-				'ssn' => array('type' => 'string', 'sf_validator' => createObject('booking.sfValidatorNorwegianSSN')),
-				'email' => array('type' => 'string', 'sf_validator' => createObject('booking.sfValidatorEmail', array(), array(
+				'ssn' => array('type' => 'string', 'validator' => \App\Validation\FieldRule::ssn()),
+				'email' => array('type' => 'string', 'validator' => \App\Validation\FieldRule::email(array(), array(
 						'invalid' => '%field% contains an invalid email'))),
 				'phone' => array('type' => 'string'),
 				)

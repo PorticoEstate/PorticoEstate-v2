@@ -47,7 +47,6 @@ class UserHelper
 
 	public function __construct()
 	{
-		require_once(PHPGW_SERVER_ROOT . '/booking/inc/vendor/symfony/validator/bootstrap.php');
 		$this->db = Db::getInstance();
 		$this->set_module();
 		$this->orgnr = $this->get_user_orgnr_from_session();
@@ -74,13 +73,13 @@ class UserHelper
 							}
 						}
 
-						$org_number = (new \sfValidatorNorwegianOrganizationNumber)->clean($session_org_nr);
+						$org_number = (\App\Validation\FieldRule::orgNumber())->clean($session_org_nr);
 						if ($org_number)
 						{
 							$this->change_org($session_org_id);
 						}
 					}
-					catch (\sfValidatorError $e)
+					catch (\App\Validation\ValidationFailedException $e)
 					{
 						$session_org_id = -1;
 					}
@@ -654,9 +653,9 @@ class UserHelper
 	{
 		try
 		{
-			return (new \sfValidatorNorwegianOrganizationNumber)->clean(Cache::session_get($this->get_module(), self::ORGNR_SESSION_KEY));
+			return (\App\Validation\FieldRule::orgNumber())->clean(Cache::session_get($this->get_module(), self::ORGNR_SESSION_KEY));
 		}
-		catch (\sfValidatorError $e)
+		catch (\App\Validation\ValidationFailedException $e)
 		{
 			return null;
 		}
@@ -854,14 +853,13 @@ class UserHelper
 
 		try
 		{
-			$sf_validator = new \sfValidatorNorwegianSSN(array(), array(
+			$validationRule = \App\Validation\FieldRule::ssn(array(), array(
 				'invalid' => 'ssn is invalid'
 			));
 
-			$sf_validator->setOption('required', true);
-			$sf_validator->clean($ssn);
+			$validationRule->clean($ssn);
 		}
-		catch (\sfValidatorError $e)
+		catch (\App\Validation\ValidationFailedException $e)
 		{
 			if ($skip_redirect)
 			{

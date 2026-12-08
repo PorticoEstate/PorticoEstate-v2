@@ -233,7 +233,7 @@ class eventplanner_application extends phpgwapi_model
 				'type' => 'string',
 				'required' => true,
 				'query' => true,
-				'sf_validator' => createObject('booking.sfValidatorEmail', array(), array('invalid' => '%field% is invalid')),
+				'validator' => \App\Validation\FieldRule::email(array(), array('invalid' => '%field% is invalid')),
 				'label' => 'contact email',
 				'history' => true,
 			),

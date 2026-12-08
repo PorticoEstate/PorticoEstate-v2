@@ -900,6 +900,8 @@ const ApplicationDetails: FC<ApplicationDetailsProps> = (props) => {
     const queryClient = useQueryClient();
     const fileInputRef = useRef<HTMLInputElement>(null);
     const t = useTrans();
+    const {i18n} = useClientTranslation();
+    const {data: serverSettings} = useServerSettings();
     const [uploadError, setUploadError] = useState<string | null>(null);
 
     // TODO: When ENABLE_COMBINED_APPLICATIONS is true and this is a parent application,
@@ -1535,8 +1537,13 @@ const ApplicationDetails: FC<ApplicationDetailsProps> = (props) => {
                             <Heading level={3} data-size="xs" style={{color: 'var(--ds-color-warning-text-default)', marginBottom: 8}}>
                                 {t('bookingfrontend.tips_while_waiting')}
                             </Heading>
-                            <Paragraph data-size="sm" style={{color: 'var(--ds-color-warning-text-default)', lineHeight: 1.55}}>
-                                {t('bookingfrontend.processing_time_info')}
+                            {/* The text an admin has set for this installation in the reader's language
+                                (bookingfrontend config processing_time_info; the server fills nn and no
+                                from each other), else the standard one. Plain text, as the hospitality
+                                descriptions; pre-line keeps the admin's line breaks. */}
+                            <Paragraph data-size="sm" style={{color: 'var(--ds-color-warning-text-default)', lineHeight: 1.55, whiteSpace: 'pre-line'}}>
+                                {serverSettings?.bookingfrontend_config?.processing_time_info?.[i18n.language]
+                                    ?? t('bookingfrontend.processing_time_info')}
                             </Paragraph>
                         </div>
                     )}

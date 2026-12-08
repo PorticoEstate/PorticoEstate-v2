@@ -90,7 +90,7 @@
 					'manytomany' => array(
 						'table' => 'bb_allocation_cost',
 						'key' => 'allocation_id',
-						'column' => array('time' => array('type' => 'timestamp', 'read_callback' => 'modify_by_timezone'), 'author', 'comment', 'cost'),
+						'column' => array('time' => array('type' => 'timestamp', 'read_callback' => 'modify_by_timezone'), 'author', 'comment', 'cost' => array('type' => 'decimal')),
 						'order' => array('sort' => 'time', 'dir' => 'ASC')
 					)),
 				)
@@ -674,7 +674,7 @@
 			$table_name = $this->table_name;
 			$db = $this->db;
 			$expired_conditions = $this->find_expired_sql_conditions($update_reservation_time);
-			return $this->read(array('filters' => array('where' => $expired_conditions), 'results' => 1000));
+			return $this->read(array('filters' => array('where' => $expired_conditions), 'sort' => 'from_', 'dir' => 'ASC', 'results' => 1000));
 		}
 
 		protected function find_expired_sql_conditions($update_reservation_time)

@@ -1322,3 +1322,27 @@ cancellation_deadline_passed_orders	bookingfrontend	en	Applies to:
 cancellation_deadline_info_order	bookingfrontend	en	The order on %1 can be cancelled until %2
 catering_amount_too_large	bookingfrontend	en	The amount for one of the lines is too large.
 catering_order_total_too_large	bookingfrontend	en	The order total is too large.
+catering_checkout_serving_time	bookingfrontend	en	at %1
+special_requirements_help	bookingfrontend	en	Goes to the kitchen. State the number and what, for example «2 gluten-free, 1 with a nut allergy». Do not write names.
+hospitality_available	bookingfrontend	en	Food and drink can be ordered
+hospitality_available_title	bookingfrontend	en	Food and drink
+hospitality_available_room_info	bookingfrontend	en	You can order food and drink for this room. You do that in the last step, before you send the application.
+hospitality_available_form_info	bookingfrontend	en	You can order food and drink for the rooms you have chosen. You do that in the last step, before you send the application.
+catering_day_sum	bookingfrontend	en	Catering sum %1
+catering_day_sum_undated	bookingfrontend	en	Catering sum
+catering_offers_in_building	bookingfrontend	en	The building offers catering: %1.
+hospitality_dialog_day_help	bookingfrontend	en	The rooms you have applied for this day
+hospitality_dialog_time_within_kitchen	bookingfrontend	en	Within the serving hours at %1, %2–%3
+hospitality_dialog_on_site_place_help	bookingfrontend	en	The food is served at %1 and is not delivered to a room.
+hospitality_dialog_time_before_day	bookingfrontend	en	Choose a day to see the times you can pick
+hospitality_dialog_time_none	bookingfrontend	en	No times available this day
+checkout_steps_aria	bookingfrontend	en	Step %1 of %2
+checkout_step_send	bookingfrontend	en	Send
+no_longer_on_menu	bookingfrontend	en	no longer on the menu
+overlap_conflict_at	bookingfrontend	en	First conflict: {{res}}, {{when}}.
+overlap_multi_day_hint	bookingfrontend	en	The time you chose runs non-stop from {{from}} to {{to}}. For the same time every week, pick an end time on the same day as the start, turn on “{{toggle}}” and set “{{until}}” to {{last}}.
+application_deactivated	bookingfrontend	en	Booking is not available for this resource
+application_deactivated_in_cart	bookingfrontend	en	The cart contains a resource that cannot be booked: {{names}}. Remove it from the cart and try again.
+tips while waiting text	bookingfrontend	en	Text in «Tips while you wait»
+tips while waiting text note	bookingfrontend	en	Shown on an application in My page while it awaits processing. Fill in every language; if Bokmål or Nynorsk is empty, the other is used. Leave all empty to show the standard text.
+tips_while_waiting_text_incomplete	bookingfrontend	en	«Tips while you wait» was not saved: a language has no text. Fill in every language (Bokmål and Nynorsk can use each other's text), or leave all empty to use the standard text.

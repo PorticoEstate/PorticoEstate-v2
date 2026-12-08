@@ -235,6 +235,11 @@ Retrieve an existing table with `new DataTable('#datatable-container_0')` (or
 Keep existing `oTable.api()` calls where the shared table helpers provide a
 compatibility alias; they do not have the same retrieval problem.
 
+Call `jquery_phpgw_i18n` before rendering inline tables, from the `data`
+template where the translations are available. Tables initialize immediately;
+loading translations afterward leaves pagination labels and other table text
+empty.
+
 For lazy-loaded tables, use `oTable.settings()[0].features.serverSide`, not
 `oTable.dataTableSettings[n].oFeatures.bServerSide`. The settings index is local
 to the API instance, not the table's numeric suffix. For filters on tables using

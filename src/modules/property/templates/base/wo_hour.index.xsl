@@ -1,5 +1,6 @@
 
 <xsl:template match="data">
+	<xsl:call-template name="jquery_phpgw_i18n" />
 	<xsl:choose>
 		<xsl:when test="datatable_name">
 			<h3>
@@ -11,7 +12,6 @@
 </xsl:template>
 
 <xsl:template match="datatable">
-	<xsl:call-template name="jquery_phpgw_i18n"/>
 	<div id="list_flash">
 		<xsl:call-template name="msgbox"/>
 	</div>
@@ -379,7 +379,7 @@
 															}
 
 														}
-														<!--xsl:value-of select="phpgw:conditional(not(position() = last()), ',', '')"/-->
+									<!--xsl:value-of select="phpgw:conditional(not(position() = last()), ',', '')"/-->
 													</xsl:when>
 													<xsl:otherwise>
 														,{
@@ -460,7 +460,7 @@
 																}
 															}
 														}
-														<!--xsl:value-of select="phpgw:conditional(not(position() = last()), ',', '')"/-->
+									<!--xsl:value-of select="phpgw:conditional(not(position() = last()), ',', '')"/-->
 													</xsl:otherwise>
 												</xsl:choose>
 											</xsl:for-each>

@@ -649,6 +649,8 @@ JS;
 		{
 			phpgw::no_access('booking', lang('missing entry. Id %1 is invalid', $id));
 		}
+		$source_reservation = createObject("booking.so{$reservation['reservation_type']}")->read_single($reservation['reservation_id']);
+		$reservation['application_id'] = (int)($source_reservation['application_id'] ?? 0);
 		$this->add_default_display_data($reservation);
 		$this->install_customer_identifier_ui($reservation);
 		$show_edit_button = false;
@@ -669,10 +671,22 @@ JS;
 		$active_tab = 'completed_reservation';
 
 		$config = CreateObject('phpgwapi.config', 'booking')->read();
+		self::add_template_file('purchase_order_summary');
 
 		if (!empty($config['activate_application_articles']))
 		{
-			self::add_javascript('bookingfrontend', 'base', 'purchase_order_show.js');
+			$article_bo = createObject('booking.boarticle_mapping');
+			$purchase_order = createObject('booking.sopurchase_order')->get_purchase_order(
+				$reservation['application_id'], $reservation['reservation_type'], $reservation['reservation_id']
+			);
+			$reservation['articles'] = $article_bo->completed_reservation_articles(
+				$article_bo->get_articles($source_reservation['resources']), $purchase_order['lines'] ?? array()
+			);
+			$reservation['article_total'] = number_format(array_sum(array_column($reservation['articles'], 'selected_sum')), 2, '.', '');
+		}
+		elseif ($reservation['application_id'])
+		{
+			self::add_javascript('booking', 'base', 'hospitality_order_show.js');
 		}
 
 		$reservation['tabs'] = phpgwapi_jquery::tabview_generate($tabs, $active_tab);
@@ -735,13 +749,15 @@ JS;
 			$this->redirect_to('show', array('id' => Sanitizer::get_var('id', 'int')));
 		}
 
-		if (((int)$reservation['exported']) !== 0)
+		if (!empty($reservation['export_file_id']))
 		{
 			//Cannot edit already exported reservation
 			$this->redirect_to('show', array('id' => $reservation['id']));
 		}
 
 		$_reservation = createObject("booking.so{$reservation['reservation_type']}")->read_single($reservation['reservation_id']);
+		$reservation['application_id'] = (int)($_reservation['application_id'] ?? 0);
+		$config = CreateObject('phpgwapi.config', 'booking')->read();
 
 		$errors = array();
 		if ($_SERVER['REQUEST_METHOD'] == 'POST')
@@ -760,70 +776,53 @@ JS;
 
 			if (!$errors)
 			{
+				$db = Db::getInstance();
 				try
 				{
-					$receipt = $this->bo->update($reservation);
-
-					/**
-					 * Start dealing with the purchase_order..
-					 */
-					$purchase_order = array(
-						'application_id' => $_reservation['application_id'],
-						'status' => 0,
-						'reservation_type' => $reservation['reservation_type'],
-						'reservation_id' => $reservation['reservation_id'],
-						'customer_id' => -1,
-						'lines' => array()
-					);
-
-					$selected_articles = (array)Sanitizer::get_var('selected_articles');
-
-					foreach ($selected_articles as $selected_article)
+					$db->transaction_begin();
+					$locked = $this->bo->so->lock_for_order_update($reservation['id'], $reservation['reservation_type'], $reservation['reservation_id']);
+					$reservation['exported'] = $locked['exported'];
+					if (!empty($config['activate_application_articles']))
 					{
-						$_article_info = explode('_', $selected_article);
-
-						if (empty($_article_info[0]))
-						{
-							continue;
-						}
-
-						/**
-						 * the value selected_articles[]
-						 * <mapping_id>_<quantity>_<tax_code>_<ex_tax_price>_<parent_mapping_id>
-						 */
-						$purchase_order['lines'][] = array(
-							'article_mapping_id'	=> $_article_info[0],
-							'quantity'				=> $_article_info[1],
-							'tax_code'				=> $_article_info[2],
-							'ex_tax_price'			=> $_article_info[3],
-							'parent_mapping_id'		=> !empty($_article_info[4]) ? $_article_info[4] : null
+						$total = $this->bo->so->update_order_lines(
+							$reservation['application_id'], $reservation['reservation_type'], $reservation['reservation_id'],
+							$_reservation['resources'],
+							(array)Sanitizer::get_var('selected_articles'), Sanitizer::get_var('order_snapshot', 'string', 'POST')
 						);
+						if ($total !== null)
+						{
+							$reservation['cost'] = $total;
+						}
 					}
 
-					if (!empty($purchase_order['lines']))
+					$receipt = $this->bo->update($reservation);
+					if ($reservation['cost'] != $_reservation['cost'])
 					{
-						if (empty($purchase_order['application_id']))
-						{
-							$purchase_order['application_id'] = -1;
-						}
-
-						$sopurchase_order = createObject('booking.sopurchase_order');
-						$purchase_order_id = $sopurchase_order->add_purchase_order($purchase_order);
-						$purchase_order_result =  $sopurchase_order->get_single_purchase_order($purchase_order_id);
-						if ($purchase_order_result['sum'] && $purchase_order_result['sum'] != $_reservation['cost'])
-						{
-							$this->add_cost_history($_reservation, lang('cost is set'), $purchase_order_result['sum']);
-							$_reservation['cost'] = $purchase_order_result['sum'];
-							createObject("booking.bo{$reservation['reservation_type']}")->update($_reservation);
-						}
+						$this->add_cost_history($_reservation, lang('cost is set'), $reservation['cost']);
+						$_reservation['cost'] = $reservation['cost'];
+						createObject("booking.bo{$reservation['reservation_type']}")->update($_reservation);
 					}
-					/** END purchase order */
-
+					$this->bo->so->refresh_export_totals($locked['exported']);
+					if (!$db->transaction_commit())
+					{
+						throw new RuntimeException('Transaction failed.');
+					}
 					$this->redirect_to('show', array('id' => $reservation['id']));
 				}
 				catch (booking_unauthorized_exception $e)
 				{
+					$db->transaction_abort();
 					$errors['global'] = lang('Could not update object due to insufficient permissions');
+				}
+				catch (InvalidArgumentException $e)
+				{
+					$db->transaction_abort();
+					$errors['global'] = lang($e->getMessage());
+				}
+				catch (Throwable $e)
+				{
+					$db->transaction_abort();
+					throw $e;
 				}
 			}
 		}
@@ -846,7 +845,6 @@ JS;
 		$this->flash_form_errors($errors);
 		$this->install_customer_identifier_ui($reservation);
 
-		$config = CreateObject('phpgwapi.config', 'booking')->read();
 		if (!empty($config['activate_application_articles']))
 		{
 			phpgwapi_js::getInstance()->validate_file('alertify', 'alertify.min', 'phpgwapi');

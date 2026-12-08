@@ -44,6 +44,7 @@ class bookingfrontend_uibuilding extends booking_uibuilding
 		$color_back	 = Sanitizer::get_var('color_back', 'string', 'GET');
 		$fontsize = Sanitizer::get_var('fontsize', 'int', 'GET');
 		$weekend = Sanitizer::get_var('weekend', 'int', 'GET');
+		$two_weeks = Sanitizer::get_var('two_weeks', 'int', 'GET') == 1;
 
 
 		if ($start)
@@ -88,21 +89,17 @@ class bookingfrontend_uibuilding extends booking_uibuilding
 		if ($from->format('w') != 1)
 		{
 			$from->modify('last monday');
-			if ($weekend == 1)
-			{
-				$from->modify('next Saturday');
-			}
-			if ($weekend == 3)
-			{
-				$currentday = clone $date;
-				$currentday->setTime(0, 0, 0);
-				$from = $currentday;
-			}
 		}
-
-
-		$from = $from->format('d.m.Y');
-
+		if ($weekend == 1)
+		{
+			$from->modify('+5 days');
+		}
+		if ($weekend == 3)
+		{
+			$currentday = clone $date;
+			$currentday->setTime(0, 0, 0);
+			$from = $currentday;
+		}
 
 		$list1 = array(
 			'Mon' => array(),
@@ -142,14 +139,34 @@ class bookingfrontend_uibuilding extends booking_uibuilding
 			$list = $list1;
 		}
 
-		foreach ($list as $key => &$item)
+		$schedules = array($bookings);
+		if ($two_weeks)
 		{
-			$item = $bookings['results'][$key] ?? array();
+			$next_date = clone $date;
+			$next_date->modify('+7 days');
+			$next_screen = $this->get_information_screen_schedule($building_id, $next_date, $res, $resource_id);
+			$schedules[] = $next_screen['schedule'];
 		}
 
-		foreach ($list as $_day => $_resources)
+		$display_days = array();
+		foreach ($schedules as $week => $schedule)
 		{
-			foreach ($_resources as $_resource => $_resource_data)
+			$day_date = clone $from;
+			$day_date->modify('+' . ($week * 7) . ' days');
+			foreach ($list as $day => $unused)
+			{
+				$display_days[] = array(
+					'day' => $day,
+					'date' => $day_date->format('d.m.Y'),
+					'resources' => $schedule['results'][$day] ?? array()
+				);
+				$day_date->modify('+1 day');
+			}
+		}
+
+		foreach ($display_days as $display_day)
+		{
+			foreach ($display_day['resources'] as $_resource => $_resource_data)
 			{
 				foreach ($_resource_data as $_start_time => $_info)
 				{
@@ -213,26 +230,17 @@ class bookingfrontend_uibuilding extends booking_uibuilding
 		$html .= '</tr>';
 		$html .= '</thead>';
 		$html .= '<tbody>';
-		$first = '';
 		$len = (($timeend - $timestart) * 2) + 2;
 
-		foreach ($list as $day => $resources)
+		foreach ($display_days as $display_day)
 		{
-			if ($first != $day)
-			{
-				$first = $day;
-				$html .= '<tr class="header">';
-				$html .= '<td colspan="' . $len . '" width="12%">';
-				$html .= $days[$day];
-				$html .= " ";
-				$html .= $from;
-				$html .= '</td>';
-				$html .= '</tr>';
+			$html .= '<tr class="header">';
+			$html .= '<td colspan="' . $len . '" width="12%">';
+			$html .= $days[$display_day['day']] . ' ' . $display_day['date'];
+			$html .= '</td>';
+			$html .= '</tr>';
 
-				$from = date('d.m.Y', strtotime($from . ' 00:00:01 +1 day'));
-			}
-
-			foreach ($resources as $res => $booking)
+			foreach ($display_day['resources'] as $res => $booking)
 			{
 				$html .= '<tr>';
 				$html .= '<td colspan="2">';

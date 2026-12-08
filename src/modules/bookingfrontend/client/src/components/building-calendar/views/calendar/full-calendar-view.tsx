@@ -1078,7 +1078,7 @@ const FullCalendarView: FC<FullCalendarViewProps> = (props) => {
 	);
 
 	return (
-		<div className={styles.calendarBody}>
+		<div className={closingLabel ? `${styles.calendarBody} ${styles.withClosingLabel}` : styles.calendarBody}>
 			{calendar}
 			{closingLabel && <div className={styles.closingAxisLabel}>{closingLabel}</div>}
 		</div>

@@ -7,6 +7,8 @@ use App\modules\phpgwapi\services\Cache;
 use App\Database\Db;
 use App\modules\booking\helpers\CommentParts;
 use App\modules\booking\helpers\EventFormFallback;
+use App\modules\booking\repositories\HospitalityOrderRepository;
+use App\modules\booking\services\HospitalityOrderDiff;
 
 phpgw::import_class('booking.uicommon');
 
@@ -1217,6 +1219,25 @@ class booking_uievent extends booking_uicommon
 		$event['building_id'] = $building_info['id'];
 		$event['building_name'] = $building_info['name'];
 		$config = CreateObject('phpgwapi.config', 'booking')->read();
+		$completed_order_summary = !empty($config['activate_application_articles']) && !empty($event['completed']);
+		$stored_cost = $event['cost'];
+		$order_resources = $event['resources'];
+		$order_application_id = (int)($event['application_id'] ?? 0);
+		$completed_reservation = null;
+		$can_edit_completed_order = false;
+		$completed_order_edit_requested = $_SERVER['REQUEST_METHOD'] === 'POST'
+			? (int)Sanitizer::get_var('completed_reservation_id', 'int', 'POST') : 0;
+		if ($completed_order_summary)
+		{
+			$completed_bo = createObject('booking.bocompleted_reservation');
+			$completed_reservation = $completed_bo->so->find_for_order_edit('event', $id);
+			if ($completed_reservation)
+			{
+				$building_role = $completed_bo->accessable_buildings($this->userSettings['id']);
+				$can_edit_completed_order = isset($this->userSettings['apps']['admin'])
+					|| in_array($completed_reservation['building_id'], $building_role);
+			}
+		}
 
 		$tabs = array();
 		$tabs['generic'] = array('label' => lang('edit event'), 'link' => '#event_edit');
@@ -1263,6 +1284,27 @@ class booking_uievent extends booking_uicommon
 		if ($_SERVER['REQUEST_METHOD'] == 'POST')
 		{
 			list($event, $errors) = $this->extract_and_validate($event);
+			if ($completed_order_summary && !$completed_order_edit_requested)
+			{
+				$event['cost'] = $stored_cost;
+				$_POST['cost'] = $stored_cost;
+			}
+			if ($completed_order_edit_requested && (!$completed_order_summary || !$can_edit_completed_order
+				|| $completed_order_edit_requested !== (int)($completed_reservation['id'] ?? 0)))
+			{
+				$errors['global'] = lang('Could not update object due to insufficient permissions');
+			}
+		}
+
+		$hospitality_cost_ore = 0;
+		if ($_SERVER['REQUEST_METHOD'] == 'POST' && !$completed_order_summary && !empty($config['activate_application_articles']) && !empty($event['application_id']))
+		{
+			$orders = (new HospitalityOrderRepository())->getOrdersWithLinesByApplication((int)$event['application_id']);
+			$hospitality_cost_ore = HospitalityOrderDiff::ordersInclOre($orders);
+			if ($hospitality_cost_ore === null)
+			{
+				$errors['cost'] = lang('Unable to calculate hospitality cost');
+			}
 		}
 
 		if ($event['description'])
@@ -1387,12 +1429,7 @@ class booking_uievent extends booking_uicommon
 				$errors['invoice_data'] = lang('There is set a cost, but no invoice data is filled inn');
 			}
 
-			if ($_POST['cost'] != $_POST['cost_orig'])
-			{
-				$this->add_cost_history($event, Sanitizer::get_var('cost_comment'), Sanitizer::get_var('cost', 'float'));
-			}
-
-			if (!$errors['event'] and !$errors['resource_number'] and !$errors['organization_number'] and !$errors['invoice_data'] && !$errors['contact_name'] && !$errors['cost'])
+			if (!$errors['event'] and !$errors['resource_number'] and !$errors['organization_number'] and !$errors['invoice_data'] && !$errors['contact_name'] && !$errors['cost'] && empty($errors['global']))
 			{
 				//			if ( Sanitizer::get_var('sendtorbuilding', 'bool', 'POST') || Sanitizer::get_var('sendtocontact', 'bool', 'POST') || Sanitizer::get_var('sendtocollision', 'bool', 'POST') ||  Sanitizer::get_var('sendsmstocontact', 'bool', 'POST') || Sanitizer::get_var('sendtorbuilding_email1', 'bool', 'POST') || Sanitizer::get_var('sendtorbuilding_email2', 'bool', 'POST'))
 				{
@@ -1673,55 +1710,108 @@ class booking_uievent extends booking_uicommon
 				unset($_errors['booking']);
 				if (!$_errors)
 				{
-					/**
-					 * Start dealing with the purchase_order..
-					 */
-					$purchase_order = array(
-						'application_id' => !empty($event['application_id']) ? $event['application_id'] : -1,
-						'status' => 0,
-						'reservation_type' => 'event',
-						'reservation_id' => $id,
-						'customer_id' => -1,
-						'lines' => array()
-					);
-
-					$selected_articles = (array)Sanitizer::get_var('selected_articles');
-
-					foreach ($selected_articles as $selected_article)
+					if (!$completed_order_summary)
 					{
-						$_article_info = explode('_', $selected_article);
-
-						if (empty($_article_info[0]))
-						{
-							continue;
-						}
-
-						/**
-						 * the value selected_articles[]
-						 * <mapping_id>_<quantity>_<tax_code>_<ex_tax_price>_<parent_mapping_id>
-						 */
-						$purchase_order['lines'][] = array(
-							'article_mapping_id'	=> $_article_info[0],
-							'quantity'				=> $_article_info[1],
-							'tax_code'				=> $_article_info[2],
-							'ex_tax_price'			=> $_article_info[3],
-							'parent_mapping_id'		=> !empty($_article_info[4]) ? $_article_info[4] : null
+						$purchase_order = array(
+							'application_id' => !empty($event['application_id']) ? $event['application_id'] : -1,
+							'status' => 0,
+							'reservation_type' => 'event',
+							'reservation_id' => $id,
+							'customer_id' => -1,
+							'lines' => array()
 						);
-					}
 
-					if (!empty($purchase_order['lines']))
-					{
-						$purchase_order_id = $this->sopurchase_order->add_purchase_order($purchase_order);
-						$purchase_order_result =  $this->sopurchase_order->get_single_purchase_order($purchase_order_id);
-						if ($purchase_order_result['sum'] && $purchase_order_result['sum'] != $event['cost'])
+						$selected_articles = (array)Sanitizer::get_var('selected_articles');
+
+						foreach ($selected_articles as $selected_article)
 						{
-							$this->add_cost_history($event, lang('cost is set'), $purchase_order_result['sum']);
-							$event['cost'] = $purchase_order_result['sum'];
+							$_article_info = explode('_', $selected_article);
+
+							if (empty($_article_info[0]))
+							{
+								continue;
+							}
+
+							/**
+							 * the value selected_articles[]
+							 * <mapping_id>_<quantity>_<tax_code>_<ex_tax_price>_<parent_mapping_id>
+							 */
+							$purchase_order['lines'][] = array(
+								'article_mapping_id'	=> $_article_info[0],
+								'quantity'				=> $_article_info[1],
+								'tax_code'				=> $_article_info[2],
+								'ex_tax_price'			=> $_article_info[3],
+								'parent_mapping_id'		=> !empty($_article_info[4]) ? $_article_info[4] : null
+							);
+						}
+
+						if (!empty($purchase_order['lines']))
+						{
+							$purchase_order_id = $this->sopurchase_order->add_purchase_order($purchase_order);
+							$purchase_order_result =  $this->sopurchase_order->get_single_purchase_order($purchase_order_id);
+							if (isset($purchase_order_result['sum']))
+							{
+								$event['cost'] = (float)$purchase_order_result['sum'] + $hospitality_cost_ore / 100;
+							}
 						}
 					}
-					/** END purchase order */
 
-					$receipt = $this->bo->update($event);
+					if ($completed_order_edit_requested)
+					{
+						$db = Db::getInstance();
+						try
+						{
+							$db->transaction_begin();
+							$completed_so = $completed_bo->so;
+							$locked = $completed_so->lock_for_order_update($completed_order_edit_requested, 'event', $id);
+							$total = $completed_so->update_order_lines(
+								$order_application_id, 'event', $id, $order_resources,
+								(array)Sanitizer::get_var('selected_articles'), Sanitizer::get_var('order_snapshot', 'string', 'POST')
+							);
+							if ($total !== null)
+							{
+								$event['cost'] = $total;
+							}
+							if ($event['cost'] != 0 && !$event['customer_organization_number'] && !$event['customer_ssn'])
+							{
+								throw new InvalidArgumentException('There is set a cost, but no invoice data is filled inn');
+							}
+							$completed_so->update_order_cost($completed_order_edit_requested, $event['cost']);
+							if ($event['cost'] != $stored_cost)
+							{
+								$this->add_cost_history($event, Sanitizer::get_var('cost_comment'), $event['cost']);
+							}
+							$receipt = $this->bo->update($event);
+							$completed_so->refresh_export_totals($locked['exported']);
+							if (!$db->transaction_commit())
+							{
+								throw new RuntimeException('Transaction failed.');
+							}
+						}
+						catch (InvalidArgumentException $e)
+						{
+							$db->transaction_abort();
+							$errors['global'] = lang($e->getMessage());
+						}
+						catch (booking_unauthorized_exception $e)
+						{
+							$db->transaction_abort();
+							$errors['global'] = lang('Could not update object due to insufficient permissions');
+						}
+						catch (Throwable $e)
+						{
+							$db->transaction_abort();
+							throw $e;
+						}
+					}
+					else
+					{
+						if (!$completed_order_summary && $event['cost'] != $_POST['cost_orig'])
+						{
+							$this->add_cost_history($event, Sanitizer::get_var('cost_comment'), $event['cost']);
+						}
+						$receipt = $this->bo->update($event);
+					}
 
 
 					if (!$errors)
@@ -1768,8 +1858,9 @@ class booking_uievent extends booking_uicommon
 		phpgwapi_jquery::load_widget('datepicker');
 
 		self::add_javascript('booking', 'base', 'event.js');
+		self::add_template_file('purchase_order_summary');
 
-		$completed_reservations = CreateObject('booking.socompleted_reservation')->read(array(
+		$completed_reservations = $completed_order_summary ? array() : CreateObject('booking.socompleted_reservation')->read(array(
 			'filters'	 => array(
 				'reservation_type'	 => 'event',
 				'reservation_id'	 => $event['id'],
@@ -1780,7 +1871,27 @@ class booking_uievent extends booking_uicommon
 
 		if (!empty($config['activate_application_articles']))
 		{
-			if (!empty($completed_reservations['results'][0]['exported']))
+			if ($completed_order_summary)
+			{
+				$event['completed_order_summary'] = 1;
+				if ($can_edit_completed_order && empty($completed_reservation['export_file_id']))
+				{
+					$event['completed_order_editable'] = 1;
+					$event['completed_reservation_id'] = (int)$completed_reservation['id'];
+					self::add_javascript('phpgwapi', 'dateformatter', 'dateformatter.js');
+					self::add_javascript('booking', 'base', 'purchase_order_edit.js');
+				}
+				else
+				{
+					$article_bo = createObject('booking.boarticle_mapping');
+					$purchase_order = $this->sopurchase_order->get_purchase_order($event['application_id'], 'event', $event['id']);
+					$event['articles'] = $article_bo->completed_reservation_articles(
+						$article_bo->get_articles($event['resources']), $purchase_order['lines'] ?? array()
+					);
+					$event['article_total'] = number_format(array_sum(array_column($event['articles'], 'selected_sum')), 2, '.', '');
+				}
+			}
+			elseif (!empty($completed_reservations['results'][0]['exported']))
 			{
 				self::add_javascript('bookingfrontend', 'base', 'purchase_order_show.js');
 			}
@@ -1788,6 +1899,11 @@ class booking_uievent extends booking_uicommon
 			{
 				self::add_javascript('booking', 'base', 'purchase_order_edit.js');
 			}
+		}
+
+		if (!$completed_order_summary)
+		{
+			self::add_javascript('booking', 'base', 'hospitality_order_show.js');
 		}
 
 		$event['resources_json'] = json_encode(array_map('intval', $event['resources']));

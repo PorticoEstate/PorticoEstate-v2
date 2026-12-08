@@ -42,7 +42,7 @@
 						'key' => 'group_id',
 						'column' => array(
 							'name',
-							'email' => array('sf_validator' => createObject('booking.sfValidatorEmail', array(), array(
+							'email' => array('validator' => \App\Validation\FieldRule::email(array(), array(
 									'invalid' => '%field% contains an invalid email'))),
 							'phone')
 					)

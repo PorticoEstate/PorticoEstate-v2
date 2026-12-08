@@ -4,6 +4,8 @@ namespace App\modules\bookingfrontend\controllers\applications;
 
 use App\modules\bookingfrontend\controllers\DocumentController;
 use App\modules\bookingfrontend\helpers\ApplicationHelper;
+use App\modules\bookingfrontend\helpers\ApplicationDeactivatedException;
+use App\modules\bookingfrontend\helpers\NotInCartException;
 use App\modules\bookingfrontend\helpers\PriceChoiceException;
 use App\helpers\ResponseHelper;
 use App\modules\bookingfrontend\helpers\UserHelper;
@@ -689,6 +691,9 @@ class ApplicationController extends DocumentController
             $response->getBody()->write(json_encode($responseData));
             return $response->withStatus(201)
                 ->withHeader('Content-Type', 'application/json');
+        } catch (ApplicationDeactivatedException $e) {
+            // «Deaktiver søknad» is set on a resource or its building; nothing was changed (ref #1567)
+            return ResponseHelper::sendErrorResponse($e->toResponseBody(), 422);
         } catch (PriceChoiceException $e) {
             return ResponseHelper::sendErrorResponse($e->toResponseBody(), 422);
         } catch (Exception $e) {
@@ -732,6 +737,10 @@ class ApplicationController extends DocumentController
      *         description="Application updated successfully"
      *     ),
      *     @OA\Response(
+     *         response=403,
+     *         description="The caller may not modify this application, or it is no longer in the cart (stored status other than NEWPARTIAL1); nothing is changed"
+     *     ),
+     *     @OA\Response(
      *         response=422,
      *         description="Refused price choice: {error, errors, code: price_choice_required|price_choice_invalid, article_mapping_id}"
      *     )
@@ -767,6 +776,8 @@ class ApplicationController extends DocumentController
                 );
             }
 
+            // Only an application still in the cart is changed: the service decides that on the locked row, inside the
+            // transaction that writes (NotInCartException, answered below), not from the row read above
             $data['id'] = $id;
             $this->applicationService->savePartialApplication($data);
             WebSocketHelper::triggerPartialApplicationsUpdate();
@@ -778,6 +789,11 @@ class ApplicationController extends DocumentController
                 ->withHeader('Content-Type', 'application/json');
 
 
+        } catch (ApplicationDeactivatedException $e) {
+            // «Deaktiver søknad» is set on a resource or its building; nothing was changed (ref #1567)
+            return ResponseHelper::sendErrorResponse($e->toResponseBody(), 422);
+        } catch (NotInCartException $e) {
+            return ResponseHelper::sendErrorResponse(['error' => $e->getMessage()], 403);
         } catch (PriceChoiceException $e) {
             return ResponseHelper::sendErrorResponse($e->toResponseBody(), 422);
         } catch (Exception $e) {
@@ -805,7 +821,6 @@ class ApplicationController extends DocumentController
      *         required=true,
      *         @OA\JsonContent(
      *             type="object",
-     *             @OA\Property(property="status", type="string"),
      *             @OA\Property(property="name", type="string"),
      *             @OA\Property(property="contact_name", type="string"),
      *             @OA\Property(property="contact_email", type="string"),
@@ -865,7 +880,7 @@ class ApplicationController extends DocumentController
      *     ),
      *     @OA\Response(
      *         response=403,
-     *         description="The caller may not modify this application, or parent_id is neither null nor an application the caller may modify; nothing is changed"
+     *         description="The caller may not modify this application, it is no longer in the cart (stored status other than NEWPARTIAL1), or parent_id is neither null nor an application the caller may modify; nothing is changed"
      *     ),
      *     @OA\Response(
      *         response=404,
@@ -907,6 +922,20 @@ class ApplicationController extends DocumentController
                 );
             }
 
+            // A citizen's PATCH never changes the status: that is the checkout's (checkoutPartials, the Vipps
+            // finalisation) and the case officer's. It is dropped HERE, from the body, and not from the
+            // repository's $allowedFields: the checkout sets NEW/ACCEPTED/REJECTED through that same method.
+            // Ignored, not refused, so a client that still sends one keeps the rest of its patch.
+            unset($data['status']);
+
+            // Nor does it say whose application this is: customer_ssn is the SESSION's, stamped by the checkout and by the
+            // Vipps payment (ApplicationService::updateApplicationsWithContactInfo), never taken from a body (operator
+            // ruling 2026-11-25). Dropped HERE for the same reason as the status: the repository's $allowedFields keeps
+            // 'customer_ssn' because that same method is what writes the session's. Ignored, not refused, as above.
+            // (updatePartial, the PUT, needs no such line: the UPDATE in ApplicationRepository::updateApplication names
+            // its columns and customer_ssn is not one of them.)
+            unset($data['customer_ssn']);
+
             // PATCH only links to an application the caller may modify, by the same check as above, or to none
             // (null). Any other parent_id is refused before anything is changed, with one answer for every case.
             if (is_array($data) && array_key_exists('parent_id', $data) && $data['parent_id'] !== null) {
@@ -946,6 +975,11 @@ class ApplicationController extends DocumentController
             return $response->withStatus(200)
                 ->withHeader('Content-Type', 'application/json');
 
+        } catch (ApplicationDeactivatedException $e) {
+            // «Deaktiver søknad» is set on a resource or its building; nothing was changed (ref #1567)
+            return ResponseHelper::sendErrorResponse($e->toResponseBody(), 422);
+        } catch (NotInCartException $e) {
+            return ResponseHelper::sendErrorResponse(['error' => $e->getMessage()], 403);
         } catch (PriceChoiceException $e) {
             return ResponseHelper::sendErrorResponse($e->toResponseBody(), 422);
         } catch (Exception $e) {

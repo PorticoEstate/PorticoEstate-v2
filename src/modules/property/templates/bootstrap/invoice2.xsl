@@ -4,6 +4,7 @@
 
 
 <xsl:template match="data" xmlns:php="http://php.net/xsl">
+	<xsl:call-template name="jquery_phpgw_i18n"/>
 	<style type="text/css">
 		.row_on,.th_bright
 		{

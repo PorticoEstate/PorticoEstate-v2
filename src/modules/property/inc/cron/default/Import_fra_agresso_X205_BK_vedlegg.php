@@ -33,6 +33,7 @@
 	include_class('property', 'cron_parent', 'inc/cron/');
 
 	use League\Flysystem\Filesystem;
+	use League\Flysystem\FilesystemException;
 	use League\Flysystem\Ftp\FtpAdapter;
 	use League\Flysystem\Ftp\FtpConnectionOptions;
 
@@ -253,9 +254,9 @@
 									$filesystem->delete("arkiv/{$file_name}");
 									echo "Deleted duplicate File remote: {$directory_remote}/arkiv/{$file_name}<br/>";
 								}
-								catch (FilesystemException | UnableToDeleteFile $exception)
+								catch (FilesystemException $exception)
 								{
-									// handle the error
+									$this->receipt['error'][] = array('msg' => $exception->getMessage());
 								}
 							}
 
@@ -264,7 +265,7 @@
 								$filesystem->move($file_remote, "arkiv/{$file_name}");
 								echo "File remote: {$file_remote} was moved to remote: {$directory_remote}/arkiv/{$file_name}<br/>";
 							}
-							catch (FilesystemException | UnableToDeleteFile $exception)
+							catch (FilesystemException $exception)
 							{
 								// handle the error
 								echo "ERROR! File remote: {$file_remote} failed to move to remote: {$directory_remote}/arkiv/{$file_name}<br/>";

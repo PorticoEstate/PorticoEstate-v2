@@ -695,3 +695,7 @@ contract %1 has no parties	rental	no	Kontrakt %1 har ikke tilknyttet kunde
 part of town	rental	no	Bydel
 cancelled	rental	no	Kansellert
 notes	rental	no	Notater
+section	rental	no	Bruksenhet
+contract_type_eksternleie_feste	rental	no	Trekk i lønn
+contract_type_eksternleie_leilighet	rental	no	Faktura
+contract_type_eksternleie_annen	rental	no	Avdeling/Ansvarssted

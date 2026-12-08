@@ -11,7 +11,7 @@
 				'active' => array('type' => 'int', 'required' => true),
 				'organization_id' => array('type' => 'int', 'required' => true),
 				'name' => array('type' => 'string', 'query' => true, 'required' => true),
-				'email' => array('type' => 'string', 'sf_validator' => createObject('booking.sfValidatorEmail', array(), array(
+				'email' => array('type' => 'string', 'validator' => \App\Validation\FieldRule::email(array(), array(
 						'invalid' => '%field% is invalid'))),
 				'ssn' => array('type' => 'string', 'required' => true),
 				'phone' => array('type' => 'string', 'query' => true, 'required' => true),
@@ -50,12 +50,11 @@
 				//raw ssn
 				try
 				{
-					$sf_validator = createObject('booking.sfValidatorNorwegianSSN', array(), array(
+					$validationRule = \App\Validation\FieldRule::ssn(array(), array(
 					'invalid' => '%field% is invalid'));
-					$sf_validator->setOption('required', false);
-					$sf_validator->clean($ssn);
+					$validationRule->clean($ssn, false);
 				}
-				catch (sfValidatorError $e)
+				catch (\App\Validation\ValidationFailedException $e)
 				{
 					$errors['ssn'] = lang(strtr($e->getMessage(), array('%field%' => 'ssn')));
 				}

@@ -28,7 +28,6 @@ class EmailOutgoingMessageTest extends TestCase
 		$this->directory = sys_get_temp_dir() . '/email-outgoing-' . bin2hex(random_bytes(8));
 		mkdir($this->directory, 0700);
 		$this->settingsProperty = new \ReflectionProperty(Settings::class, 'instance');
-		$this->settingsProperty->setAccessible(true);
 		$this->originalSettings = $this->settingsProperty->getValue();
 		$this->settingsProperty->setValue(null, new class
 		{

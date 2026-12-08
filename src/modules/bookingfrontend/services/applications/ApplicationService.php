@@ -2,6 +2,9 @@
 
 namespace App\modules\bookingfrontend\services\applications;
 
+use App\modules\bookingfrontend\helpers\ApplicationDeactivatedException;
+use App\modules\bookingfrontend\helpers\ApplicationDeactivation;
+use App\modules\bookingfrontend\helpers\NotInCartException;
 use App\modules\bookingfrontend\helpers\ParentApplicationChoiceException;
 use App\modules\bookingfrontend\helpers\PriceSetException;
 use App\modules\bookingfrontend\helpers\UserHelper;
@@ -173,7 +176,80 @@ class ApplicationService
      */
     public function savePartialApplication(array $data): int
     {
-        return $this->applicationRepository->savePartialApplication($data);
+        // «Deaktiver søknad»: the resources an application is made for are checked here, for a create (POST) and an
+        // update (PUT) alike, under the building the payload names, which is the one the application is stored under
+        // (ref #1567). It only reads, so it runs before the transaction below and writes nothing when it refuses.
+        if (isset($data['resources']))
+        {
+            $this->assertApplicationAllowed($data['resources'], $data['building_id'] ?? null);
+        }
+
+        if (empty($data['id']))
+        {
+            return $this->applicationRepository->savePartialApplication($data);
+        }
+
+        // An update replaces what an application holds: only while it is in the cart (operator ruling 2026-11-25),
+        // decided on the locked row inside the transaction that writes. The repository joins an open transaction and
+        // commits nothing of its own then.
+        $this->db->beginTransaction();
+        try
+        {
+            $this->assertInCart((int)$data['id']);
+            $id = $this->applicationRepository->savePartialApplication($data);
+            $this->db->commit();
+
+            return $id;
+        } catch (\Throwable $e)
+        {
+            if ($this->db->inTransaction())
+            {
+                $this->db->rollBack();
+            }
+            throw $e;
+        }
+    }
+
+    /**
+     * Lock the application's row and refuse unless it is in the cart (stored status NEWPARTIAL1). Call it as the first
+     * statement of the transaction that writes: a checkout that is changing the status waits for that transaction, and a
+     * status already changed is seen here, so the check and the writes cannot be separated by a checkout.
+     *
+     * @throws NotInCartException
+     */
+    private function assertInCart(int $id): void
+    {
+        if (!$this->applicationRepository->lockApplicationInCart($id))
+        {
+            throw new NotInCartException();
+        }
+    }
+
+    /**
+     * An application may be made for a resource only when «Deaktiver søknad» is set neither on the resource nor on
+     * the building the application is booked under, and that building holds the resource (ref #1567). The one place
+     * the booking frontend's create paths ask.
+     *
+     * @param mixed $resources Resource ids, or rows with an `id`
+     * @param mixed $buildingId The building the application is booked under; none (null, 0, no id): ANY building
+     *                          that holds a resource having the flag refuses it
+     * @throws ApplicationDeactivatedException When any of them is refused; nothing has been written
+     */
+    public function assertApplicationAllowed($resources, $buildingId = null): void
+    {
+        (new ApplicationDeactivation($this->db))->assertAllowed($resources, $buildingId);
+    }
+
+    /**
+     * A cart may be submitted only when none of its applications holds a resource «Deaktiver søknad» refuses under
+     * the building THAT application is booked under (ref #1567). It only reads, so a controller calls it before
+     * anything that writes (stopIfPriceSetBeforeSubmit stores a price): a refusal then makes no write at all.
+     *
+     * @throws ApplicationDeactivatedException When a resource of the cart is refused; nothing has been written
+     */
+    public function assertCartAllowed(string $session_id): void
+    {
+        (new ApplicationDeactivation($this->db))->assertAllowedIn($this->getPartialApplications($session_id));
     }
 
     /**
@@ -184,9 +260,21 @@ class ApplicationService
      */
     public function patchApplication(array $data): void
     {
+        // A patch that replaces the resources is a create path for them too (ref #1567). A patch cannot change the
+        // building, so the resources are judged under the building the application is STORED under, never under a
+        // building_id the payload happens to carry.
+        if (isset($data['resources']))
+        {
+            $stored = $this->applicationRepository->getApplicationById((int)($data['id'] ?? 0));
+            $this->assertApplicationAllowed($data['resources'], $stored['building_id'] ?? null);
+        }
+
         try
         {
             $this->db->beginTransaction();
+
+            // Only an application in the cart is changed (operator ruling 2026-11-25), decided on the locked row
+            $this->assertInCart((int)$data['id']);
 
             // Handle main application data
             $this->applicationRepository->patchApplicationMainData($data);
@@ -282,6 +370,12 @@ class ApplicationService
             {
                 throw new Exception('No partial applications found for checkout');
             }
+
+            // «Deaktiver søknad» may have been set after the cart was made: the resources in it are checked again
+            // before anything is changed, each under the building its application is booked under, and a cart that
+            // holds a refused resource is refused as a whole (ref #1567). The controllers have asked once already,
+            // through assertCartAllowed(), before the price is stored; this is the check inside the transaction.
+            (new ApplicationDeactivation($this->db))->assertAllowedIn($applications);
 
             // A timeslot booking leaves the resource unpriced until the citizen
             // has chosen a price; it must not be submitted as free. With the price
@@ -461,14 +555,16 @@ class ApplicationService
                     isset($application['customer_identifier_type']) &&
                     $application['customer_identifier_type'] === 'organization_number') {
 
-                    // Preserve existing organization data for recurring applications
+                    // Preserve existing organization data for recurring applications: the four organization fields.
+                    // customer_ssn is NOT one of them: it is the personal number of whoever is checking out, set above
+                    // from the session (NULL when anonymous) on every line, this one too, so what is stored there is
+                    // never a value an earlier request put on the line (operator ruling 2026-11-25).
                     unset($updateData['customer_identifier_type']);
                     unset($updateData['customer_organization_number']);
                     unset($updateData['customer_organization_name']);
                     unset($updateData['customer_organization_id']);
-                    unset($updateData['customer_ssn']);
 
-                    error_log("RECURRING APP DEBUG: Preserving org data for app {$application['id']}, removed customer fields from update data");
+                    error_log("RECURRING APP DEBUG: Preserving org data for app {$application['id']}, removed the organization fields from update data (customer_ssn is stamped from the session)");
                     error_log("RECURRING APP DEBUG: updateData keys after unset: " . implode(', ', array_keys($updateData)));
                 } else {
                     error_log("RECURRING APP DEBUG: App {$application['id']} - recurring_info: " . (!empty($application['recurring_info']) ? 'yes' : 'no') .
@@ -1048,13 +1144,13 @@ class ApplicationService
         // Email validation
         if (!empty($data['contactEmail']))
         {
-            $validator = createObject('booking.sfValidatorEmail', array(), array(
+            $validator = \App\Validation\FieldRule::email(array(), array(
                 'invalid' => '%field% contains an invalid email'
             ));
             try
             {
                 $validator->clean($data['contactEmail']);
-            } catch (\sfValidatorError $e)
+            } catch (\App\Validation\ValidationFailedException $e)
             {
                 $errors[] = 'Invalid email format';
             }
@@ -1082,9 +1178,9 @@ class ApplicationService
             {
                 try
                 {
-                    $validator = createObject('booking.sfValidatorNorwegianOrganizationNumber');
+                    $validator = \App\Validation\FieldRule::orgNumber();
                     $validator->clean($data['organizationNumber']);
-                } catch (\sfValidatorError $e)
+                } catch (\App\Validation\ValidationFailedException $e)
                 {
                     $errors[] = 'Invalid organization number';
                 }
@@ -1096,9 +1192,9 @@ class ApplicationService
         {
             try
             {
-                $validator = createObject('booking.sfValidatorNorwegianSSN');
+                $validator = \App\Validation\FieldRule::ssn();
                 $validator->clean($_POST['customer_ssn']);
-            } catch (\sfValidatorError $e)
+            } catch (\App\Validation\ValidationFailedException $e)
             {
                 $errors[] = 'Invalid SSN';
             }
@@ -1332,6 +1428,22 @@ class ApplicationService
                 'would_be_direct_booking' => false
             ];
 
+            // «Deaktiver søknad»: the checkout itself refuses a cart that holds such a resource (ref #1567)
+            $refusedResources = (new ApplicationDeactivation($this->db))->deactivated(
+                array_column($application['resources'], 'id'),
+                $application['building_id'] ?? null
+            );
+            if (!empty($refusedResources)) {
+                $result['valid'] = false;
+                $result['issues'][] = [
+                    'type' => ApplicationDeactivatedException::CODE,
+                    'message' => 'Applications are deactivated for this resource',
+                    'translationKey' => ApplicationDeactivatedException::CODE,
+                    'resource_ids' => array_column($refusedResources, 'id'),
+                    'resource_names' => array_column($refusedResources, 'name'),
+                ];
+            }
+
             // Check if eligible for direct booking
             $isEligibleForDirectBooking = $this->isEligibleForDirectBooking($application);
             $result['would_be_direct_booking'] = $isEligibleForDirectBooking;
@@ -1405,6 +1517,17 @@ class ApplicationService
                 'available' => false,
                 'supports_simple_booking' => false,
                 'message' => 'Resource does not support simple booking'
+            ];
+        }
+
+        // «Deaktiver søknad» on the building or the resource refuses the booking (ref #1567)
+        if (!empty($resource['application_deactivated']))
+        {
+            return [
+                'available' => false,
+                'supports_simple_booking' => true,
+                'application_deactivated' => true,
+                'message' => 'Applications are deactivated for this resource'
             ];
         }
 
@@ -1548,7 +1671,10 @@ class ApplicationService
             return $resourceCache[$resourceId];
         }
 
-        $sql = "SELECT r.*, br.building_id
+        // This lookup is given no building (the method has no caller; the live timeslot path is Node's processBooking,
+        // which names one), so «Deaktiver søknad» is judged as for a payload without a building: the resource's flag or
+        // ANY holding building's flag (ref #1567)
+        $sql = "SELECT r.*, br.building_id, " . ApplicationDeactivation::deactivatedSql('r') . " AS application_deactivated
             FROM bb_resource r
             JOIN bb_building_resource br ON r.id = br.resource_id
             WHERE r.id = :id

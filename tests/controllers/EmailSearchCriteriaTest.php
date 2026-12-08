@@ -65,7 +65,6 @@ namespace Tests\Controllers
 				public function query() { return $this->searchQuery; }
 			};
 			$connections = new \ReflectionProperty(\ModernIMAPWrapper::class, 'connections');
-			$connections->setAccessible(true);
 			$original = $connections->getValue();
 			$connections->setValue(null, ['test-search' => ['folder' => $folder]]);
 			try

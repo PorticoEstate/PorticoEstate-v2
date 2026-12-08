@@ -4,6 +4,7 @@ namespace App\modules\bookingfrontend\controllers\applications;
 
 use App\helpers\ResponseHelper;
 use App\modules\bookingfrontend\helpers\ParentApplicationChoiceException;
+use App\modules\bookingfrontend\helpers\ApplicationDeactivatedException;
 use App\modules\bookingfrontend\helpers\PriceChoiceException;
 use App\modules\bookingfrontend\helpers\PriceSetException;
 use App\modules\bookingfrontend\helpers\UserHelper;
@@ -102,6 +103,10 @@ class CheckoutController
             }
 
             try {
+                // «Deaktiver søknad» first: a cart that holds a refused resource is refused (422) before anything is
+                // written, and pricing a line is a write (ref #1567)
+                $this->applicationService->assertCartAllowed($session_id);
+
                 // A line whose price the applicant has not seen is priced first, and the
                 // submit stops there (409), before anything is submitted
                 $this->applicationService->stopIfPriceSetBeforeSubmit($session_id);
@@ -181,6 +186,9 @@ class CheckoutController
             } catch (PriceSetException $e) {
                 // A price was set just now; the applicant sees it before submitting again
                 return ResponseHelper::sendErrorResponse($e->toResponseBody(), 409);
+            } catch (ApplicationDeactivatedException $e) {
+                // «Deaktiver søknad» is set on a resource or its building; nothing was changed (ref #1567)
+                return ResponseHelper::sendErrorResponse($e->toResponseBody(), 422);
             } catch (PriceChoiceException $e) {
                 // A resource still waits for the citizen's price choice
                 return ResponseHelper::sendErrorResponse($e->toResponseBody(), 422);
@@ -420,6 +428,10 @@ class CheckoutController
 
             // 1. Validate and update applications with contact info
             try {
+                // As at checkout, «Deaktiver søknad» first: a refused resource in the cart is a 422 before anything is
+                // written, and pricing a line is a write (ref #1567)
+                $this->applicationService->assertCartAllowed($session_id);
+
                 // As at checkout: a line whose price the applicant has not seen is priced
                 // first, and the payment stops there (409), before anything is read for it
                 $this->applicationService->stopIfPriceSetBeforeSubmit($session_id);
@@ -523,6 +535,9 @@ class CheckoutController
             } catch (PriceSetException $e) {
                 // A price was set just now; the applicant sees it before paying
                 return ResponseHelper::sendErrorResponse($e->toResponseBody(), 409);
+            } catch (ApplicationDeactivatedException $e) {
+                // «Deaktiver søknad» is set on a resource or its building; nothing was changed (ref #1567)
+                return ResponseHelper::sendErrorResponse($e->toResponseBody(), 422);
             } catch (PriceChoiceException $e) {
                 // A resource still waits for the citizen's price choice
                 return ResponseHelper::sendErrorResponse($e->toResponseBody(), 422);

@@ -18,7 +18,6 @@ namespace Tests\Controllers
 		{
 			$settingsReflection = new \ReflectionClass(Settings::class);
 			$this->settingsInstanceProperty = $settingsReflection->getProperty('instance');
-			$this->settingsInstanceProperty->setAccessible(true);
 			$this->originalSettingsInstance = $this->settingsInstanceProperty->getValue();
 			$this->settingsInstanceProperty->setValue(null, new class
 			{

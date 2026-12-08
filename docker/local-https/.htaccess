@@ -1,0 +1,3 @@
+<Files "Caddyfile">
+    Require all denied
+</Files>

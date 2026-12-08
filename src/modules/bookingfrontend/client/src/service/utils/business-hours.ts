@@ -47,19 +47,7 @@ export function isWithinBusinessHours(
 	const dayOfWeek = dt.weekday;
 	const timeStr = dt.toFormat('HH:mm:ss');
 
-	// Get active seasons for the given date that match selected resources
-	const activeSeasons = seasons.filter(season => {
-		const seasonStart = DateTime.fromISO(season.from_);
-		const seasonEnd = DateTime.fromISO(season.to_);
-
-		// Check if season has any resources that match selected resources
-		const hasMatchingResources = resourceIds.length === 0 ||
-			season.resources.some(seasonResource =>
-				resourceIds.includes(seasonResource.id.toString())
-			);
-
-		return season.active && dt >= seasonStart && dt <= seasonEnd && hasMatchingResources;
-	});
+	const activeSeasons = activeSeasonsAt(dt, resourceIds, seasons);
 
 	// No active season covers this date (out of season): closed, mirroring the
 	// calendar's isDateCoveredBySeason gate.
@@ -90,5 +78,24 @@ export function isWithinBusinessHours(
 	return dayBoundaries.some(boundary => {
 		const effectiveTo = boundary.to_ >= '23:45:00' ? '24:00:00' : boundary.to_;
 		return boundary.from_ <= timeStr && effectiveTo >= timeStr;
+	});
+}
+
+/**
+ * The seasons active at `dt` that carry one of `resourceIds`. An empty `resourceIds` matches every
+ * season (see the warning on isWithinBusinessHours).
+ */
+function activeSeasonsAt(dt: DateTime, resourceIds: string[], seasons: Season[]): Season[] {
+	return seasons.filter(season => {
+		const seasonStart = DateTime.fromISO(season.from_);
+		const seasonEnd = DateTime.fromISO(season.to_);
+
+		// Check if season has any resources that match selected resources
+		const hasMatchingResources = resourceIds.length === 0 ||
+			season.resources.some(seasonResource =>
+				resourceIds.includes(seasonResource.id.toString())
+			);
+
+		return season.active && dt >= seasonStart && dt <= seasonEnd && hasMatchingResources;
 	});
 }

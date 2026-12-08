@@ -35,35 +35,42 @@ class ScreenTestController extends bookingfrontend_uibuilding
 class ScreenTestStorage
 {
 	public array $calls = [];
+	public array $ranges = [];
 
 	public function get_screen_allocation($id, $from, $to, $resources)
 	{
 		$this->calls[] = [$id, $resources];
+		$this->ranges[] = [$from->format('Y-m-d H:i:s'), $to->format('Y-m-d H:i:s')];
 		if ($id >= 30) return [];
+		$date = $from->format('Y-m-d');
 		return [[
 			'id' => $id * 10, 'resource_id' => $id * 10, 'resource_name' => 'Hall',
 			'organization_name' => 'Allocation', 'organization_shortname' => 'A',
-			'from_' => '2026-03-16 08:00:00', 'to_' => '2026-03-16 12:00:00',
+			'from_' => $date . ($date === '2026-03-23' ? ' 07:00:00' : ' 08:00:00'),
+			'to_' => $date . ' 12:00:00',
 		]];
 	}
 
 	public function get_screen_booking($id, $from, $to, $resources)
 	{
 		if ($id >= 30) return [];
+		$date = $from->format('Y-m-d');
 		return [[
 			'id' => $id * 100, 'allocation_id' => $id * 10,
 			'resource_id' => $id * 10, 'resource_name' => 'Hall',
 			'group_name' => 'Booking', 'group_shortname' => 'B',
-			'from_' => '2026-03-16 09:00:00', 'to_' => '2026-03-16 10:00:00',
+			'from_' => $date . ' 09:00:00', 'to_' => $date . ' 10:00:00',
 		]];
 	}
 
 	public function get_screen_event($id, $from, $to, $resources)
 	{
 		if ($id >= 30) return [];
+		$tuesday = (clone $from)->modify('+1 day')->format('Y-m-d');
+		$wednesday = (clone $from)->modify('+2 days')->format('Y-m-d');
 		return [[
 			'id' => $id * 1000, 'resource_id' => 999, 'resource_name' => 'Shared room',
-			'name' => 'Shared event', 'from_' => '2026-03-17 10:00:00', 'to_' => '2026-03-18 11:00:00',
+			'name' => 'Shared event', 'from_' => $tuesday . ' 10:00:00', 'to_' => $wednesday . ' 11:00:00',
 		]];
 	}
 }
@@ -166,6 +173,9 @@ $tests = [
 		same(true, str_contains($html, 'Building &lt;Hall&gt; (#10) / Hall'));
 		same(true, str_contains($html, 'Building &lt;Hall&gt; (#20) / Hall'));
 		same(false, str_contains($html, '<Hall>'));
+		same(7, substr_count($html, '<tr class="header">'));
+		same(false, str_contains($html, 'Mandag 23.03.2026'));
+		same(2, count($controller->booking_bo->so->calls));
 	},
 	'JSON request consumes building and resource arrays through the real sanitizer' => function ()
 	{
@@ -176,6 +186,73 @@ $tests = [
 		same(['Building <Hall> (#10) / Hall', 'Building <Hall> (#20) / Hall'], array_keys($result['results']['Mon']));
 		same([[10, 'AND bb_resource.id IN (100,200)'], [20, 'AND bb_resource.id IN (100,200)']],
 			$controller->booking_bo->so->calls);
+	},
+	'two weeks render separately with the same filters and a shared time range' => function ()
+	{
+		$_GET = $_REQUEST = ['id' => [10, 20], 'date' => '2026-03-16', 'weekend' => '2',
+			'resource_id' => [100, 200], 'two_weeks' => '1'];
+		$controller = controller();
+		$controller->phpgwapi_common = new class { public function phpgw_exit() {} };
+		ob_start();
+		try
+		{
+			$controller->information_screen();
+			$html = ob_get_contents();
+		}
+		finally
+		{
+			ob_end_clean();
+		}
+		same(14, substr_count($html, '<tr class="header">'));
+		same(true, str_contains($html, 'Søndag 22.03.2026'));
+		same(true, str_contains($html, 'Mandag 23.03.2026'));
+		same(true, strpos($html, 'Søndag 22.03.2026') < strpos($html, 'Mandag 23.03.2026'));
+		same(true, str_contains($html, 'Søndag 29.03.2026'));
+		same(true, str_contains($html, '>07:00</th>'));
+		same(2, substr_count($html, 'Building &lt;Hall&gt; (#20) / Hall'));
+		same(array_fill(0, 4, 'AND bb_resource.id IN (100,200)'), array_column($controller->booking_bo->so->calls, 1));
+		same([
+			['2026-03-16 00:00:00', '2026-03-22 23:59:00'],
+			['2026-03-16 00:00:00', '2026-03-22 23:59:00'],
+			['2026-03-23 00:00:00', '2026-03-29 23:59:00'],
+			['2026-03-23 00:00:00', '2026-03-29 23:59:00'],
+		], $controller->booking_bo->so->ranges);
+	},
+	'weekdays, weekend and today repeat on the correct dates' => function ()
+	{
+		foreach ([
+			['0', '2026-03-16', ['Mandag 16.03.2026', 'Fredag 20.03.2026', 'Mandag 23.03.2026', 'Fredag 27.03.2026'], 10],
+			['1', '2026-03-16', ['Lørdag 21.03.2026', 'Søndag 22.03.2026', 'Lørdag 28.03.2026', 'Søndag 29.03.2026'], 4],
+			['3', '2026-12-31', ['Torsdag 31.12.2026', 'Torsdag 07.01.2027'], 2],
+		] as [$weekend, $date, $headers, $count])
+		{
+			$_GET = $_REQUEST = ['id' => 30, 'date' => $date, 'weekend' => $weekend, 'two_weeks' => 1];
+			$controller = controller();
+			$controller->phpgwapi_common = new class { public function phpgw_exit() {} };
+			ob_start();
+			try
+			{
+				$controller->information_screen();
+				$html = ob_get_contents();
+			}
+			finally
+			{
+				ob_end_clean();
+			}
+			same($count, substr_count($html, '<tr class="header">'));
+			foreach ($headers as $header)
+			{
+				same(true, str_contains($html, $header));
+			}
+		}
+	},
+	'two-week flag does not change the legacy JSON response' => function ()
+	{
+		$_GET = $_REQUEST = ['id' => 10, 'date' => '2026-03-16', 'two_weeks' => 1, 'phpgw_return_as' => 'json'];
+		$controller = controller();
+		$result = $controller->information_screen();
+		same(['Hall'], array_keys($result['results']['Mon']));
+		same(1, count($controller->booking_bo->so->calls));
 	},
 ];
 

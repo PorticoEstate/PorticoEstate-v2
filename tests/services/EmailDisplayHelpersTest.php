@@ -30,7 +30,6 @@ class EmailDisplayHelpersTest extends TestCase
 		};
 		class_alias(get_class($linker), 'phpgw');
 		$settings = new \ReflectionProperty(Settings::class, 'instance');
-		$settings->setAccessible(true);
 		$original = $settings->getValue();
 		$settings->setValue(null, new class
 		{

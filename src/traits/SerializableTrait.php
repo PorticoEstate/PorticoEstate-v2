@@ -103,7 +103,6 @@ trait SerializableTrait
 
             if ($aclGranted || $exposeAnnotation || $defaultBehavior === 'expose')
             {
-                $property->setAccessible(true);
                 $value = $property->getValue($this);
 
                 // If value is null and default annotation exists, use default value

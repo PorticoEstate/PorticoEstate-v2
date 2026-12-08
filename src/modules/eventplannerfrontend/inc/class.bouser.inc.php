@@ -233,9 +233,9 @@ class eventplannerfrontend_bouser
 	{
 		try
 		{
-			return createObject('booking.sfValidatorNorwegianOrganizationNumber')->clean(Cache::session_get($this->get_module(), self::ORGNR_SESSION_KEY));
+			return \App\Validation\FieldRule::orgNumber()->clean(Cache::session_get($this->get_module(), self::ORGNR_SESSION_KEY));
 		}
-		catch (sfValidatorError $e)
+		catch (\App\Validation\ValidationFailedException $e)
 		{
 			return null;
 		}

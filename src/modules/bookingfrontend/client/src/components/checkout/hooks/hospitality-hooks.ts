@@ -1,4 +1,4 @@
-import {useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
+import {useMutation, useQueries, useQuery, useQueryClient} from "@tanstack/react-query";
 import {phpGWLink} from "@/service/util";
 import {
     IHospitality,
@@ -7,6 +7,20 @@ import {
     CreateHospitalityOrderRequest,
     UpdateHospitalityOrderRequest,
 } from "@/service/types/api/hospitality.types";
+import {CateringState} from "@/utils/article-pricing";
+import {cartCateringState} from "@/utils/checkout-total";
+
+/**
+ * The server refused a change to an order or its cancellation. 409 is the deadline guard (a deadline passed, the
+ * order is locked or the application is closed); the controller uses 409 for nothing else, so the status alone says
+ * «too late».
+ */
+export class HospitalityOrderRefusal extends Error {
+    constructor(message: string, readonly status: number) {
+        super(message);
+        this.name = 'HospitalityOrderRefusal';
+    }
+}
 
 export function useAvailableHospitalities(applicationId: number | undefined) {
     return useQuery<IHospitality[]>({
@@ -42,20 +56,45 @@ export function useHospitalityMenu(hospitalityId: number | undefined) {
     });
 }
 
+/**
+ * The ONE description of an application's catering-order read. useHospitalityOrders and useCartCateringOrders both
+ * use it, so they share a cache entry: the checkout's total reads the very orders the catering section lists, and
+ * no extra request is made for it.
+ */
+const hospitalityOrdersQuery = (applicationId: number | undefined) => ({
+    queryKey: ['hospitalityOrders', applicationId],
+    queryFn: async (): Promise<IHospitalityOrder[]> => {
+        const url = phpGWLink(['bookingfrontend', 'applications', applicationId!, 'hospitality-orders']);
+        const response = await fetch(url);
+        if (!response.ok) {
+            throw new Error('Failed to fetch hospitality orders');
+        }
+        return response.json();
+    },
+    enabled: !!applicationId,
+    retry: false,
+    refetchOnWindowFocus: false,
+});
+
 export function useHospitalityOrders(applicationId: number | undefined) {
-    return useQuery<IHospitalityOrder[]>({
-        queryKey: ['hospitalityOrders', applicationId],
-        queryFn: async () => {
-            const url = phpGWLink(['bookingfrontend', 'applications', applicationId!, 'hospitality-orders']);
-            const response = await fetch(url);
-            if (!response.ok) {
-                throw new Error('Failed to fetch hospitality orders');
-            }
-            return response.json();
-        },
-        enabled: !!applicationId,
-        retry: false,
-        refetchOnWindowFocus: false,
+    return useQuery<IHospitalityOrder[]>(hospitalityOrdersQuery(applicationId));
+}
+
+/**
+ * Every catering order of the cart's applications, for the checkout's totals (GH #1478). With `enabled` false
+ * (catering switched off) nothing is read and the answer is «read, none»: the caller decides whether catering
+ * being off is known yet.
+ */
+export function useCartCateringOrders(
+    applicationIds: number[],
+    enabled: boolean
+): {orders: IHospitalityOrder[]; state: CateringState} {
+    return useQueries({
+        queries: enabled ? applicationIds.map(id => hospitalityOrdersQuery(id)) : [],
+        combine: (results): {orders: IHospitalityOrder[]; state: CateringState} => ({
+            orders: results.flatMap(result => result.data ?? []),
+            state: cartCateringState(results),
+        }),
     });
 }
 
@@ -108,7 +147,7 @@ export function useUpdateHospitalityOrder(applicationId: number | undefined) {
             });
             if (!response.ok) {
                 const errorData = await response.json();
-                throw new Error(errorData.error || 'Failed to update order');
+                throw new HospitalityOrderRefusal(errorData.error || 'Failed to update order', response.status);
             }
             return response.json() as Promise<IHospitalityOrder>;
         },
@@ -136,7 +175,7 @@ export function useDeleteHospitalityOrder(applicationId: number) {
             });
             if (!response.ok) {
                 const errorData = await response.json();
-                throw new Error(errorData.error || 'Failed to delete order');
+                throw new HospitalityOrderRefusal(errorData.error || 'Failed to delete order', response.status);
             }
             return response.json();
         },

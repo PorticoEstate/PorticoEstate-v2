@@ -15,6 +15,7 @@ import {CheckoutSubmitError} from "@/service/api/api-utils";
 import {useRouter} from "next/navigation";
 import { useTrans } from '@/app/i18n/ClientTranslationProvider';
 import RegulationDocuments from './regulation-documents';
+import CheckoutSteps from './checkout-steps';
 import {IShortResource} from "@/service/pecalendar.types";
 
 const CheckoutContent: FC = () => {
@@ -164,9 +165,15 @@ const CheckoutContent: FC = () => {
     // The server priced a line the applicant had not seen and stopped the submit
     // (price category hidden, ref #1477); the cart is read again and shows the amount
     const [priceSetBeforeSubmit, setPriceSetBeforeSubmit] = useState(false);
-    const notePriceSet = (error: unknown) => {
+    // «Deaktiver søknad» was set on a resource in the cart after the cart was made: the server refused the submit
+    // and nothing was submitted (ref #1567)
+    const [deactivatedResources, setDeactivatedResources] = useState<string[] | null>(null);
+    const noteRefusal = (error: unknown) => {
         if (error instanceof CheckoutSubmitError && error.isPriceSet) {
             setPriceSetBeforeSubmit(true);
+        }
+        if (error instanceof CheckoutSubmitError && error.isApplicationDeactivated) {
+            setDeactivatedResources(error.deactivatedResourceNames);
         }
     };
 
@@ -316,6 +323,7 @@ const CheckoutContent: FC = () => {
             }
             
             setPriceSetBeforeSubmit(false);
+            setDeactivatedResources(null);
             checkoutMutation.mutateAsync({
                 organizerName: eventDetails.organizerName,
                 customerType: billingDetails?.customerType || 'ssn',
@@ -341,7 +349,7 @@ const CheckoutContent: FC = () => {
                     console.error('🐛 CheckoutContent: checkoutMutation error:', error);
                 }
                 console.error('Error updating applications:', error);
-                notePriceSet(error);
+                noteRefusal(error);
                 // TODO: Handle error (show error message to user)
             });
         } catch (error) {
@@ -426,12 +434,13 @@ const CheckoutContent: FC = () => {
             console.log('Payment data:', paymentData);
 
             setPriceSetBeforeSubmit(false);
+            setDeactivatedResources(null);
             await vippsPaymentMutation.mutateAsync(paymentData);
             saveLastOrderedResources();
             console.log('=== VIPPS API CALL COMPLETED ===');
         } catch (error) {
             console.error('Error initiating Vipps payment:', error);
-            notePriceSet(error);
+            noteRefusal(error);
             // TODO: Handle error (show error message to user)
         }
     };
@@ -446,6 +455,7 @@ const CheckoutContent: FC = () => {
 
     return (
         <div className={styles.content}>
+            <CheckoutSteps />
             <div ref={organizerSectionRef}>
                 <CheckoutEventDetails 
                     user={user} 
@@ -514,7 +524,9 @@ const CheckoutContent: FC = () => {
                     ? t('bookingfrontend.price_choice_required_checkout')
                     : priceSetBeforeSubmit
                         ? t('bookingfrontend.price_set_check_amount')
-                        : undefined}
+                        : deactivatedResources
+                            ? t('bookingfrontend.application_deactivated_in_cart', {names: deactivatedResources.join(', ')})
+                            : undefined}
             />
 
             {currentApplication && (

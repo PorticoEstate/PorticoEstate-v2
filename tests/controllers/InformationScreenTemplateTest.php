@@ -46,6 +46,8 @@ class InformationScreenTemplateTest extends TestCase
 		$this->assertStringContainsString($catalog['info skjerm - ressursvelger'], $html);
 		$this->assertStringContainsString('results=-1&amp;sort=name&amp;short=1', $html);
 		$this->assertStringContainsString('id="information-screen-resource-list"', $html);
+		$this->assertStringContainsString('for="information-screen-weeks"', $html);
+		$this->assertStringContainsString($catalog['week'], $html);
 		$this->assertStringContainsString('id="information-screen-copy-link"', $html);
 		$this->assertStringNotContainsString('xsl:', $html);
 	}

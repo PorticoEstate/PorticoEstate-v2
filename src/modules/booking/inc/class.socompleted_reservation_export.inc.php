@@ -263,33 +263,44 @@ class booking_socompleted_reservation_export extends booking_socommon
 
 	function add($entry)
 	{
-		$export_reservations = &$this->get_completed_reservations_for($entry);
-
-		if (!$export_reservations)
-		{
-			throw new LogicException('Nothing to export');
-		}
-
-		$entry['from_'] = $export_reservations[0]['to_'];
-		$entry['to_'] = $export_reservations[count($export_reservations) - 1]['to_'];
-		$entry['total_cost'] = $this->calculate_total_cost($export_reservations);
-		$entry['total_items'] = count(array_filter($export_reservations, array(
-			$this,
-			'not_free'
-		)));
-
 		$this->db->transaction_begin();
-
-		$receipt = parent::add($entry);
-		$entry['id'] = $receipt['id'];
-		$this->update_completed_reservations_exported_state($entry, $export_reservations);
-
-		if (!($this->db->transaction_commit()))
+		try
 		{
-			throw new UnexpectedValueException('Transaction failed.');
-		}
+			$export_reservations = $this->get_completed_reservations_for($entry);
+			$ids = array_map('intval', array_column($export_reservations, 'id'));
+			if ($ids)
+			{
+				$this->db->query("SELECT id FROM bb_completed_reservation WHERE id IN ("
+					. implode(',', $ids) . ") ORDER BY id FOR UPDATE", __LINE__, __FILE__);
+				$export_reservations = array_values(array_filter(
+					$this->get_completed_reservations_for($entry),
+					static fn($reservation) => in_array((int)$reservation['id'], $ids, true)
+				));
+			}
+			if (!$export_reservations)
+			{
+				throw new LogicException('Nothing to export');
+			}
 
-		return $receipt;
+			$entry['from_'] = $export_reservations[0]['to_'];
+			$entry['to_'] = $export_reservations[count($export_reservations) - 1]['to_'];
+			$entry['total_cost'] = $this->calculate_total_cost($export_reservations);
+			$entry['total_items'] = count(array_filter($export_reservations, array($this, 'not_free')));
+
+			$receipt = parent::add($entry);
+			$entry['id'] = $receipt['id'];
+			$this->update_completed_reservations_exported_state($entry, $export_reservations);
+			if (!$this->db->transaction_commit())
+			{
+				throw new UnexpectedValueException('Transaction failed.');
+			}
+			return $receipt;
+		}
+		catch (Throwable $e)
+		{
+			$this->db->transaction_abort();
+			throw $e;
+		}
 	}
 
 	function archive($entry)

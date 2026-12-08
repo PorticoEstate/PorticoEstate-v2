@@ -1,5 +1,6 @@
 
 <xsl:template match="data">
+	<xsl:call-template name="jquery_phpgw_i18n"/>
 	<xsl:choose>
 		<xsl:when test="add_deviation">
 			<xsl:apply-templates select="add_deviation" />
@@ -61,7 +62,7 @@
 						</div>
 						<div class="pure-control-group">
 							<label for="sms_recipient_file"><xsl:value-of select="import_recipients_label"/></label>
-							<input type="file" id="sms_recipient_file" accept=".csv,.xls,.xlsx" class="pure-input-3-4" aria-describedby="sms_import_help sms_import_visibility"/>
+							<input type="file" id="sms_recipient_file" accept=".csv,.xls,.xlsx" class="pure-input-3-4 pure-custom" aria-describedby="sms_import_help sms_import_visibility"/>
 							<div class="pure-controls" style="margin-top: 0; overflow-wrap: anywhere">
 								<div id="sms_import_help"><xsl:value-of select="import_recipients_help"/></div>
 								<div id="sms_import_visibility"><xsl:value-of select="import_visibility_help"/></div>

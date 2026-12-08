@@ -2,19 +2,22 @@
 
 namespace
 {
-	function CreateObject($name)
+	if (!function_exists('CreateObject'))
 	{
-		if ($name !== 'email.msg_bootstrap')
+		function CreateObject($name)
 		{
-			throw new \LogicException('Unexpected object: ' . $name);
-		}
-		return new class
-		{
-			public function ensure_mail_msg_exists($caller): void
+			if ($name !== 'email.msg_bootstrap')
 			{
-				throw new \InvalidArgumentException('bootstrap-error');
+				throw new \LogicException('Unexpected object: ' . $name);
 			}
-		};
+			return new class
+			{
+				public function ensure_mail_msg_exists($caller): void
+				{
+					throw new \InvalidArgumentException('bootstrap-error');
+				}
+			};
+		}
 	}
 }
 

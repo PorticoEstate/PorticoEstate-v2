@@ -235,6 +235,18 @@ Retrieve an existing table with `new DataTable('#datatable-container_0')` (or
 Keep existing `oTable.api()` calls where the shared table helpers provide a
 compatibility alias; they do not have the same retrieval problem.
 
+For lazy-loaded tables, use `oTable.settings()[0].features.serverSide`, not
+`oTable.dataTableSettings[n].oFeatures.bServerSide`. The settings index is local
+to the API instance, not the table's numeric suffix. For filters on tables using
+the shared Ajax callback, update `paramsTableN` before drawing; assigning
+properties to the `ajax.data` function does not add request parameters.
+Tables rendered by `datatable2.xsl` use `customFilters` instead. Unnumbered
+lookup tables collect their filter values directly from the toolbar controls.
+
+For exports, copy `dt.ajax.params()` to retain filters, search, and ordering,
+then override `length: -1`, `start: 0`, and `draw: null`. Do not mutate the
+live request object or let its paging values override the export values.
+
 Use `api.order([[2, 'asc']]).draw()` instead of legacy `fnSort()`. Inside a draw
 callback, check whether the order actually changed before drawing again to avoid
 recursive redraws.

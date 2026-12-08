@@ -21,7 +21,7 @@ $(function ()
 {
 	$('#invoice_id').on('change', function ()
 	{
-		oTable4.dataTableSettings[4]['ajax']['data']['invoice_id'] = $('#invoice_id').val();
+		paramsTable4.invoice_id = $('#invoice_id').val();
 		JqueryPortico.updateinlineTableHelper(oTable4);
 	});
 
@@ -53,7 +53,7 @@ $(function ()
 	{
 		if (set_composite_data === 0)
 		{
-			oTable1.dataTableSettings[1]['oFeatures']['bServerSide'] = true;
+			oTable1.settings()[0].features.serverSide = true;
 			JqueryPortico.updateinlineTableHelper(oTable1, link_included_composites);
 
 			set_composite_data = 1;
@@ -64,7 +64,7 @@ $(function ()
 	{
 		if (set_parties_data === 0)
 		{
-			oTable2.dataTableSettings[2]['oFeatures']['bServerSide'] = true;
+			oTable2.settings()[0].features.serverSide = true;
 			JqueryPortico.updateinlineTableHelper(oTable2, link_included_parties);
 
 			set_parties_data = 1;
@@ -75,7 +75,7 @@ $(function ()
 	{
 		if (set_price_data === 0)
 		{
-			oTable3.dataTableSettings[3]['oFeatures']['bServerSide'] = true;
+			oTable3.settings()[0].features.serverSide = true;
 			JqueryPortico.updateinlineTableHelper(oTable3, link_included_price_items);
 
 			set_price_data = 1;
@@ -86,7 +86,7 @@ $(function ()
 	{
 		if (set_invoice_data === 0)
 		{
-			oTable4.dataTableSettings[4]['ajax']['data']['invoice_id'] = $('#invoice_id').val();
+			paramsTable4.invoice_id = $('#invoice_id').val();
 			JqueryPortico.updateinlineTableHelper(oTable4);
 
 			set_invoice_data = 1;
@@ -98,6 +98,6 @@ $(function ()
 
 function filterDataDocument(param, value)
 {
-	oTable5.dataTableSettings[5]['ajax']['data'][param] = value;
+	paramsTable5[param] = value;
 	oTable5.api().draw();
 }

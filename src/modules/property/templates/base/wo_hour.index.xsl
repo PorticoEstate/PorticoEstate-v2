@@ -330,16 +330,11 @@
 											action: function (e, dt, node, config) {
 											var sUrl = '<xsl:value-of select="download"/>';
 											<![CDATA[
-												var oParams = {};
-												oParams.length = -1;
-												oParams.columns = null;
-												oParams.start = null;
-												oParams.draw = null;
-												var addtional_filterdata = oTable.dataTableSettings[0]['ajax']['data'];
-												for (var attrname in addtional_filterdata)
-												{
-													oParams[attrname] = addtional_filterdata[attrname];
-												}
+												var oParams = $.extend({}, dt.ajax.params(), {
+													length: -1,
+													start: 0,
+													draw: null
+												});
 												var iframe = document.createElement('iframe');
 												iframe.style.height = "0px";
 												iframe.style.width = "0px";

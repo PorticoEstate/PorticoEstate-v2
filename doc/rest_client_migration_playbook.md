@@ -239,6 +239,10 @@ Call `jquery_phpgw_i18n` before rendering inline tables, from the `data`
 template where the translations are available. Tables initialize immediately;
 loading translations afterward leaves pagination labels and other table text
 empty.
+Legacy controllers that set XSL data directly must first call
+`self::add_jquery_translation($data)`; `render_template_xsl()` does this
+automatically. Do not enable pagination on intentionally unpaginated tables
+when correcting translation initialization.
 
 For lazy-loaded tables, use `oTable.settings()[0].features.serverSide`, not
 `oTable.dataTableSettings[n].oFeatures.bServerSide`. The settings index is local

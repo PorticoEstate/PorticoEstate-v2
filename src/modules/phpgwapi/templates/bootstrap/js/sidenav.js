@@ -151,15 +151,18 @@ class SideNav
 
 	setupCollapseNavbar()
 	{
-		$('#collapseNavbar').on('click', () =>
+		$('#collapseNavbar').on('click', (event) =>
 		{
+			event.preventDefault();
 			var tree = this.navbar.tree('getTree');
-			//		console.log(tree);
-			this.iterateNodes(tree);
+			// jqTree's synthetic root has no rendered node to deselect or close.
+			for (var i = 0; i < tree.children.length; i++)
+			{
+				this.iterateNodes(tree.children[i]);
+			}
 			localStorage.setItem('menu_tree_' + sessionid, this.navbar.tree('toJson'));
 		});
 	}
-
 	// Define a recursive function to iterate over all nodes
 	iterateNodes(node)
 	{

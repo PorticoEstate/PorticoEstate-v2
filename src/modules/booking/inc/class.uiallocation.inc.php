@@ -985,6 +985,7 @@
 					$interval = $_POST['field_interval'] * 60 * 60 * 24 * 7; // weeks in seconds
 					$i = 0;
 					$last_successful_id = null;
+					$template_allocations = array();
 					
 					// calculating valid and invalid dates from the first booking's to-date to the repeat_until date is reached
 					// the form from step 1 should validate and if we encounter any errors they are caused by double bookings.
@@ -1095,6 +1096,11 @@
 											}
 										}
 									}
+
+									if (!isset($template_allocations[$occurrence['season_id']]))
+									{
+										$template_allocations[$occurrence['season_id']] = array_merge($allocation, array('season_id' => $occurrence['season_id']));
+									}
 								}
 								catch (booking_unauthorized_exception $e)
 								{
@@ -1107,6 +1113,7 @@
 					
 					if ($step == 3)
 					{
+						$this->save_series_templates($template_allocations);
 						
 						// Check if this came from recurring application and redirect back to application
 						$recurring_app_id = Sanitizer::get_var('recurring_application_id', 'int', 'GET');
@@ -1285,6 +1292,79 @@
 					'valid_dates' => $valid_dates,
 					'invalid_dates' => $invalid_dates
 				));
+			}
+		}
+
+		/**
+		 * Keep one weekly slot per season receiving a successfully saved occurrence.
+		 * Dates and recurrence intervals are deliberately not part of a week template.
+		 * Template failures must not undo the allocations already saved by the wizard.
+		 */
+		protected function save_series_templates(array $allocations)
+		{
+			foreach ($allocations as $allocation)
+			{
+				$template = array(
+					'id' => null,
+					'season_id' => $allocation['season_id'],
+					'organization_id' => $allocation['organization_id'],
+					'cost' => $allocation['cost'],
+					'resources' => $allocation['resources'],
+					'wday' => (int)date('N', strtotime($allocation['from_'])),
+					'from_' => date('H:i:s', strtotime($allocation['from_'])),
+					'to_' => date('H:i:s', strtotime($allocation['to_'])),
+				);
+
+				$order = $this->sopurchase_order->get_purchase_order(0, 'allocation', $allocation['id']);
+				$articles = array();
+				foreach ($order['lines'] ?? array() as $line)
+				{
+					$articles[] = implode('_', array(
+						$line['article_mapping_id'], $line['quantity'], $line['tax_code'],
+						$line['overridden_unit_price'], $line['parent_mapping_id']
+					));
+				}
+				$template['articles'] = $articles ? json_encode($articles, JSON_THROW_ON_ERROR) : null;
+
+				$db = $this->season_bo->so_wtemplate_alloc->get_db();
+				$exception_on_error = $db->Exception_On_Error;
+				$db->Exception_On_Error = true;
+				try
+				{
+					$this->season_bo->authorize_write($template['season_id']);
+					$errors = $this->season_bo->validate_wtemplate_alloc($template);
+					if (!$errors)
+					{
+						$this->season_bo->add_wtemplate_alloc($template);
+					}
+				}
+				catch (booking_unauthorized_exception $e)
+				{
+					$errors = array(array(lang('Could not add object due to insufficient permissions')));
+				}
+				catch (PDOException $e)
+				{
+					$db->transaction_abort();
+					error_log('Could not save allocation series week template: ' . $e->getMessage());
+					$errors = array(array(lang('Could not save week template')));
+				}
+				finally
+				{
+					$db->Exception_On_Error = $exception_on_error;
+				}
+
+				if ($errors)
+				{
+					$messages = array();
+					foreach ($errors as $field_errors)
+					{
+						foreach ((array)$field_errors as $message)
+						{
+							$messages[] = $message;
+						}
+					}
+					Cache::message_set(lang('series_template_not_saved', $allocation['season_id'], implode(', ', $messages)), 'error');
+				}
 			}
 		}
 

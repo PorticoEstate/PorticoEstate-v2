@@ -1,4 +1,4 @@
-/*! DataTables 3.1.3
+/*! DataTables 3.1.6
  * Copyright (c) SpryMedia Ltd - datatables.net/license
  */
 
@@ -230,7 +230,7 @@ function dom(input) {
  * @returns true if an HTML element was passed in
  */
 function element(input) {
-    return typeof input === 'object' && input.nodeName;
+    return input && typeof input === 'object' && input.nodeName;
 }
 /**
  * Check if a value is empty or not. Note that a string with `-` is considered
@@ -691,7 +691,7 @@ function ajax(optionsIn) {
         let responseData = xhr.responseText;
         let statusText = 'success';
         if (xhr.status === 0) {
-            return; // aborted
+            statusText = 'error'; // Network error
         }
         else if (xhr.status === 204 || method === 'HEAD') {
             statusText = 'nocontent';
@@ -721,7 +721,7 @@ function ajax(optionsIn) {
                 // noop
             }
         }
-        if (statusText === 'success') {
+        if (statusText === 'success' || statusText === 'nocontent') {
             callback(options.success, responseData, statusText, xhr);
         }
         else {
@@ -4324,6 +4324,11 @@ function scrollDraw(settings) {
     table.children('colgroup').prependTo(table);
     // Remove tabindex from the hidden row elements
     table.find('thead, tfoot').find('[tabindex]').attrRemove('tabindex');
+    // And make form elements in the clones inaccessible by tabbing
+    table
+        .find('thead, tfoot')
+        .find('input, select, button')
+        .attr('tabindex', -1);
     // Dynamic ARIA roles - see setup for details on why this is needed
     table
         .find('thead, tfoot')
@@ -5962,7 +5967,13 @@ function filterCreateSearch(searchIn, inOpts) {
                 match +
                 '.)*$';
     }
-    return new RegExp(search, options.caseInsensitive ? 'i' : '');
+    try {
+        return new RegExp(search, options.caseInsensitive ? 'i' : '');
+    }
+    catch (e) {
+        log(null, 1, 'Invalid regular expression for search: ' + search);
+    }
+    return null;
 }
 // Update the filtering data for each row if needed (by invalidation or first
 // run)
@@ -6720,7 +6731,7 @@ function log(ctx, level, msg, tn) {
                 'https://datatables.net/tn/' +
                 tn;
     }
-    {
+    if (!level) {
         // Backwards compatibility pre 1.10
         var type = ext.sErrMode || ext.errMode;
         if (ctx) {
@@ -6735,6 +6746,9 @@ function log(ctx, level, msg, tn) {
         else if (typeof type == 'function') {
             type(ctx, tn, msg);
         }
+    }
+    else if (window.console && console.log) {
+        console.log(msg);
     }
 }
 /**
@@ -6942,7 +6956,12 @@ function listener(that, name, src) {
 function escapeObject(obj) {
     if (ext.escape.attributes) {
         each(obj, function (key, val) {
-            obj[key] = escapeHtml(val);
+            if (util.is.plainObject(val) || util.is.arrayLike(val)) {
+                escapeObject(obj[key]);
+            }
+            else {
+                obj[key] = escapeHtml(val);
+            }
         });
     }
     return obj;
@@ -7218,7 +7237,7 @@ register$1('html-num-fmt', {
     detect: {
         allOf: function (d, settings) {
             var decimal = settings.language.decimal;
-            return util.is.htmlNum(d, decimal, true, false);
+            return util.is.htmlNum(d, decimal, true, true);
         },
         oneOf: function (d, settings) {
             // At least one data point must contain a numeric value
@@ -8820,7 +8839,7 @@ const ext = {
      * Software version
      *  @type string
      */
-    version: '3.1.3'
+    version: '3.1.6'
 };
 //
 // Backwards compatibility. Alias to pre 1.10 Hungarian notation counter parts
@@ -9489,8 +9508,10 @@ register('ready()', function (fn) {
             fn.call(api);
         }
         else {
-            this.on('init.dt.DT', function () {
-                fn.call(api);
+            this.on('init.dt.DT', function (e, s) {
+                if (ctx.includes(s)) {
+                    fn.call(api);
+                }
             });
         }
     });
@@ -10757,20 +10778,25 @@ function selectRows(settings, selector, opts) {
             }
         }
         // ID selector. Want to always be able to select rows by id, regardless
-        // of if the tr element has been created or not, so can't rely upon
-        // jQuery here - hence a custom implementation. This does not match
-        // Sizzle's fast selector or HTML4 - in HTML5 the ID can be anything,
-        // but to select it using a CSS selector engine (like Sizzle or
-        // querySelect) it would need to need to be escaped for some characters.
-        // DataTables simplifies this for row selectors since you can select
-        // only a row. A # indicates an id any anything that follows is the id -
-        // unescaped.
+        // of if the tr element has been created or not, so can't rely upon the
+        // DOM here - hence a custom implementation. In HTML5 the ID can be
+        // anything, but to select it using a CSS selector engine it would need
+        // to need to be escaped for some characters. DataTables simplifies this
+        // for row selectors since you can select only a row. A # indicates an
+        // id any anything that follows is the id - unescaped.
         if (typeof sel === 'string') {
             if (sel.charAt(0) === '#') {
                 // get row index from id
                 var rowObj = settings.ids[sel.replace(/^#/, '')];
                 if (rowObj !== undefined) {
                     return [rowObj.idx];
+                }
+                // If it was a basic ID selector, and it didn't match, in the
+                // above, then return here, as it won't match at all. Note that
+                // this check is slightly less restrictive than CSS IDs, in that
+                // it allows a leading digit or dash to be used.
+                if (sel.match(/^#[a-zA-Z0-9_-]*$/)) {
+                    return [];
                 }
                 // need to fall through to selector in case there is DOM id that
                 // matches
@@ -12460,19 +12486,22 @@ const DataTable = function (selector, options) {
     if (factory(selector, options)) {
         return DataTable;
     }
-    // Allow access to the API from the core class
-    this.api = () => {
-        return new Api(selector);
-    };
     // Backwards compatibility with this "class" being exposed as
     // `$().dataTable()`. We can't simply provide that as a wrapper, as there
     // are properties on this class which are expected to be exposed.
     if (typeof this.jquery === 'string') {
+        let els = this.toArray();
         // Typescript doesn't like the `return api` from the constructor, but is
         // it valid Javascript, and allows backwards compatibility, hence the any
-        new DataTable(this.toArray(), selector); // note argument shift
+        new DataTable(els, selector); // note argument shift
+        // jQuery specific api method
+        this.api = () => new Api(els);
         return this;
     }
+    // Allow access to the API from the core class
+    this.api = () => {
+        return new Api(selector);
+    };
     var emptyInit = options === undefined;
     let tableEls = Dom.s(selector);
     let len = tableEls.count();

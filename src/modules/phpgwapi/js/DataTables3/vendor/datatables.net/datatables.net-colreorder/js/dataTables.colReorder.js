@@ -1,4 +1,4 @@
-/*! ColReorder 3.1.2 for DataTables
+/*! ColReorder 3.1.3 for DataTables
  * Copyright (c) SpryMedia Ltd - datatables.net/license
  */
 
@@ -10,13 +10,6 @@
 		});
 	}
 	else if (typeof exports === 'object') {
-		// CommonJS
-		var cjsRequires = function (root) {
-			if (! root.DataTable) {
-				require('datatables.net')(root);
-			}
-		};
-
 		if (typeof window === 'undefined') {
 			module.exports = function (root) {
 				if (! root) {
@@ -24,14 +17,20 @@
 					// root. This will give an error otherwise
 					root = window;
 				}
+				
+				var DataTable = root.DataTable ?
+					root.DataTable :
+					require('datatables.net')(root);
 
-				cjsRequires(root);
-				return factory(root, root.document, root.DataTable);
+				return factory(root, root.document, DataTable);
 			};
 		}
 		else {
-			cjsRequires(window);
-			module.exports = factory(window, window.document, window.DataTable);
+			var DataTable = window.DataTable ?
+				window.DataTable :
+				require('datatables.net');
+
+			module.exports = factory(window, window.document, DataTable);
 		}
 	}
 	else {
@@ -261,11 +260,18 @@ function move(dt, from, to) {
             delete settings.searchesFixed[key];
         }
     });
-    // And then delete the transposed ones
+    // Then spin over the fixed search terms and remove the transposed terms
     util.object.each(settings.searchesFixed, (key, fixed) => {
         if (key.includes('-transposed')) {
-            let first = fixed[Object.keys(fixed)[0]];
-            settings.searchesFixed[first.columns.join(',')] = fixed;
+            let keys = Object.keys(fixed);
+            // Use the first search term to get the new columns to apply this
+            // term to. If it doesn't exist, then the object is empty and it
+            // don't matter if the key isn't right - there are no search terms
+            // and it will be ignored, which is valid for DT core.
+            if (keys.length) {
+                let first = fixed[keys[0]];
+                settings.searchesFixed[first.columns.join(',')] = fixed;
+            }
             delete settings.searchesFixed[key];
         }
     });
@@ -427,13 +433,13 @@ function transpose(dt, idx, dir) {
 function validateMove(table, from, to) {
     let columns = table.columns().count();
     // Sanity and bound checking
-    if (from[0] < to && to < from[from.length]) {
+    if (from[0] < to && to < from[from.length - 1]) {
         return false;
     }
-    if (from[0] < 0 && from[from.length - 1] > columns) {
+    if (from[0] < 0 || from[from.length - 1] > columns) {
         return false;
     }
-    if (to < 0 && to > columns) {
+    if (to < 0 || to > columns) {
         return false;
     }
     // No change - it's valid
@@ -927,7 +933,7 @@ ColReorder.defaults = {
     headerRows: null,
     order: null
 };
-ColReorder.version = '3.1.2';
+ColReorder.version = '3.1.3';
 
 
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * *

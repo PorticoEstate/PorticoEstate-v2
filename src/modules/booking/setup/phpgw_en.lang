@@ -3,6 +3,8 @@
 %1 archived as accepted	booking	en	%1 archived as accepted
 %1 archived as rejected	booking	en	%1 archived as rejected
 %1 applications updated	booking	en	%1 applications updated
+series_template_not_saved	booking	en	The allocations were created, but the week template for season %1 was not saved: %2
+Could not save week template	booking	en	Could not save week template
 %1 e-mails were not sent successfully	booking	en	%1 e-mails were not sent successfully
 %1 e-mails were sent successfully	booking	en	%1 e-mails were sent successfully
 bulk update assigned	booking	en	Bulk reassignment
@@ -969,6 +971,7 @@ There is a cost of %1 assosiated with the allocation you are useing	booking	en	T
 There is set a cost, but no invoice data is filled inn	booking	en	There is set a cost, but no invoice data is filled inn
 This allocation is outside season boundaries	booking	en	This allocation is outside season boundaries
 This allocation overlaps another allocation	booking	en	This allocation overlaps another allocation
+This allocation is not within the selected season	booking	en	This allocation is not within the selected season
 This application is not within the selected season	booking	en	This application is not within the selected season
 This booking is not connected to a season	booking	en	This booking is not connected to a season
 This booking is not within the selected season	booking	en	This booking is not within the selected season

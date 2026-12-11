@@ -212,6 +212,19 @@ class EmailOutgoingMessageTest extends TestCase
 		$sender->prepare(['to' => 'not an address'], $this->mail());
 	}
 
+	public function testParsesQuotedNamesGroupsAndInvalidAddresses(): void
+	{
+		$sender = new EmailOutgoingMessage(static fn() => new PHPMailer(true));
+		$mailer = $sender->prepare([
+			'to' => '"Doe, Jane" <jane@example.test>, invalid, Friends: =?UTF-8?Q?J=C3=B6rg?= <joerg@example.test>;',
+		], $this->mail());
+
+		$this->assertSame([
+			['jane@example.test', 'Doe, Jane'],
+			['joerg@example.test', 'Jörg'],
+		], $mailer->getToAddresses());
+	}
+
 	private function mail(): object
 	{
 		return new class($this->directory)

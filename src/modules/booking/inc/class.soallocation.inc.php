@@ -460,7 +460,7 @@
 
 			if (!CreateObject('booking.soseason')->timespan_within_season($entity['season_id'], $from_, $to_))
 			{
-				$errors['season_boundary'] = lang("This booking is not within the selected season");
+				$errors['season_boundary'] = lang("This allocation is not within the selected season");
 			}
 		}
 

@@ -1,5 +1,6 @@
 <?php
 
+use App\modules\email\services\EmailAddressParser;
 use App\modules\email\services\PopMailboxSource;
 use App\modules\email\services\PopMailboxSourceException;
 use App\modules\email\services\PopMessageStore;
@@ -134,7 +135,7 @@ class mail_dcom_pop3_local extends mail_dcom_base
 			$addressHeader = $message->getHeader(str_replace('_', '-', $name));
 			$addresses = $addressHeader instanceof \ZBateson\MailMimeParser\Header\AddressHeader
 				? array_map(static fn($address) => ['address' => $address->getEmail(), 'name' => $address->getName() ?? ''], $addressHeader->getAddresses())
-				: \PHPMailer\PHPMailer\PHPMailer::parseAddresses($value, false, 'UTF-8');
+				: EmailAddressParser::parse($value);
 			$header->$name = array_map(static function ($address)
             {
 				[$mailbox, $host] = array_pad(explode('@', $address['address'], 2), 2, '');

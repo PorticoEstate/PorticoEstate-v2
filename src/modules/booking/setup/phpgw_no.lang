@@ -1057,6 +1057,7 @@ There is set a cost, but no invoice data is filled inn	booking	no	Det er satt en
 This allocation is outside season boundaries	booking	no	Denne tildelingen ligger utenfor sesongrammetiden
 This allocation overlaps another allocation	booking	no	Denne tildelingen overlapper med en annen tildeling
 This application is not within the selected season	booking	no	Denne søknaden ligger utenfor angitt sesong
+This allocation is not within the selected season	booking	no	Denne tildelingen ligger utenfor angitt sesong
 This booking is not connected to a season	booking	no	Denne bookingen er ikke koblet mot en sesong
 This booking is not within the selected season	booking	no	Denne interntildelingen ligger utenfor angitt sesong
 This booking is outside the organization's allocated time	booking	no	Denne interntildelingen ligger utenfor organisasjonens tildelte tid
@@ -1457,3 +1458,5 @@ invalid tax code	booking	no	Ugyldig mva-kode.
 purchase order amount is too large	booking	no	Ordrebeløpet er for stort.
 this reservation has already been exported.	booking	no	Denne reservasjonen er allerede eksportert.
 infoscreen	booking	no	Infoskjerm
+series_template_not_saved	booking	no	Tildelingene ble opprettet, men ukemalen for sesong %1 ble ikke lagret: %2
+Could not save week template	booking	no	Kunne ikke lagre ukemalen

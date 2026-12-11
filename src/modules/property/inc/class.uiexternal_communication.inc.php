@@ -595,6 +595,7 @@ class property_uiexternal_communication extends phpgwapi_uicommon
 		{
 			default:
 			case 'ckeditor':
+			case 'tinymce':
 				$insert_action	 = <<<JS
 
 						try

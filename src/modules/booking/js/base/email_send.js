@@ -151,9 +151,9 @@ if ($.formUtils)
 					v = false;
 				}
 			}
-			else if (html_editor === 'ckeditor')
+			else if (html_editor === 'tinymce' || html_editor === 'ckeditor')
 			{
-				var data = CKEDITOR.instances['field_mailbody'].getData();
+				var data = tinymce.get('field_mailbody').getContent();
 
 				document.getElementById("field_mailbody").value = data;
 

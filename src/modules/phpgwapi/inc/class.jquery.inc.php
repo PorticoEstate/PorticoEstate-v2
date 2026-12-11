@@ -479,42 +479,46 @@ JS;
 	/**
 	 * @param string $target
 	 */
-	public static function init_ckeditor($target)
+	public static function init_tinymce($target)
 	{
 		$serverSettings = Settings::getInstance()->get('server');
 		$userSettings = Settings::getInstance()->get('user');
 		self::load_widget('core');
-		phpgwapi_js::getInstance()->validate_file('ckeditor', 'ckeditor');
-		phpgwapi_js::getInstance()->validate_file('ckeditor', 'adapters/jquery');
+		phpgwapi_js::getInstance()->validate_file('tinymce', 'tinymce.min');
 		$userlang = isset($serverSettings['default_lang']) && $serverSettings['default_lang'] ? $serverSettings['default_lang'] : 'en';
-		if (isset($userSettings['preferences']['common']['lang']))
+		if (!empty($userSettings['preferences']['common']['lang']))
 		{
 			$userlang = $userSettings['preferences']['common']['lang'];
 		}
-
+		$languages = array(
+			'no' => 'nb-NO', 'nb' => 'nb-NO', 'nn' => 'nb-NO', 'nb-no' => 'nb-NO',
+			'fr' => 'fr-FR', 'fr-fr' => 'fr-FR', 'sv' => 'sv-SE', 'sv-se' => 'sv-SE',
+			'pt' => 'pt-PT', 'pt-pt' => 'pt-PT', 'pt-br' => 'pt-BR',
+			'zh' => 'zh-CN', 'zh-cn' => 'zh-CN', 'zh-tw' => 'zh-TW', 'tw' => 'zh-TW', 'gr' => 'el',
+			'cz' => 'cs', 'hu' => 'hu-HU', 'ko' => 'ko-KR',
+			'he' => 'he-IL', 'th' => 'th-TH', 'sl' => 'sl-SI',
+			'bg' => 'bg-BG'
+		);
+		$userlang = strtolower(str_replace('_', '-', $userlang));
+		$language = $languages[$userlang] ?? $userlang;
+		$languageOption = preg_match('/^[a-z]{2}(?:-[A-Z]{2})?$/', $language)
+			&& is_file(PHPGW_SERVER_ROOT . "/phpgwapi/js/tinymce/langs/{$language}.js")
+			? ', language: ' . json_encode($language) : '';
+		$targetJson = json_encode($target, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
 
 		$js = <<<JS
 
 		$( document ).ready( function() {
-
-			CKEDITOR.replace('$target', {
-			   language: '$userlang'
-			 });
-
-//		$( 'textarea#{$target}' ).ckeditor(
-//				{
-//					language: '{$userlang}',
-//					resize_dir: 'both',
-//					extraAllowedContent: [
-//						'div(*){*}[*]',
-//						'h1(*){*}[*]',
-//						'h2(*){*}[*]',
-//						'h3(*){*}[*]',
-//						'h4(*){*}[*]',
-//						'h5(*){*}[*]'
-//						].join("; ")
-//				}
-//			);
+			tinymce.init({
+				target: document.getElementById({$targetJson}),
+				license_key: 'gpl',
+				promotion: false,
+				plugins: 'advlist autolink lists link image charmap preview anchor searchreplace visualblocks code fullscreen insertdatetime media table help wordcount',
+				toolbar: 'undo redo | blocks | bold italic underline | alignleft aligncenter alignright | bullist numlist outdent indent | link image table | code fullscreen',
+				setup: function (editor) {
+					editor.on('change input undo redo', function () { editor.save(); });
+				}{$languageOption}
+			});
 		} );
 JS;
 		phpgwapi_js::getInstance()->add_code('', $js);

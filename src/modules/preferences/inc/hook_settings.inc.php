@@ -218,7 +218,7 @@ $preferenceHelper->create_select_box(
 
 $rteditors = array(
 	'none'		=> lang('none'),
-	'ckeditor'	=> 'CKEditor',
+	'tinymce'	=> 'TinyMCE',
 	'summernote'	=> 'Summernote',
 	'quill'	=> 'quill'
 );

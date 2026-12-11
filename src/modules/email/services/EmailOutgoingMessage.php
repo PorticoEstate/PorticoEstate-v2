@@ -188,14 +188,7 @@ final class EmailOutgoingMessage
         {
         	return;
         }
-		try
-		{
-			$addresses = PHPMailer::parseAddresses($value, true, 'UTF-8');
-		}
-        catch (\PHPMailer\PHPMailer\Exception $exception)
-		{
-			throw new \InvalidArgumentException('Enter valid recipient addresses', 0, $exception);
-		}
+		$addresses = EmailAddressParser::parse($value);
 		if (!$addresses)
         {
         	throw new \InvalidArgumentException('Enter valid recipient addresses');

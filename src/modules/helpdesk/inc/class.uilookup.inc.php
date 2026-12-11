@@ -112,6 +112,7 @@ JS;
 		{
 			default:
 			case 'ckeditor':
+			case 'tinymce':
 				$action .= <<<JS
 
 						try
@@ -289,6 +290,7 @@ JS;
 		{
 			default:
 			case 'ckeditor':
+			case 'tinymce':
 				$action .= <<<JS
 
 						try

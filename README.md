@@ -43,6 +43,52 @@ The API will be available at [http://localhost:8088/](http://localhost:8088/)
 
 **Note:** Ensure the `xdebug.client_port` is set to `9003`.
 
+### Build JasperReports 7
+
+The JasperReports 7 bridge is optional and is not built by `docker compose build`.
+To build it without installing Java or Maven on the host, run this from
+the repository root (the directory containing this README) on Linux or WSL,
+with Docker running:
+
+```bash
+docker run --rm \
+  --user "$(id -u):$(id -g)" \
+  --env HOME=/tmp \
+  --entrypoint mvn \
+  --mount "type=bind,source=$(pwd),target=/workspace" \
+  --workdir /workspace/src/modules/phpgwapi/inc/jasper/v7 \
+  maven:3.9-eclipse-temurin-17 \
+  -B -Duser.home=/tmp -Dmaven.repo.local=/tmp/m2 clean package
+```
+
+Docker downloads the Maven image if needed; Maven downloads the dependencies.
+`$(pwd)` must resolve to the repository root, not `/tmp` or another directory.
+The build writes `src/modules/phpgwapi/inc/jasper/v7/target` to the checkout.
+The Compose bind mount makes it available to `portico_api`, but the runtime is
+not committed to Git. Build while v7 reports are not in use, and ensure the
+build user can write the directory and `www-data` in `portico_api` can read it.
+The Docker daemon must be able to access the checkout path.
+
+See the [JasperReports 7 guide](src/modules/phpgwapi/inc/jasper/v7/README.md)
+for testing, deployment, report opt-in and upgrade details.
+
+If Maven reports a connection reset downloading dependencies, check your
+network or proxy settings. Maven does not automatically use `http_proxy` or
+`https_proxy`: configure a proxy in a Maven `settings.xml` as described in the
+[Maven proxy guide](https://maven.apache.org/guides/mini/guide-proxies.html).
+For example, to use an existing `$HOME/.m2/settings.xml`, add these options
+before the image name in the command above:
+
+```bash
+  --mount "type=bind,source=$HOME/.m2/settings.xml,target=/tmp/maven-settings.xml,readonly" \
+```
+
+Then add `-s /tmp/maven-settings.xml` after the image name, before `-B`.
+The proxy configured in that file must be reachable from the container; a
+`localhost` proxy on the host is not the container's `localhost`. Keep proxy
+credentials out of the repository. Pulling the image successfully does not
+guarantee that Maven can reach its artifact repositories.
+
 ### Building behind a VPN or proxy in WSL
 
 The `slim` build reads the lowercase `http_proxy` and `https_proxy` environment

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<jasperReport name="GroovySmoke" language="groovy" pageWidth="595" pageHeight="842" columnWidth="515" leftMargin="40" rightMargin="40" topMargin="50" bottomMargin="50">
+  <property name="net.sf.jasperreports.export.pdf.tagged" value="true"/>
+  <title height="30">
+    <element kind="textField" x="0" y="0" width="300" height="20">
+      <expression><![CDATA["Groovy ${1 + 1}"]]></expression>
+    </element>
+  </title>
+</jasperReport>

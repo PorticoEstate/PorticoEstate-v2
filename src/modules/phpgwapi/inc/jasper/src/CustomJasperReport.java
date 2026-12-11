@@ -8,6 +8,7 @@ import net.sf.jasperreports.engine.JasperCompileManager;
 import net.sf.jasperreports.engine.JasperFillManager;
 import net.sf.jasperreports.engine.JasperPrint;
 import net.sf.jasperreports.engine.JasperReport;
+import net.sf.jasperreports.engine.util.JRLoader;
 import net.sf.jasperreports.engine.export.HtmlExporter;
 import net.sf.jasperreports.engine.export.JRCsvExporter;
 import net.sf.jasperreports.engine.export.JRPdfExporter;
@@ -40,7 +41,9 @@ class CustomJasperReport {
 		JasperReport jasperReport = null;
 
 		try {
-			jasperReport = JasperCompileManager.compileReport(this.source);
+			jasperReport = this.source.toLowerCase(java.util.Locale.ROOT).endsWith(".jasper")
+				? (JasperReport) JRLoader.loadObjectFromFile(this.source)
+				: JasperCompileManager.compileReport(this.source);
 		} catch (Exception e) {
 //			System.out.println("Unable to compile template \"" + this.source
 //					+ "\": " + e.getMessage());

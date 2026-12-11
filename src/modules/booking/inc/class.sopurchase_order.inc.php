@@ -445,7 +445,7 @@ class booking_sopurchase_order
 				continue;
 			}
 			$parts = explode('_', $value);
-			if (count($parts) !== 6 || !ctype_digit($parts[0]) || !ctype_digit($parts[2])
+			if (count($parts) !== 6 || !ctype_digit($parts[0]) || !preg_match('/^-?\d+$/D', $parts[2])
 				|| !ctype_digit($parts[5]) || ($parts[4] !== '' && !ctype_digit($parts[4]))
 				|| !preg_match('/^\d+(?:\.\d{1,2})?$/D', $parts[1])
 				|| !preg_match('/^\d+(?:\.\d{1,2})?$/D', $parts[3]))

@@ -37,7 +37,6 @@ class SideNav
 	{
 		this.treemenu_data = data;
 		this.navbar.tree({
-			data: data,
 			autoEscape: false,
 			dragAndDrop: false,
 			autoOpen: false,
@@ -102,6 +101,8 @@ class SideNav
 			}
 
 		});
+		// jqTree 2 initializes its widget after the initial render.
+		this.navbar.tree('loadData', data);
 	}
 
 	loadTree()

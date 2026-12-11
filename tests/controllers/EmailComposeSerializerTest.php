@@ -78,5 +78,18 @@ namespace Tests\Controllers
 			$this->expectException(\Throwable::class);
 			EmailDraftMessage::build(['to' => 'not-an-email'], 'sender@example.test', 'Sender');
 		}
+
+		public function testDraftParsesQuotedRecipientNames(): void
+		{
+			$raw = EmailDraftMessage::build([
+				'to' => '"Doe, Jane" <jane@example.test>, other@example.test',
+				'body' => 'Body',
+			], 'sender@example.test', 'Sender');
+			$draft = \ZBateson\MailMimeParser\Message::from($raw, true);
+			$addresses = $draft->getHeader('To')->getAddresses();
+			$this->assertSame('Doe, Jane', $addresses[0]->getName());
+			$this->assertSame('jane@example.test', $addresses[0]->getEmail());
+			$this->assertSame('other@example.test', $addresses[1]->getEmail());
+		}
 	}
 }

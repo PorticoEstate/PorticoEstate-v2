@@ -42,7 +42,7 @@ final class EmailDraftMessage extends PHPMailer
             {
             	continue;
             }
-			$addresses = self::parseAddresses($raw, true, 'UTF-8');
+			$addresses = EmailAddressParser::parse($raw);
 			if (!$addresses)
             {
             	throw new \InvalidArgumentException('Enter valid recipient addresses');

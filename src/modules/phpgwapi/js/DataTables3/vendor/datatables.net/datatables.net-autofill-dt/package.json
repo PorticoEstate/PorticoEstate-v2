@@ -5,7 +5,7 @@
     "module": "./js/autoFill.dataTables.mjs",
     "style": "./css/autoFill.dataTables.css",
     "types": "./types/autoFill.dataTables.d.ts",
-    "version": "3.1.3",
+    "version": "3.1.4",
     "files": [
         "js",
         "css",
@@ -20,7 +20,7 @@
         "sort"
     ],
     "dependencies": {
-        "datatables.net-autofill": "3.1.3",
+        "datatables.net-autofill": "3.1.4",
         "datatables.net-dt": "^3.1"
     },
     "author": {

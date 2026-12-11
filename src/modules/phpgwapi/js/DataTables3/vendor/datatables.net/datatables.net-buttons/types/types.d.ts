@@ -53,6 +53,13 @@ declare class Buttons {
      */
     static entityDecoder: (fn: EntityDecoder) => void;
     /**
+     * Check if a value contains a number
+     *
+     * @param val Value to check
+     * @returns `true` if it is
+     */
+    static isNumber: (val: any) => boolean;
+    /**
      * Set the pdfMake library for use with the pdfHtml5 button type
      *
      * @param _
@@ -418,6 +425,17 @@ declare module 'datatables.net' {
          */
         node(): Dom;
         /**
+         * Show popover box for a button, allowing extra user input or
+         * information to be shown. This gives the ability to define your own
+         * content for display in context to the button.
+         *
+         * @param content The content to display in the popover. Can be `false`
+         *   to hide an existing popover.
+         * @param options Configuration object to control the specifics of the
+         *   popover.
+         */
+        popover(content: HTMLElement | string | false, options: PopoverOptions): Api;
+        /**
          * Determine if a button is currently in the processing state or not.
          *
          * @returns true if the button is currently in its processing state,
@@ -765,6 +783,7 @@ interface DefaultsButtonsDom {
         button?: {
             active?: string;
             className?: string;
+            disabled?: string;
             tag: string;
         };
         split?: SplitStruct;
@@ -786,6 +805,7 @@ interface SplitStruct {
 interface ElStruct {
     className: string;
     tag: string;
+    disabled?: string;
 }
 interface ButtonDom extends ElStruct {
     active: string;

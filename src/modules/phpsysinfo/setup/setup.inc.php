@@ -16,7 +16,7 @@
 
 	$setup_info['phpsysinfo']['name']      = 'phpsysinfo';
 	$setup_info['phpsysinfo']['title']     = 'phpsysinfo';
-	$setup_info['phpsysinfo']['version']   = '3.4.3';
+	$setup_info['phpsysinfo']['version']   = '3.4.7';
 	$setup_info['phpsysinfo']['app_order'] = 99;
 	$setup_info['phpsysinfo']['enable']    = 1;
 	$setup_info['phpsysinfo']['tables']    =  array();

@@ -34,6 +34,18 @@ class RunHelper
 			die("phpSysInfo requires the pcre extension to php in order to work properly.");
 		}
 
+		if (!file_exists(PSI_APP_ROOT . '/phpsysinfo.ini') && !is_link(PSI_APP_ROOT . '/phpsysinfo.ini'))
+		{
+			echo '<div style="padding: 1rem;">'
+				. '<h2>phpSysInfo needs configuration</h2>'
+				. '<p>Please ask your system administrator to create <code>phpsysinfo.ini</code> '
+				. 'by copying <code>phpsysinfo.ini.new</code> in the <code>src/modules/phpsysinfo</code> directory.</p>'
+				. '<p>Review the settings and ensure the web server can read the file, then reload this page.</p>'
+				. '</div>';
+			$this->phpgwapi_common->phpgw_footer();
+			return $response;
+		}
+
 		require_once PSI_APP_ROOT . '/includes/autoloader.inc.php';
 
 		// Load configuration
@@ -41,7 +53,7 @@ class RunHelper
 
 		if (!defined('PSI_CONFIG_FILE') || !defined('PSI_DEBUG'))
 		{
-			$tpl = new \Template("/templates/html/error_config.html");
+			$tpl = new \Template("/templates/error_config.html");
 			echo $tpl->fetch();
 			die();
 		}
@@ -55,10 +67,10 @@ class RunHelper
 			$webpage->run();
 			$output = ob_get_clean();
 			//Read css file
-			$css = file_get_contents(PSI_APP_ROOT . '/templates/phpsysinfo.css');
+			$css = file_get_contents(PSI_APP_ROOT . '/templates/dynamic/phpsysinfo.css');
 
 			//Add css to the output
-			$output = str_replace(array('@import url("templates/phpsysinfo.css");', 'gfx/images'), array($css, 'phpsysinfo/gfx/images'), $output);
+			$output = str_replace(array('@import url("templates/dynamic/phpsysinfo.css");', 'gfx/images'), array($css, 'phpsysinfo/gfx/images'), $output);
 		}
 		else
 		{

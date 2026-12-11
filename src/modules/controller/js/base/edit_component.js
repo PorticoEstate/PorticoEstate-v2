@@ -182,9 +182,10 @@ $(function ()
 
 		var overlay = new ol.Overlay({
 			element: container,
-			autoPan: true,
-			autoPanAnimation: {
-				duration: 250
+			autoPan: {
+				animation: {
+					duration: 250
+				}
 			}
 		});
 		map.addOverlay(overlay);

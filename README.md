@@ -50,6 +50,8 @@ To build it without installing Java or Maven on the host, run this from
 the repository root (the directory containing this README) on Linux or WSL,
 with Docker running:
 
+**Without a proxy:**
+
 ```bash
 docker run --rm \
   --user "$(id -u):$(id -g)" \
@@ -59,6 +61,24 @@ docker run --rm \
   --workdir /workspace/src/modules/phpgwapi/inc/jasper/v7 \
   maven:3.9-eclipse-temurin-17 \
   -B -Duser.home=/tmp -Dmaven.repo.local=/tmp/m2 clean package
+```
+
+**With a proxy configured in `$HOME/.m2/settings.xml`:**
+
+```bash
+docker run --rm \
+  --user "$(id -u):$(id -g)" \
+  --env HOME=/tmp \
+  --entrypoint mvn \
+  --env http_proxy \
+  --env https_proxy \
+  --env HTTP_PROXY \
+  --env HTTPS_PROXY \
+  --mount "type=bind,source=$(pwd),target=/workspace" \
+  --mount "type=bind,source=$HOME/.m2/settings.xml,target=/tmp/maven-settings.xml,readonly" \
+  --workdir /workspace/src/modules/phpgwapi/inc/jasper/v7 \
+  maven:3.9-eclipse-temurin-17 \
+  -s /tmp/maven-settings.xml -B -Duser.home=/tmp -Dmaven.repo.local=/tmp/m2 clean package
 ```
 
 Docker downloads the Maven image if needed; Maven downloads the dependencies.
@@ -72,22 +92,14 @@ The Docker daemon must be able to access the checkout path.
 See the [JasperReports 7 guide](src/modules/phpgwapi/inc/jasper/v7/README.md)
 for testing, deployment, report opt-in and upgrade details.
 
-If Maven reports a connection reset downloading dependencies, check your
-network or proxy settings. Maven does not automatically use `http_proxy` or
-`https_proxy`: configure a proxy in a Maven `settings.xml` as described in the
-[Maven proxy guide](https://maven.apache.org/guides/mini/guide-proxies.html).
-For example, to use an existing `$HOME/.m2/settings.xml`, add these options
-before the image name in the command above:
-
-```bash
-  --mount "type=bind,source=$HOME/.m2/settings.xml,target=/tmp/maven-settings.xml,readonly" \
-```
-
-Then add `-s /tmp/maven-settings.xml` after the image name, before `-B`.
-The proxy configured in that file must be reachable from the container; a
-`localhost` proxy on the host is not the container's `localhost`. Keep proxy
-credentials out of the repository. Pulling the image successfully does not
-guarantee that Maven can reach its artifact repositories.
+For the proxy command, standard host proxy environment variables are passed
+through and Maven uses the host settings file. Configure the proxy there as
+described in the [Maven proxy guide](https://maven.apache.org/guides/mini/guide-proxies.html);
+passing `http_proxy`/`https_proxy` alone is not enough for Maven. The settings
+file must exist, and its proxy host must be reachable from the container (a
+`localhost` proxy on the host is not the container's `localhost`). Keep proxy
+credentials out of the repository. Both commands require Maven Central to be
+reachable from the container, directly or through the configured proxy.
 
 ### Building behind a VPN or proxy in WSL
 

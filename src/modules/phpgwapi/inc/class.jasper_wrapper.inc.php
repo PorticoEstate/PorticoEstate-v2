@@ -95,15 +95,8 @@ class phpgwapi_jasper_wrapper
 
 	public function execute($output_type, $report_source, $parameters = '', $return_content = false)
 	{
-		$serverSettings = Settings::getInstance()->get('server');
-		$v7_reports = $serverSettings['jasper_v7_reports'] ?? [];
-		if (!is_array($v7_reports))
-		{
-			throw new Exception('jasper_v7_reports must be an array');
-		}
-		$v7_source = array_key_exists($report_source, $v7_reports) ? $v7_reports[$report_source] : $report_source;
 		$v7_dir = PHPGW_API_INC . '/jasper/v7/target';
-		$v7_source = is_string($v7_source) ? realpath($v7_source) : false;
+		$v7_source = is_string($report_source) ? realpath($report_source) : false;
 		if ($v7_source === false || !is_file($v7_source) || !is_readable($v7_source))
 		{
 			throw new Exception('JasperReports 7 template is missing or unreadable');

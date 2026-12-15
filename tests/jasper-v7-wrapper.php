@@ -52,68 +52,48 @@ namespace
 	$wrapper->db_user = 'dummy';
 	$wrapper->db_pass = 'dummy';
 	$wrapper->connection_string = 'jdbc:dummy';
-	$logical = $root . '/src/modules/booking/jasper/templates/participants_per_activity.jrxml';
 	$v7 = PHPGW_API_INC . '/jasper/v7/src/test/resources/smoke.jrxml';
-	Settings::$server = ['temp_dir' => sys_get_temp_dir(), 'jasper_v7_reports' => [$logical => $v7]];
+	Settings::$server = ['temp_dir' => sys_get_temp_dir()];
 
-	$pdf = $wrapper->execute('PDF', $logical, "'DUMMY|1'", true);
-	if ($pdf['mime'] !== 'application/pdf' || $pdf['filename'] !== 'report_participants_per_activity.pdf'
+	$pdf = $wrapper->execute('PDF', $v7, "'DUMMY|1'", true);
+	if ($pdf['mime'] !== 'application/pdf' || $pdf['filename'] !== 'report_smoke.pdf'
 		|| !str_starts_with($pdf['content'], '%PDF-') || !str_contains($pdf['content'], '%%EOF'))
 	{
 		throw new RuntimeException('Invalid v7 PDF result');
 	}
 
-	$html = $wrapper->execute('XHTML', $logical, '"DUMMY|1"', true);
+	$html = $wrapper->execute('XHTML', $v7, '"DUMMY|1"', true);
 	if ($html['mime'] !== 'text/html' || !str_contains($html['content'], 'Jasper bridge smoke test'))
 	{
 		throw new RuntimeException('Invalid v7 XHTML result');
 	}
-	$xls = $wrapper->execute('XLS', $logical, '', true);
+	$xls = $wrapper->execute('XLS', $v7, '', true);
 	if ($xls['mime'] !== 'application/vnd.ms-excel'
 		|| !str_starts_with($xls['content'], "\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"))
 	{
 		throw new RuntimeException('Invalid v7 XLS result');
 	}
-	$csv = $wrapper->execute('CSV', $logical, '', true);
+	$csv = $wrapper->execute('CSV', $v7, '', true);
 	if ($csv['mime'] !== 'text/csv' || !str_contains($csv['content'], 'Jasper bridge smoke test'))
 	{
 		throw new RuntimeException('Invalid v7 CSV result');
 	}
-	$docx = $wrapper->execute('DOCX', $logical, '', true);
+	$docx = $wrapper->execute('DOCX', $v7, '', true);
 	if ($docx['mime'] !== 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
 		|| !str_starts_with($docx['content'], "PK\x03\x04"))
 	{
 		throw new RuntimeException('Invalid v7 DOCX result');
 	}
-	expectFailure(fn() => $wrapper->execute('INVALID', $logical, '', true), 'Invalid output-type provided');
-	Settings::$server['jasper_v7_reports'][$logical] = PHPGW_API_INC . '/jasper/v7/src/test/resources/groovy-smoke.jrxml';
-	$groovy = $wrapper->execute('XHTML', $logical, '', true);
+	expectFailure(fn() => $wrapper->execute('INVALID', $v7, '', true), 'Invalid output-type provided');
+	$groovy = $wrapper->execute('XHTML', PHPGW_API_INC . '/jasper/v7/src/test/resources/groovy-smoke.jrxml', '', true);
 	if (!str_contains($groovy['content'], 'Groovy 2'))
 	{
 		throw new RuntimeException('Invalid v7 Groovy report');
 	}
 
-	Settings::$server['jasper_v7_reports'][$logical] = '/missing/report.jrxml';
-	expectFailure(fn() => $wrapper->execute('PDF', $logical, '', true), 'template is missing');
-
-	Settings::$server['jasper_v7_reports'][$logical] = $logical;
-	expectFailure(fn() => $wrapper->execute('PDF', $logical, '', true), 'Corrupt template');
-
-	Settings::$server['jasper_v7_reports'] = [];
+	expectFailure(fn() => $wrapper->execute('PDF', '/missing/report.jrxml', '', true), 'template is missing');
 	$legacySource = PHPGW_API_INC . '/jasper/v7/src/test/resources/legacy-smoke.jrxml';
-	Settings::$server['jasper_v7_reports'][$legacySource] = $v7;
-	$beforeRollback = $wrapper->execute('XHTML', $legacySource, '', true);
-	unset(Settings::$server['jasper_v7_reports'][$legacySource]);
 	expectFailure(fn() => $wrapper->execute('XHTML', $legacySource, '', true), 'Corrupt template');
-	if (!str_contains($beforeRollback['content'], 'Jasper bridge smoke test'))
-	{
-		throw new RuntimeException('Mapped report must use v7');
-	}
-	$unmapped = $wrapper->execute('XHTML', $v7, '', true);
-	if (!str_contains($unmapped['content'], 'Jasper bridge smoke test'))
-	{
-		throw new RuntimeException('Unmapped v7 reports must work without a version suffix');
-	}
 
 	$tempDir = tempnam(sys_get_temp_dir(), 'jasper-compiled-');
 	if ($tempDir === false || !unlink($tempDir) || !mkdir($tempDir))
@@ -152,15 +132,9 @@ namespace
 		$unmappedCompiled = $wrapper->execute('XHTML', $v7Compiled, '', true);
 		if (!str_contains($unmappedCompiled['content'], 'Jasper bridge smoke test'))
 		{
-			throw new RuntimeException('Unmapped compiled report must use v7');
+			throw new RuntimeException('Compiled report must use v7');
 		}
-		Settings::$server['jasper_v7_reports'][$logical] = $v7Compiled;
-		$modernCompiled = $wrapper->execute('XHTML', $logical, '', true);
-		if (!str_contains($modernCompiled['content'], 'Jasper bridge smoke test'))
-		{
-			throw new RuntimeException('Mapped compiled report must use v7');
-		}
-		$compiledPdf = $wrapper->execute('PDF', $logical, '', true);
+		$compiledPdf = $wrapper->execute('PDF', $v7Compiled, '', true);
 		if (!str_starts_with($compiledPdf['content'], '%PDF-') || !str_contains($compiledPdf['content'], '%%EOF'))
 		{
 			throw new RuntimeException('Invalid compiled v7 PDF');
@@ -171,8 +145,6 @@ namespace
 			throw new RuntimeException('Unable to create invalid test report');
 		}
 		expectFailure(fn() => $wrapper->execute('XHTML', $invalidCompiled, '', true), 'Corrupt template');
-		Settings::$server['jasper_v7_reports'][$logical] = $invalidCompiled;
-		expectFailure(fn() => $wrapper->execute('XHTML', $logical, '', true), 'Corrupt template');
 	}
 	finally
 	{

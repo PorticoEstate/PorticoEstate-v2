@@ -1,9 +1,8 @@
 # JasperReports 7 bridge
 
-All reports use the v7 bridge, regardless of filename. The optional
-`jasper_v7_reports` server setting redirects exact source paths to converted
-templates, including Booking's renamed files in `booking/jasper/templates_v7`.
-Unmapped paths are loaded directly with v7. There is no v6 fallback.
+All reports use the v7 bridge, regardless of filename. Source paths are loaded
+directly; no version mapping or v6 fallback is used. Booking's converted
+templates are in `booking/jasper/templates` under their original filenames.
 
 The bridge uses JasperReports 7.1.1 Community Edition. Its PDF exporter
 explicitly disables tagging, including when a template requests it, because
@@ -67,11 +66,11 @@ mvn -version
 ```sh
 docker exec --user www-data -e XDEBUG_MODE=off portico_api php /var/www/html/tests/jasper-v7-smoke.php
 docker exec --user www-data -e XDEBUG_MODE=off portico_api php /var/www/html/tests/jasper-v7-wrapper.php
-docker exec --user www-data portico_api sh -c 'cd /var/www/html/src/modules/phpgwapi/inc/jasper/bin && java -Djava.awt.headless=true -cp "../v7/target/test-classes:../v7/target/dependency/*" ActivityFixture /var/www/html/src/modules/booking/jasper/templates_v7/participants_per_activity_v7.jrxml'
+docker exec --user www-data portico_api sh -c 'cd /var/www/html/src/modules/phpgwapi/inc/jasper/bin && java -Djava.awt.headless=true -cp "../v7/target/test-classes:../v7/target/dependency/*" ActivityFixture /var/www/html/src/modules/booking/jasper/templates/participants_per_activity.jrxml'
 ```
 
 These tests need `target/test-classes` and the repository test files as well.
-The wrapper test covers mapped and unmapped JRXML and compiled reports, and
+The wrapper test covers JRXML and compiled reports without configuration mappings, and
 rejects legacy JRXML. Do not rely on manual changes inside a running container.
 The `../bin` working directory remains for existing relative asset paths;
 the runtime classes and dependencies come exclusively from `target`.
@@ -79,7 +78,7 @@ the runtime classes and dependencies come exclusively from `target`.
 The smoke test checks all five export formats and verifies PDF content and the
 absence of a PDF structure tree even when the template requests tagging.
 
-The candidate `participants_per_activity_v7.jrxml` is a new v7 template for
+The converted `participants_per_activity.jrxml` is a v7 template for
 the activity report. Its deterministic fixture checks crosstab values without a
 database. A read-only real-data comparison matched extracted text and page
 counts for populated and empty filters with 7.0.7. Validate visual layout, data
@@ -94,22 +93,11 @@ and required export formats with the deployed runtime when changing templates.
 3. Compile and compare the converted report against the v6 baseline in the
    application container, including data, supported formats, relative assets
    and applicable accessibility requirements.
-4. If the converted file has a different path, configure `jasper_v7_reports` as an associative
-   server setting mapping the exact original path passed to the wrapper to
-   the readable converted template path. For example:
-
-   ```php
-   'jasper_v7_reports' => [
-       '/absolute/path/to/original.jrxml' => '/absolute/path/to/converted.jrxml',
-   ]
-   ```
-
-   Configure this in the deployment's server settings; the example is not a
-   complete configuration file. Paths are resolved inside `portico_api`.
+4. Deploy the converted template at the source path passed to the wrapper,
+   readable inside `portico_api`. No filename suffix or server mapping is needed.
 
 5. To roll back a template change, deploy a previously working v7 template.
-   Removing a mapping loads the original path with v7, not v6. Missing
-   runtimes, missing templates and execution errors fail explicitly.
+   Missing runtimes, missing templates and execution errors fail explicitly.
 
 Customer-managed Property and VFS templates and Catch email reports must be
 converted separately in each deployment before using this v7-only wrapper.
@@ -124,5 +112,4 @@ with its required resources and dependencies. Recompile it after template or
 runtime changes. A Jasper 6 compiled report is not compatible with Jasper 7.
 Only load trusted compiled reports: `.jasper` files contain serialized objects.
 
-For v7, the `jasper_v7_reports` mapping can point to a readable `.jasper`
-file instead of JRXML. Unmapped report paths also use v7.
+Pass a readable `.jasper` path directly to the wrapper instead of JRXML.

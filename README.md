@@ -128,7 +128,7 @@ build user can write the directory and `www-data` in `portico_api` can read it.
 The Docker daemon must be able to access the checkout path.
 
 See the [JasperReports 7 guide](src/modules/phpgwapi/inc/jasper/v7/README.md)
-for testing, deployment, template path mappings and upgrade details.
+for testing, deployment, template requirements and upgrade details.
 
 For the proxy command, standard host proxy environment variables are passed
 through and Maven uses the host settings file. Configure the proxy there as

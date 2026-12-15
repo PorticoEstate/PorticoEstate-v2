@@ -45,10 +45,48 @@ The API will be available at [http://localhost:8088/](http://localhost:8088/)
 
 ### Build JasperReports 7
 
-The JasperReports 7 bridge is optional and is not built by `docker compose build`.
-To build it without installing Java or Maven on the host, run this from
-the repository root (the directory containing this README) on Linux or WSL,
-with Docker running:
+After rebuilding the `slim` image, `portico_api` checks for the JasperReports 7
+runtime on startup and builds it with Maven if missing or if a previous build
+failed. The bridge remains opt-in. The build runs as the owner of the v7
+directory, so that user must be able to write it. If the build fails, startup
+continues with an error in the container logs; restart to retry. Existing
+builds are not checked for source or dependency changes: rebuild manually
+after an upgrade. Never rebuild while v7 reports are in use.
+
+To install the updated image and start it:
+
+```bash
+docker compose build slim
+docker compose up -d --force-recreate slim
+```
+
+For startup builds, HTTP proxy environment variables available inside the
+container are detected and translated to temporary Maven proxy settings. In
+this Compose setup, lowercase `http_proxy` and `https_proxy` can be supplied
+as image build arguments before building `slim`. The proxy must be reachable
+from the container. `no_proxy`/`NO_PROXY` supports hostnames, leading-dot
+domains and wildcards; unsupported entries require an explicit settings file.
+
+For custom Maven settings, including other proxy configurations, mount a
+`settings.xml` read-only via a local Compose override:
+
+```yaml
+services:
+  slim:
+    environment:
+      JASPER_MAVEN_SETTINGS: /run/secrets/jasper-maven-settings.xml
+    volumes:
+      - /absolute/path/to/settings.xml:/run/secrets/jasper-maven-settings.xml:ro
+```
+
+The checkout owner must be able to read the file. An explicit settings file
+takes precedence over proxy environment detection. See the
+[Maven proxy guide](https://maven.apache.org/guides/mini/guide-proxies.html).
+Keep credentials out of the repository and avoid embedding them in image
+build arguments.
+
+To build manually without installing Java or Maven on the host, run one of
+these commands from the repository root on Linux or WSL, with Docker running:
 
 **Without a proxy:**
 

@@ -12,12 +12,14 @@ assumed accessible or PDF/UA compliant. The v6 bridge is unchanged.
 
 ## Install and build
 
-For a containerized build without host Java or Maven, use the Docker command in
-the [main README](../../../../../../README.md#build-jasperreports-7). Otherwise,
+The `portico_api` entrypoint builds a missing runtime on startup. For startup
+proxy configuration and manual containerized builds without host Java or Maven,
+see the [main README](../../../../../../README.md#build-jasperreports-7). Otherwise,
 the following commands start in `src/modules/phpgwapi/inc/jasper/v7` on the
 build host. Install Maven and a JDK 17 or newer there, and ensure Maven can reach
 the configured artifact repositories. The application container needs Java 17
-or newer at runtime; it does not need Maven. Check the build tools with:
+or newer at runtime; Maven is installed in the image for startup builds. Check
+the build tools with:
 
 ```sh
 java -version

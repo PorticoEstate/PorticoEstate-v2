@@ -47,7 +47,7 @@ The API will be available at [http://localhost:8088/](http://localhost:8088/)
 
 After rebuilding the `slim` image, `portico_api` checks for the JasperReports 7
 runtime on startup and builds it with Maven if missing or if a previous build
-failed. The bridge remains opt-in. The build runs as the owner of the v7
+failed. All reports use this v7 runtime. The build runs as the owner of the v7
 directory, so that user must be able to write it. If the build fails, startup
 continues with an error in the container logs; restart to retry. Existing
 builds are not checked for source or dependency changes: rebuild manually
@@ -128,7 +128,7 @@ build user can write the directory and `www-data` in `portico_api` can read it.
 The Docker daemon must be able to access the checkout path.
 
 See the [JasperReports 7 guide](src/modules/phpgwapi/inc/jasper/v7/README.md)
-for testing, deployment, report opt-in and upgrade details.
+for testing, deployment, template path mappings and upgrade details.
 
 For the proxy command, standard host proxy environment variables are passed
 through and Maven uses the host settings file. Configure the proxy there as

@@ -58,7 +58,7 @@ if [ -f /var/www/html/composer.json ]; then
     fi
 fi
 
-# Build the optional Jasper runtime as the checkout owner, not root.
+# Build the Jasper runtime as the checkout owner, not root.
 JASPER_DIR="/var/www/html/src/modules/phpgwapi/inc/jasper/v7"
 if [ -f "$JASPER_DIR/pom.xml" ]; then
     JASPER_UID=$(stat -c '%u' "$JASPER_DIR")

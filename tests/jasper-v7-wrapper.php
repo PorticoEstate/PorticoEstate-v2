@@ -52,7 +52,6 @@ namespace
 	$wrapper->db_user = 'dummy';
 	$wrapper->db_pass = 'dummy';
 	$wrapper->connection_string = 'jdbc:dummy';
-	$wrapper->java_classpath = '.:' . implode(':', glob(JASPER_LIBS . '*.jar'));
 	$logical = $root . '/src/modules/booking/jasper/templates/participants_per_activity.jrxml';
 	$v7 = PHPGW_API_INC . '/jasper/v7/src/test/resources/smoke.jrxml';
 	Settings::$server = ['temp_dir' => sys_get_temp_dir(), 'jasper_v7_reports' => [$logical => $v7]];
@@ -105,16 +104,16 @@ namespace
 	Settings::$server['jasper_v7_reports'][$legacySource] = $v7;
 	$beforeRollback = $wrapper->execute('XHTML', $legacySource, '', true);
 	unset(Settings::$server['jasper_v7_reports'][$legacySource]);
-	$legacy = $wrapper->execute('XHTML', $legacySource, '', true);
+	expectFailure(fn() => $wrapper->execute('XHTML', $legacySource, '', true), 'Corrupt template');
 	if (!str_contains($beforeRollback['content'], 'Jasper bridge smoke test'))
 	{
 		throw new RuntimeException('Mapped report must use v7');
 	}
-	if (!str_contains($legacy['content'], 'Legacy Jasper smoke test'))
+	$unmapped = $wrapper->execute('XHTML', $v7, '', true);
+	if (!str_contains($unmapped['content'], 'Jasper bridge smoke test'))
 	{
-		throw new RuntimeException('Unlisted reports must use v6');
+		throw new RuntimeException('Unmapped v7 reports must work without a version suffix');
 	}
-	expectFailure(fn() => $wrapper->execute('PDF', $v7, '', true), 'Corrupt template');
 
 	$tempDir = tempnam(sys_get_temp_dir(), 'jasper-compiled-');
 	if ($tempDir === false || !unlink($tempDir) || !mkdir($tempDir))
@@ -123,11 +122,9 @@ namespace
 	}
 	try
 	{
-		$v6Compiled = $tempDir . '/legacy.jasper';
 		$v7Compiled = $tempDir . '/modern.jasper';
 		$invalidCompiled = $tempDir . '/invalid.jasper';
 		foreach ([
-			[$legacySource, $v6Compiled, PHPGW_API_INC . '/jasper/lib/*'],
 			[$v7, $v7Compiled, PHPGW_API_INC . '/jasper/v7/target/dependency/*'],
 		] as [$source, $destination, $libraries])
 		{
@@ -152,10 +149,10 @@ namespace
 			}
 		}
 
-		$legacyCompiled = $wrapper->execute('XHTML', $v6Compiled, '', true);
-		if (!str_contains($legacyCompiled['content'], 'Legacy Jasper smoke test'))
+		$unmappedCompiled = $wrapper->execute('XHTML', $v7Compiled, '', true);
+		if (!str_contains($unmappedCompiled['content'], 'Jasper bridge smoke test'))
 		{
-			throw new RuntimeException('Compiled report must use v6 when unmapped');
+			throw new RuntimeException('Unmapped compiled report must use v7');
 		}
 		Settings::$server['jasper_v7_reports'][$logical] = $v7Compiled;
 		$modernCompiled = $wrapper->execute('XHTML', $logical, '', true);
@@ -168,9 +165,6 @@ namespace
 		{
 			throw new RuntimeException('Invalid compiled v7 PDF');
 		}
-		Settings::$server['jasper_v7_reports'][$logical] = $v6Compiled;
-		expectFailure(fn() => $wrapper->execute('XHTML', $logical, '', true), 'Corrupt template');
-		expectFailure(fn() => $wrapper->execute('XHTML', $v7Compiled, '', true), 'Corrupt template');
 
 		if (file_put_contents($invalidCompiled, 'not a compiled report') === false)
 		{
@@ -182,7 +176,7 @@ namespace
 	}
 	finally
 	{
-		foreach ([$tempDir . '/legacy.jasper', $tempDir . '/modern.jasper', $tempDir . '/invalid.jasper'] as $file)
+		foreach ([$tempDir . '/modern.jasper', $tempDir . '/invalid.jasper'] as $file)
 		{
 			if (is_file($file))
 			{

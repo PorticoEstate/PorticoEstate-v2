@@ -154,8 +154,8 @@ RUN echo 'error_reporting = E_ALL & ~E_NOTICE' >> /usr/local/etc/php/php.ini
 RUN echo 'post_max_size = 55M' >> /usr/local/etc/php/php.ini
 RUN echo 'upload_max_filesize = 50M' >> /usr/local/etc/php/php.ini
 
-# Install Java
-RUN apt-get update && apt-get install -y openjdk-17-jdk
+# Install Java and Maven for the JasperReports bridge
+RUN apt-get update && apt-get install -y openjdk-17-jdk maven
 
 ## Verify Java installation
 RUN java -version

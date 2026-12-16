@@ -371,7 +371,7 @@ function show_banedagbok_courts()
 		cache: false
 	}).done(function (body)
 	{
-		if (!body || body.status !== 'ok' || !$.isArray(body.courts))
+		if (!body || body.status !== 'ok' || !Array.isArray(body.courts))
 		{
 			return;
 		}

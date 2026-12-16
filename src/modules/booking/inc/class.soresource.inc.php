@@ -271,6 +271,21 @@ class booking_soresource extends booking_socommon
 	}
 
 	/**
+	 * An empty Banedagbok court name is stored as NULL (every court). socommon::update() turns every value into a
+	 * trimmed string before it is marshalled, so the NULL preValidate sets would otherwise be written as '', which
+	 * bb_resource_banedagbok_court_name_check refuses: every save of a resource without a court would fail.
+	 * Every other field is marshalled as before.
+	 */
+	public function marshal_field_value($field, $value)
+	{
+		if ($field === 'banedagbok_court_name' && ($value === null || (is_string($value) && trim($value) === '')))
+		{
+			return $this->db_null;
+		}
+		return parent::marshal_field_value($field, $value);
+	}
+
+	/**
 	 * True for a positive integer, or its decimal text without sign or leading zero,
 	 * that fits a PostgreSQL int4.
 	 */

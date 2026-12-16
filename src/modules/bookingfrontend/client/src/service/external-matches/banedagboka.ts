@@ -57,7 +57,7 @@ export interface BanedagbokaMatch {
 	startMillis: number;
 	home_team: string;
 	away_team: string;
-	/** The team name as the upstream gives it, set only when `home_team` was shortened (NIF's class suffix). */
+	/** The team name as the upstream gives it, set only when `home_team` differs from it (NIF's class suffix). */
 	home_team_full?: string;
 	away_team_full?: string;
 	tournament: string;

@@ -11,7 +11,7 @@ import http from 'node:http';
 import {readFileSync} from 'node:fs';
 import {
 	parseHhmm,
-	stripNifClassCode,
+	nifTeamDisplayName,
 	parseNifMatchRow,
 	parseVenueResponse,
 	buildVenueMatchesUrl,
@@ -178,45 +178,47 @@ describe('parseNifMatchRow: the output is the same allow-list as handball.no', (
 	});
 });
 
-describe('stripNifClassCode: the class code NIF adds to a team name goes, the team number stays', () => {
+describe('nifTeamDisplayName: the « - » before NIF\'s class suffix goes, the class code and the team number stay', () => {
 	// Each measured class code (venue 33848, 2026-12-16), and team names with a number of their own.
 	for (const [name, expected] of [
-		['Gøy HK 7 - KSr 7', 'Gøy HK 7'], ['Os 3 - KS- 3', 'Os 3'], ['Eidsvåg Idrettslag - MSr 1', 'Eidsvåg Idrettslag 1'],
-		['Tertnes - MS- 1', 'Tertnes 1'], ['Askøy - G07 3', 'Askøy 3'], ['Søreide 2 - G08 2', 'Søreide 2'],
-		['Åsane - G09 1', 'Åsane 1'], ['Sædalen - J08 2', 'Sædalen 2'], ['Eidsvåg - J11 1', 'Eidsvåg 1'], ['Bønes - J12 1', 'Bønes 1'],
-		['Bjarg IL - J20 2', 'Bjarg IL 2'], ['Viking TIF 4 - MSr 4', 'Viking TIF 4'], ['Lag - G09 12', 'Lag 12'],
+		['Gøy HK 7 - KSr 7', 'Gøy HK 7 KSr 7'], ['Os 3 - KS- 3', 'Os 3 KS- 3'], ['Eidsvåg Idrettslag - MSr 1', 'Eidsvåg Idrettslag MSr 1'],
+		['Tertnes - MS- 1', 'Tertnes MS- 1'], ['Askøy - G07 3', 'Askøy G07 3'], ['Søreide 2 - G08 2', 'Søreide 2 G08 2'],
+		['Åsane - G09 1', 'Åsane G09 1'], ['Sædalen - J08 2', 'Sædalen J08 2'], ['Eidsvåg - J11 1', 'Eidsvåg J11 1'],
+		['Bønes - J12 1', 'Bønes J12 1'], ['Askøy 2 - J13 5', 'Askøy 2 J13 5'], ['Bjarg IL - J20 2', 'Bjarg IL J20 2'],
+		['Viking TIF 4 - MSr 4', 'Viking TIF 4 MSr 4'], ['Lag - G09 12', 'Lag G09 12'],
 	]) {
-		test(`${name} → ${expected}`, () => assert.equal(stripNifClassCode(name), expected));
+		test(`${name} → ${expected}`, () => assert.equal(nifTeamDisplayName(name), expected));
 	}
 	test('one club\'s teams 1, 2 and 3 of a class stay apart', () => {
-		const shown = ['Bergensdalen Idrettslag - J08 1', 'Bergensdalen Idrettslag - J08 2', 'Bergensdalen Idrettslag - J08 3'].map(stripNifClassCode);
-		assert.deepEqual(shown, ['Bergensdalen Idrettslag 1', 'Bergensdalen Idrettslag 2', 'Bergensdalen Idrettslag 3']);
+		const shown = ['Bergensdalen Idrettslag - J08 1', 'Bergensdalen Idrettslag - J08 2', 'Bergensdalen Idrettslag - J08 3'].map(nifTeamDisplayName);
+		assert.deepEqual(shown, ['Bergensdalen Idrettslag J08 1', 'Bergensdalen Idrettslag J08 2', 'Bergensdalen Idrettslag J08 3']);
 	});
-	// A club part that ends in a number of its own keeps only that number. Where it differs from the team number,
-	// two teams can share a name: the one such pair measured at venue 33848 is below; the tooltip has the full names.
-	test('a club part with a number of its own keeps only that number', () => {
-		assert.equal(stripNifClassCode('Askøy 2 - J13 5'), 'Askøy 2');
-		assert.equal(stripNifClassCode('Bjarg 2 - G07 3'), 'Bjarg 2');
-		assert.equal(stripNifClassCode('Bjarg - G07 2'), 'Bjarg 2');
+	test('one club\'s team 1 in two classes stays apart: G08 1 is not J08 1', () => {
+		assert.equal(nifTeamDisplayName('Bergensdalen Idrettslag - G08 1'), 'Bergensdalen Idrettslag G08 1');
+		assert.equal(nifTeamDisplayName('Bergensdalen Idrettslag - J08 1'), 'Bergensdalen Idrettslag J08 1');
+	});
+	test('a club part with a number of its own keeps the team number too: Bjarg 2 (team 3) is not Bjarg (team 2)', () => {
+		assert.equal(nifTeamDisplayName('Bjarg 2 - G07 3'), 'Bjarg 2 G07 3');
+		assert.equal(nifTeamDisplayName('Bjarg - G07 2'), 'Bjarg G07 2');
 	});
 	// A name with « - » of its own, or a suffix of another shape or in another place, is left as it is.
 	for (const name of [
 		'A - B IL', 'Gøy - HK', 'Lag - G09 1 Rød', 'Lag - G09 1 - Rød', 'Lag - G091', 'Lag - g09 1', 'Lag -G09 1', 'Lag - G9 1',
 		'Lag - G09 100', 'Lag - X09 1', 'Lag - KS 1', 'Lag - KSx 1', 'Lag - Mini 1', '- G09 1', ' - G09 1', 'Heim',
 	]) {
-		test(`${name} is kept`, () => assert.equal(stripNifClassCode(name), name));
+		test(`${name} is kept`, () => assert.equal(nifTeamDisplayName(name), name));
 	}
-	test('only the last suffix goes: a name that already ends in one keeps the first', () => {
-		assert.equal(stripNifClassCode('Lag - G09 1 - G09 2'), 'Lag - G09 1');
-		assert.equal(stripNifClassCode('A - B IL - G09 2'), 'A - B IL 2');
+	test('only the last suffix loses its « - »: a name that already ends in one keeps the first as it is', () => {
+		assert.equal(nifTeamDisplayName('Lag - G09 1 - G09 2'), 'Lag - G09 1 G09 2');
+		assert.equal(nifTeamDisplayName('A - B IL - G09 2'), 'A - B IL G09 2');
 	});
 });
 
 describe('parseNifMatchRow: the team names', () => {
-	test('lose the class code, keep the team number, and keep the name NIF gives as the full name', () => {
+	test('lose the « - » before the class suffix, and keep the name NIF gives as the full name', () => {
 		const m = parseNifMatchRow(row({hometeam: 'Gøy HK 7 - KSr 7', awayteam: 'Vadmyra - KSr 1'}));
-		assert.equal(m.home_team, 'Gøy HK 7');
-		assert.equal(m.away_team, 'Vadmyra 1');
+		assert.equal(m.home_team, 'Gøy HK 7 KSr 7');
+		assert.equal(m.away_team, 'Vadmyra KSr 1');
 		assert.equal(m.home_team_full, 'Gøy HK 7 - KSr 7');
 		assert.equal(m.away_team_full, 'Vadmyra - KSr 1');
 	});
@@ -224,11 +226,11 @@ describe('parseNifMatchRow: the team names', () => {
 		const m = parseNifMatchRow(row({hometeam: 'A - B IL', awayteam: 'Åsane 2 - G09 2'}));
 		assert.equal(m.home_team, 'A - B IL');
 		assert.equal('home_team_full' in m, false);
-		assert.equal(m.away_team, 'Åsane 2');
+		assert.equal(m.away_team, 'Åsane 2 G09 2');
 		assert.equal(m.away_team_full, 'Åsane 2 - G09 2');
 	});
 	test('the suffix is read after the whitespace is collapsed', () => {
-		assert.equal(parseNifMatchRow(row({hometeam: ' Gøy HK 7  -  KSr\t7 '})).home_team, 'Gøy HK 7');
+		assert.equal(parseNifMatchRow(row({hometeam: ' Gøy HK 7  -  KSr\t7 '})).home_team, 'Gøy HK 7 KSr 7');
 	});
 	test('the allow-list grows by the two full names only', () => {
 		const m = parseNifMatchRow(row({hometeam: 'Gøy HK 7 - KSr 7', awayteam: 'Vadmyra - KSr 1'}));

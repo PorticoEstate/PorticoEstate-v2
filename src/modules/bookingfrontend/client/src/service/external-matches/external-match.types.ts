@@ -31,7 +31,7 @@ export interface IExternalMatchDTO {
 	to_: string;
 	home_team: string;
 	away_team: string;
-	/** The team name as the upstream gives it, sent only when `home_team` is shortened (NIF's class suffix). */
+	/** The team name as the upstream gives it, sent only when `home_team` differs from it (NIF's class suffix). */
 	home_team_full?: string;
 	away_team_full?: string;
 	tournament: string;
@@ -54,7 +54,7 @@ export interface IExternalMatch {
 	to_: string;
 	home_team: string;
 	away_team: string;
-	/** The full team name for the tooltip, when the tile's name is shortened. */
+	/** The full team name for the tooltip, when the tile's name differs from it. */
 	home_team_full?: string;
 	away_team_full?: string;
 	tournament: string;

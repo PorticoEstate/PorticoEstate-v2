@@ -20,8 +20,9 @@ interface EventContentExternalMatchProps {
  * what fits; the source label takes the organizer's line, and the shortest tiles show the teams instead of the time
  * (see canvas-render/eventTypeComponents.ts). The list views show it as a row, as they show every event.
  * The tooltip names the tournament and the source, and in the time grid the match and its time first: a short tile
- * does not show the time, and a match has no popper. Where the source's team names were shortened (NIF's class
- * suffix, «Gøy HK 7 - KSr 7»), the tooltip gives them in full. There is no link and nothing to click.
+ * does not show the time, and a match has no popper. Where the shown team names differ from the source's (NIF's
+ * «Gøy HK 7 - KSr 7» is shown as «Gøy HK 7 KSr 7»), the tooltip gives them as the source writes them. There is no
+ * link and nothing to click.
  */
 const EventContentExternalMatch: FC<EventContentExternalMatchProps> = ({eventInfo, list = false}) => {
 	const t = useTrans();

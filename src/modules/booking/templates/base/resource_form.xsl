@@ -305,6 +305,23 @@
 					</div>
 				</div>
 
+				<div class="pure-control-group">
+					<label for="field_banedagbok_court_name">
+						<xsl:value-of select="php:function('lang', 'banedagbok_court_name')"/>
+					</label>
+					<input type="text" maxlength="200" autocomplete="off" id="field_banedagbok_court_name" name="banedagbok_court_name" value="{resource/banedagbok_court_name}" class="pure-input-3-4" aria-describedby="field_banedagbok_court_name_help">
+						<xsl:attribute name="data-courts-known">
+							<xsl:value-of select="php:function('lang', 'banedagbok_court_names_known')"/>
+						</xsl:attribute>
+						<xsl:attribute name="data-courts-none">
+							<xsl:value-of select="php:function('lang', 'banedagbok_court_names_none')"/>
+						</xsl:attribute>
+					</input>
+					<div id="field_banedagbok_court_name_help" class="pure-form-message-inline">
+						<xsl:value-of select="php:function('lang', 'banedagbok_court_name_help')"/>
+					</div>
+				</div>
+
 				<div id="capacity_form">
 					<xsl:if test="new_form or resource/rescategory_capacity != 1">
 						<xsl:attribute name="style">

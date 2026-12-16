@@ -28,10 +28,11 @@ describe('selectBanedagbokaSource', () => {
 const deps = (client, overrides = {}) => ({
 	disabled: false,
 	parseQuery: () => ({buildingId: 10, weeks: ['2030-01-07', '2030-01-14']}),
-	linkedVenues: async () => new Map([[33848, [638]]]),
+	linkedVenues: async () => new Map([[33848, [{id: 638, court: null}]]]),
 	upstreamOrigin: () => 'unconfigured:',
 	client,
 	warn: () => assert.fail('the handler must not warn per request'),
+	courtFilterStates: new Map(),
 	...overrides,
 });
 
@@ -47,7 +48,7 @@ describe('a source that cannot run, through the route handler', () => {
 		assert.equal(answer.body.status, 'ok');
 	});
 	test('nif without credentials resolves to an error, not a config', () => {
-		const result = resolveNifConfig({NODE_ENV: 'production'});
+		const result = resolveNifConfig({}, 'production');
 		assert.deepEqual(Object.keys(result), ['error']);
 	});
 });
@@ -78,5 +79,27 @@ describe('the NIF client through the route handler', () => {
 		}}});
 		assert.ok(!JSON.stringify(answer).includes('Kari'));
 		assert.ok(!JSON.stringify(answer).includes('tok"'));
+	});
+
+	test('the short team names with the full ones beside them, and each resource\'s court', async () => {
+		const fetchImpl = async () => new Response(JSON.stringify([
+			{matchId: 7, hometeam: 'Gøy HK 7 - KSr 7', awayteam: 'Vadmyra - KSr 1', matchDate: '2030-01-08T00:00:00', matchStartTime: 1800, matchEndTime: 1930, tournamentName: 'Serie', activityAreaName: 'Eidsvåghallen'},
+			{matchId: 8, hometeam: 'A - B IL', awayteam: 'Åsane - G09 1', matchDate: '2030-01-09T00:00:00', matchStartTime: 900, matchEndTime: 940, tournamentName: 'Cup', activityAreaName: 'Eidsvåghallen - Mini 1'},
+		]), {status: 200});
+		const client = createNifVenueMatchesClient({
+			path: '/api/v1/venues/ScheduledMatches',
+			fetchImpl,
+			log: () => {},
+			tokens: {getToken: async () => 'tok', invalidate: () => {}},
+		});
+		const answer = await answerExternalMatches(deps(client, {
+			parseQuery: () => ({buildingId: 10, weeks: ['2030-01-07']}),
+			linkedVenues: async () => new Map([[33848, [{id: 638, court: 'eidsvåghallen'}, {id: 824, court: null}]]]),
+			upstreamOrigin: () => 'https://data.nif.no',
+		}));
+		assert.deepEqual(answer.body.weeks['2030-01-07'].map(m => [m.id, m.resource_ids, m.home_team, m.home_team_full, m.away_team, m.away_team_full]), [
+			['bdb-7', [638, 824], 'Gøy HK 7', 'Gøy HK 7 - KSr 7', 'Vadmyra', 'Vadmyra - KSr 1'],
+			['bdb-8', [824], 'A - B IL', undefined, 'Åsane', 'Åsane - G09 1'],
+		]);
 	});
 });

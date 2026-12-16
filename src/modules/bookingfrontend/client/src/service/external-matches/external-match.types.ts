@@ -31,6 +31,9 @@ export interface IExternalMatchDTO {
 	to_: string;
 	home_team: string;
 	away_team: string;
+	/** The team name as the upstream gives it, sent only when `home_team` is shortened (NIF's class suffix). */
+	home_team_full?: string;
+	away_team_full?: string;
 	tournament: string;
 	place_name: string;
 }
@@ -51,6 +54,22 @@ export interface IExternalMatch {
 	to_: string;
 	home_team: string;
 	away_team: string;
+	/** The full team name for the tooltip, when the tile's name is shortened. */
+	home_team_full?: string;
+	away_team_full?: string;
 	tournament: string;
 	resources: { id: number; name: string }[];
+}
+
+/**
+ * GET api/external-matches/courts?resource_id=<id>: the court names the server holds in memory for the venue the
+ * resource is linked to, for the admin's court hint. Read from memory only, never fetched for it.
+ * - ok: `courts` lists what is held, possibly nothing yet
+ * - unlinked: the resource is not linked to a venue
+ * - unavailable: the resource could not be read
+ * - disabled: the installation's kill switch is on
+ */
+export interface IExternalMatchCourtsResponse {
+	status: 'ok' | 'unlinked' | 'unavailable' | 'disabled';
+	courts: string[];
 }

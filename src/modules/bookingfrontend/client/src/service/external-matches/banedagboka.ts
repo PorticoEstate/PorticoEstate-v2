@@ -57,7 +57,11 @@ export interface BanedagbokaMatch {
 	startMillis: number;
 	home_team: string;
 	away_team: string;
+	/** The team name as the upstream gives it, set only when `home_team` was shortened (NIF's class suffix). */
+	home_team_full?: string;
+	away_team_full?: string;
 	tournament: string;
+	/** The court the match is played on (handball.no `placeName`, NIF `activityAreaName`); '' when not given. */
 	place_name: string;
 }
 
@@ -269,6 +273,11 @@ export interface BanedagbokaClient {
 	getWeek(origin: string, venueUnitId: number, monday: string): Promise<WeekResult>;
 	/** The venue × week successes held in memory. */
 	cacheSize(): number;
+	/**
+	 * The distinct court names (non-empty `place_name`) in what is held in memory for the venue, fresh or last
+	 * good; [] when nothing is held. Never calls the upstream: it is for the admin's court hint.
+	 */
+	knownCourts(origin: string, venueUnitId: number): string[];
 }
 
 /** A venue's breaker while it is failing; no entry means the venue calls the upstream normally. */
@@ -480,6 +489,22 @@ export function createBanedagbokaClient(options: BanedagbokaClientOptions = {}):
 		},
 		cacheSize() {
 			return successes.size;
+		},
+		knownCourts(origin, venueUnitId) {
+			const prefix = `${origin}|bdb:${venueUnitId}:`;
+			const at = now();
+			const courts = new Set<string>();
+			successes.forEach((entry, key) => {
+				if (!key.startsWith(prefix) || at - entry.at >= lastGoodMaxAgeMs) {
+					return;
+				}
+				for (const match of entry.matches) {
+					if (match.place_name !== '') {
+						courts.add(match.place_name);
+					}
+				}
+			});
+			return [...courts];
 		},
 	};
 }

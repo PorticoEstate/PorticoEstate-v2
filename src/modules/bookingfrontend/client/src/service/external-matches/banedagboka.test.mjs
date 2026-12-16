@@ -624,3 +624,32 @@ describe('breakerCooldownMs', () => {
 		test(`${failures} failures → ${ms} ms`, () => assert.equal(breakerCooldownMs(failures), ms));
 	}
 });
+
+describe('knownCourts: the admin hint reads memory only', () => {
+	const ORIGIN = 'http://stub.invalid';
+	const rows = [row(), row({matchId: 2, placeName: 'Eidsvåghallen - Mini 1'}), row({matchId: 3, placeName: 'Eidsvåghallen - Mini 1'}), row({matchId: 4, placeName: ' '})];
+
+	test('nothing held: no names and no upstream call; held: the distinct non-empty courts of that venue only', async () => {
+		let clock = 1_000_000;
+		let fetches = 0;
+		const client = createBanedagbokaClient({
+			now: () => clock,
+			log: () => {},
+			fetchImpl: async () => (fetches++, new Response(JSON.stringify({matches: rows}))),
+		});
+		assert.deepEqual(client.knownCourts(ORIGIN, 33848), []);
+		assert.equal(fetches, 0);
+
+		await client.getWeek(ORIGIN, 33848, '2026-11-30');
+		assert.equal(fetches, 1);
+		assert.deepEqual(client.knownCourts(ORIGIN, 33848), ['Eidsvåghallen', 'Eidsvåghallen - Mini 1']);
+		assert.deepEqual(client.knownCourts(ORIGIN, 338480), [], 'not a prefix of another venue id');
+		assert.deepEqual(client.knownCourts(ORIGIN, 3384), []);
+		assert.deepEqual(client.knownCourts('http://other.invalid', 33848), []);
+		assert.equal(fetches, 1, 'knownCourts never calls the upstream');
+
+		clock += LAST_GOOD_MAX_AGE_MS;
+		assert.deepEqual(client.knownCourts(ORIGIN, 33848), [], 'past the last-good age');
+		assert.equal(fetches, 1);
+	});
+});

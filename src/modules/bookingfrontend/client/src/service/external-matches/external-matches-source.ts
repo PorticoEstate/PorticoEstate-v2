@@ -22,7 +22,8 @@ export function selectBanedagbokaSource(raw: string | undefined): BanedagbokaSou
 	return value === 'nif' ? 'nif' : null;
 }
 
-/** For a source that cannot run: every venue × week is unavailable, and nothing is called. */
-export const unavailableClient: Pick<BanedagbokaClient, 'getWeek'> = {
+/** For a source that cannot run: every venue × week is unavailable, no court is known, and nothing is called. */
+export const unavailableClient: Pick<BanedagbokaClient, 'getWeek' | 'knownCourts'> = {
 	getWeek: () => Promise.resolve({state: 'unavailable'}),
+	knownCourts: () => [],
 };

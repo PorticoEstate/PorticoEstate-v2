@@ -135,6 +135,21 @@
 						</xsl:otherwise>
 					</xsl:choose>
 				</div>
+				<xsl:if test="normalize-space(resource/banedagbok_venue_unit_id) != ''">
+					<div class="pure-control-group">
+						<label>
+							<xsl:value-of select="php:function('lang', 'banedagbok_court_name')"/>
+						</label>
+						<xsl:choose>
+							<xsl:when test="normalize-space(resource/banedagbok_court_name) != ''">
+								<xsl:value-of select="resource/banedagbok_court_name"/>
+							</xsl:when>
+							<xsl:otherwise>
+								<xsl:value-of select="php:function('lang', 'banedagbok_court_name_all')"/>
+							</xsl:otherwise>
+						</xsl:choose>
+					</div>
+				</xsl:if>
 
 				<div class="pure-control-group custom-container">
 					<label>

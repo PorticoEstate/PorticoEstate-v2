@@ -46,6 +46,7 @@ class booking_soresource extends booking_socommon
 				'cancellation_deadline_unit' => array('type' => 'string', 'required' => false),
 				'deny_application_if_booked' => array('type' => 'int', 'required' => false),
 				'banedagbok_venue_unit_id' => array('type' => 'int', 'required' => false),
+				'banedagbok_court_name' => array('type' => 'string', 'required' => false),
 				'building_id' => array(
 					'type' => 'int',
 					'query' => true,
@@ -220,6 +221,17 @@ class booking_soresource extends booking_socommon
 				$entity['banedagbok_venue_unit_id'] = null;
 			}
 		}
+		if (array_key_exists('banedagbok_court_name', $entity) && is_string($entity['banedagbok_court_name']))
+		{
+			/**
+			 * The Banedagbok court name (part of GH issue 1583) is compared with Banedagboka's own text, so it is
+			 * stored as plain text: the form's string sanitising turns «(», «;», «&» and quotes into entities, which
+			 * are decoded here. Whitespace is collapsed and trimmed; an empty field means every court: NULL.
+			 */
+			$court = html_entity_decode($entity['banedagbok_court_name'], ENT_QUOTES | ENT_HTML5, 'UTF-8');
+			$court = trim(preg_replace('/\s+/u', ' ', $court) ?? '');
+			$entity['banedagbok_court_name'] = $court === '' ? null : $court;
+		}
 	}
 
 	function doValidate($entity, booking_errorstack $errors)
@@ -248,6 +260,13 @@ class booking_soresource extends booking_socommon
 		if ($venueUnitId !== null && !self::is_positive_int4($venueUnitId))
 		{
 			$errors['banedagbok_venue_unit_id'] = lang('banedagbok_venue_unit_id_invalid');
+		}
+
+		/** The Banedagbok court name fits bb_resource.banedagbok_court_name, varchar(200). */
+		$courtName = $entity['banedagbok_court_name'] ?? null;
+		if ($courtName !== null && (!is_string($courtName) || mb_strlen($courtName, 'UTF-8') > 200))
+		{
+			$errors['banedagbok_court_name'] = lang('banedagbok_court_name_invalid');
 		}
 	}
 

@@ -81,6 +81,14 @@ const MAX_SCOPE_CHARS = 1_024;
 const SCOPE = /^[\x21\x23-\x5B\x5D-\x7E]+( [\x21\x23-\x5B\x5D-\x7E]+)*$/;
 /** `2024-01-13T00:00:00`: a naive local date; only the date part is used. */
 const MATCH_DATE = /^(\d{4})-(\d{2})-(\d{2})(?:T|$)/;
+/**
+ * The class suffix NIF ends a team name with, « - <class> <team number>»: «Gøy HK 7 - KSr 7», «Åsane - G09 1».
+ * Measured at venue 33848 on 2026-12-16 (142 rows, 284 team names, every one of them ending in it): the age
+ * classes G07, G08, G09, J08, J11, J12, J13 and J20 (gender letter and two digits) and the senior classes KSr,
+ * KS-, MSr and MS-. Anchored at the end and limited to those two shapes, so a club name with « - » in it is
+ * never cut, and a class of another shape is left on the name rather than guessed at.
+ */
+const NIF_CLASS_SUFFIX = / - (?:[GJ]\d{2}|[KM]S[r-]) \d{1,2}$/;
 
 export class NifUpstreamError extends Error {
 	reason: string;
@@ -125,10 +133,22 @@ export function parseHhmm(value: unknown): { hour: number; minute: number } | nu
 }
 
 /**
+ * A NIF team name without its class suffix («Gøy HK 7 - KSr 7» → «Gøy HK 7»); any other name as it is.
+ * `name` is already collapsed and trimmed (see text()).
+ */
+export function stripNifClassSuffix(name: string): string {
+	const stripped = name.replace(NIF_CLASS_SUFFIX, '');
+	return stripped === '' ? name : stripped;
+}
+
+/**
  * One NIF row → a match, or null when anything needed is missing or unreadable. The times are naive Oslo
  * wall-clock values: the date comes from `matchDate`, start and end from the HHMM `matchStartTime` and
  * `matchEndTime`, and an end before the start means the match ends after midnight. A row without an end
  * time is unreadable, as with handball.no. `activityAreaName` (the court) is the place.
+ *
+ * The team names lose their class suffix; the name as NIF gives it is kept as `home_team_full` /
+ * `away_team_full` when it differs, for the tooltip.
  */
 export function parseNifMatchRow(row: unknown): BanedagbokaMatch | null {
 	if (!row || typeof row !== 'object') {
@@ -159,13 +179,17 @@ export function parseNifMatchRow(row: unknown): BanedagbokaMatch | null {
 		return null;
 	}
 
+	const homeShort = stripNifClassSuffix(home);
+	const awayShort = stripNifClassSuffix(away);
 	return {
 		matchId,
 		from_: start.toISO({suppressMilliseconds: true})!,
 		to_: end.toISO({suppressMilliseconds: true})!,
 		startMillis: start.toMillis(),
-		home_team: home,
-		away_team: away,
+		home_team: homeShort,
+		away_team: awayShort,
+		...(homeShort !== home ? {home_team_full: home} : {}),
+		...(awayShort !== away ? {away_team_full: away} : {}),
 		tournament: text(r.tournamentName) ?? '',
 		place_name: text(r.activityAreaName) ?? '',
 	};
@@ -209,7 +233,7 @@ export function buildVenueMatchesUrl(origin: string, path: string, venueUnitId: 
 }
 
 export interface NifConfig {
-	/** One of NIF_ENVIRONMENTS' data hosts, or the test seam's stub when NODE_ENV is development or test. */
+	/** One of NIF_ENVIRONMENTS' data hosts, or the test seam's stub when the build's NODE_ENV is development or test. */
 	dataOrigin: string;
 	tokenUrl: string;
 	path: string;
@@ -219,9 +243,13 @@ export interface NifConfig {
 	ttlMs: number;
 }
 
-/** The variables resolveNifConfig reads; the route passes process.env. */
+/**
+ * The variables resolveNifConfig reads at run time; the route passes process.env, so any other variable may be
+ * present. NODE_ENV is deliberately not read from here, even when present: it is resolveNifConfig's own argument
+ * (see there).
+ */
 export interface NifEnv {
-	NODE_ENV?: string;
+	[name: string]: string | undefined;
 	NIF_CLIENT_ID?: string;
 	NIF_CLIENT_SECRET?: string;
 	NIF_SCOPE?: string;
@@ -243,11 +271,15 @@ function credential(value: string | undefined): string | null {
  * - NIF_DATA_BASE_URL may only be one of NIF_ENVIRONMENTS' hosts (default https://data.nif.no), and the token
  *   endpoint is the one that belongs to it: the client secret is never sent anywhere else.
  * - EXTERNAL_MATCHES_TEST_UPSTREAM_ORIGIN points both at a stub (data at its origin, the token at
- *   <origin>/connect/token), honoured only when NODE_ENV is `development` or `test`, as for handball.no. Any
- *   other NODE_ENV, unset included, counts as production: a server started without one never sends the client
+ *   <origin>/connect/token), honoured only when `nodeEnv` is `development` or `test`, as for handball.no. Any
+ *   other value, unset included, counts as production: a server started without one never sends the client
  *   secret to a stub.
+ * - `nodeEnv` is the route's literal `process.env.NODE_ENV`, which Next replaces with the build's value when it
+ *   compiles the route, exactly as for handball.no (resolveUpstreamOrigin). A production build therefore ignores
+ *   the seam whatever launches it: `next start` keeps a NODE_ENV=development exported at run time, and the
+ *   standalone server.js forces production, but neither reaches this decision. Never pass `env.NODE_ENV` here.
  */
-export function resolveNifConfig(env: NifEnv): { config: NifConfig } | { error: string } {
+export function resolveNifConfig(env: NifEnv, nodeEnv: string | undefined): { config: NifConfig } | { error: string } {
 	const clientId = credential(env.NIF_CLIENT_ID);
 	if (clientId === null) {
 		return {error: 'NIF_CLIENT_ID is missing or not usable'};
@@ -276,7 +308,7 @@ export function resolveNifConfig(env: NifEnv): { config: NifConfig } | { error: 
 		return {error: `NIF_DATA_BASE_URL is not one of ${[...NIF_ENVIRONMENTS.keys()].join(', ')}`};
 	}
 	const override = env.EXTERNAL_MATCHES_TEST_UPSTREAM_ORIGIN;
-	if ((env.NODE_ENV === 'development' || env.NODE_ENV === 'test') && override) {
+	if ((nodeEnv === 'development' || nodeEnv === 'test') && override) {
 		let stub: URL | null;
 		try {
 			stub = new URL(override);
@@ -654,6 +686,13 @@ export function createNifVenueMatchesClient(options: NifVenueMatchesClientOption
 		},
 		cacheSize() {
 			return successes.size;
+		},
+		knownCourts(origin, venueUnitId) {
+			const entry = successes.get(`${origin}|nif:${venueUnitId}`);
+			if (!entry || now() - entry.at >= lastGoodMaxAgeMs) {
+				return [];
+			}
+			return [...new Set(entry.matches.map(match => match.place_name).filter(name => name !== ''))];
 		},
 	};
 }

@@ -94,6 +94,8 @@ const CalendarWrapper: React.FC<CalendarWrapperProps> = ({
             to_: row.to_,
             home_team: row.home_team,
             away_team: row.away_team,
+            home_team_full: row.home_team_full,
+            away_team_full: row.away_team_full,
             tournament: row.tournament,
             resources: row.resource_ids.map(id => ({id, name: names.get(id) ?? ''})),
         }));

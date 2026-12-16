@@ -20,19 +20,21 @@ interface EventContentExternalMatchProps {
  * what fits; the source label takes the organizer's line, and the shortest tiles show the teams instead of the time
  * (see canvas-render/eventTypeComponents.ts). The list views show it as a row, as they show every event.
  * The tooltip names the tournament and the source, and in the time grid the match and its time first: a short tile
- * does not show the time, and a match has no popper. There is no link and nothing to click.
+ * does not show the time, and a match has no popper. Where the source's team names were shortened (NIF's class
+ * suffix, «Gøy HK 7 - KSr 7»), the tooltip gives them in full. There is no link and nothing to click.
  */
 const EventContentExternalMatch: FC<EventContentExternalMatchProps> = ({eventInfo, list = false}) => {
 	const t = useTrans();
 	const match = eventInfo.event.extendedProps.source;
 	const teams = `${match.home_team} – ${match.away_team}`;
+	const fullTeams = `${match.home_team_full ?? match.home_team} – ${match.away_team_full ?? match.away_team}`;
 	const time = `${formatTimeStamp(DateTime.fromISO(match.from_))} – ${formatTimeStamp(DateTime.fromISO(match.to_))}`;
 	const label = t('bookingfrontend.external_match_label');
 	const source = [match.tournament, t('bookingfrontend.external_match_source')].filter(Boolean).join(' · ');
 
 	if (list) {
 		return (
-			<Tooltip content={source}>
+			<Tooltip content={fullTeams !== teams ? `${fullTeams} · ${source}` : source}>
 				<div className={styles.listRow} tabIndex={0}>
 					<span className={styles.teams}>{teams}</span>
 					<span className={styles.time}>{time}</span>
@@ -44,7 +46,7 @@ const EventContentExternalMatch: FC<EventContentExternalMatchProps> = ({eventInf
 
 	// A canvas holds no text a screen reader can read, so the tile is an image named after the match.
 	return (
-		<Tooltip content={`${teams} · ${time} · ${source}`}>
+		<Tooltip content={`${fullTeams} · ${time} · ${source}`}>
 			<div
 				className={styles.tile}
 				tabIndex={0}

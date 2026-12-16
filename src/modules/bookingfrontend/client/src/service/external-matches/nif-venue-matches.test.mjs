@@ -8,8 +8,10 @@
 import {test, describe, before, after} from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import {readFileSync} from 'node:fs';
 import {
 	parseHhmm,
+	stripNifClassSuffix,
 	parseNifMatchRow,
 	parseVenueResponse,
 	buildVenueMatchesUrl,
@@ -63,7 +65,7 @@ const row = (overrides = {}) => ({
 	...overrides,
 });
 
-const env = (overrides = {}) => ({NIF_CLIENT_ID: CLIENT_ID, NIF_CLIENT_SECRET: CLIENT_SECRET, NODE_ENV: 'production', ...overrides});
+const env = (overrides = {}) => ({NIF_CLIENT_ID: CLIENT_ID, NIF_CLIENT_SECRET: CLIENT_SECRET, ...overrides});
 
 describe('parseHhmm', () => {
 	for (const [value, expected] of [[1420, {hour: 14, minute: 20}], [930, {hour: 9, minute: 30}], [0, {hour: 0, minute: 0}], [2359, {hour: 23, minute: 59}], ['1420', {hour: 14, minute: 20}], [' 45 ', {hour: 0, minute: 45}]]) {
@@ -176,6 +178,77 @@ describe('parseNifMatchRow: the output is the same allow-list as handball.no', (
 	});
 });
 
+describe('stripNifClassSuffix: the class suffix NIF adds to a team name', () => {
+	// Each measured class code (venue 33848, 2026-12-16), and team names with a number of their own.
+	for (const [name, expected] of [
+		['Gøy HK 7 - KSr 7', 'Gøy HK 7'], ['Os 3 - KS- 3', 'Os 3'], ['Eidsvåg Idrettslag - MSr 1', 'Eidsvåg Idrettslag'],
+		['Tertnes - MS- 1', 'Tertnes'], ['Askøy - G07 3', 'Askøy'], ['Bjarg 2 - G07 3', 'Bjarg 2'], ['Søreide 2 - G08 2', 'Søreide 2'],
+		['Åsane - G09 1', 'Åsane'], ['Sædalen - J08 1', 'Sædalen'], ['Eidsvåg - J11 1', 'Eidsvåg'], ['Bønes - J12 1', 'Bønes'],
+		['Askøy 2 - J13 5', 'Askøy 2'], ['Bjarg IL - J20 2', 'Bjarg IL'], ['Viking TIF 4 - MSr 4', 'Viking TIF 4'],
+	]) {
+		test(`${name} → ${expected}`, () => assert.equal(stripNifClassSuffix(name), expected));
+	}
+	// A name with « - » of its own, or a suffix of another shape or in another place, is left as it is.
+	for (const name of [
+		'A - B IL', 'Gøy - HK', 'Lag - G09 1 Rød', 'Lag - G09 1 - Rød', 'Lag - G091', 'Lag - g09 1', 'Lag -G09 1', 'Lag - G9 1',
+		'Lag - G09 100', 'Lag - X09 1', 'Lag - KS 1', 'Lag - KSx 1', 'Lag - Mini 1', '- G09 1', 'Heim',
+	]) {
+		test(`${name} is kept`, () => assert.equal(stripNifClassSuffix(name), name));
+	}
+	test('only the last suffix goes: a name that already ends in one keeps the first', () => {
+		assert.equal(stripNifClassSuffix('Lag - G09 1 - G09 2'), 'Lag - G09 1');
+	});
+});
+
+describe('parseNifMatchRow: the team names', () => {
+	test('lose the class suffix, and keep the name NIF gives as the full name', () => {
+		const m = parseNifMatchRow(row({hometeam: 'Gøy HK 7 - KSr 7', awayteam: 'Vadmyra - KSr 1'}));
+		assert.equal(m.home_team, 'Gøy HK 7');
+		assert.equal(m.away_team, 'Vadmyra');
+		assert.equal(m.home_team_full, 'Gøy HK 7 - KSr 7');
+		assert.equal(m.away_team_full, 'Vadmyra - KSr 1');
+	});
+	test('a name without a suffix has no full name, and the other side keeps its own', () => {
+		const m = parseNifMatchRow(row({hometeam: 'A - B IL', awayteam: 'Åsane 2 - G09 2'}));
+		assert.equal(m.home_team, 'A - B IL');
+		assert.equal('home_team_full' in m, false);
+		assert.equal(m.away_team, 'Åsane 2');
+		assert.equal(m.away_team_full, 'Åsane 2 - G09 2');
+	});
+	test('the suffix is read after the whitespace is collapsed', () => {
+		assert.equal(parseNifMatchRow(row({hometeam: ' Gøy HK 7  -  KSr\t7 '})).home_team, 'Gøy HK 7');
+	});
+	test('the allow-list grows by the two full names only', () => {
+		const m = parseNifMatchRow(row({hometeam: 'Gøy HK 7 - KSr 7', awayteam: 'Vadmyra - KSr 1'}));
+		assert.deepEqual(Object.keys(m).sort(), ['away_team', 'away_team_full', 'from_', 'home_team', 'home_team_full', 'matchId', 'place_name', 'startMillis', 'to_', 'tournament']);
+	});
+});
+
+describe('knownCourts (NIF): the admin hint reads memory only', () => {
+	test('nothing held: no names and no call; held: the venue answer\'s distinct non-empty courts', async () => {
+		let clock = Date.parse('2026-12-01T12:00:00Z');
+		let fetches = 0;
+		const body = [row(), row({matchId: 2, activityAreaName: 'Eidsvåghallen - Mini 1'}), row({matchId: 3, activityAreaName: null})];
+		const client = createNifVenueMatchesClient({
+			path: '/api/v1/venues/ScheduledMatches',
+			now: () => clock,
+			log: () => {},
+			tokens: {getToken: async () => 'tok', invalidate: () => {}},
+			fetchImpl: async () => (fetches++, new Response(JSON.stringify(body))),
+		});
+		const ORIGIN = 'https://data.nif.no';
+		assert.deepEqual(client.knownCourts(ORIGIN, 33848), []);
+		assert.equal(fetches, 0);
+		await client.getWeek(ORIGIN, 33848, '2026-11-30');
+		assert.equal(fetches, 1);
+		assert.deepEqual(client.knownCourts(ORIGIN, 33848), ['Eidsvåghallen - Kortbane', 'Eidsvåghallen - Mini 1']);
+		assert.deepEqual(client.knownCourts(ORIGIN, 40000), []);
+		assert.equal(fetches, 1, 'knownCourts never calls NIF');
+		clock += LAST_GOOD_MAX_AGE_MS;
+		assert.deepEqual(client.knownCourts(ORIGIN, 33848), [], 'past the last-good age');
+	});
+});
+
 describe('parseVenueResponse', () => {
 	const isSchema = e => e instanceof NifUpstreamError && e.reason === 'schema';
 	test('deduplicated by matchId and sorted by start', () => {
@@ -220,7 +293,7 @@ describe('buildVenueMatchesUrl', () => {
 
 describe('resolveNifConfig', () => {
 	test('the defaults: production data host, its token endpoint, the method page path and scope, 900 s', () => {
-		assert.deepEqual(resolveNifConfig(env()), {config: {
+		assert.deepEqual(resolveNifConfig(env(), 'production'), {config: {
 			dataOrigin: 'https://data.nif.no',
 			tokenUrl: 'https://id.nif.no/connect/token',
 			path: '/api/v1/venues/ScheduledMatches',
@@ -235,11 +308,11 @@ describe('resolveNifConfig', () => {
 
 	test('the staging host gets the staging token endpoint', () => {
 		for (const base of ['https://datadst.nif.no', 'https://datadst.nif.no/', ' https://datadst.nif.no ']) {
-			const {config} = resolveNifConfig(env({NIF_DATA_BASE_URL: base}));
+			const {config} = resolveNifConfig(env({NIF_DATA_BASE_URL: base}), 'production');
 			assert.equal(config.dataOrigin, 'https://datadst.nif.no');
 			assert.equal(config.tokenUrl, 'https://iddst.nif.no/connect/token');
 		}
-		assert.equal(resolveNifConfig(env({NIF_DATA_BASE_URL: 'https://data.nif.no/'})).config.tokenUrl, 'https://id.nif.no/connect/token');
+		assert.equal(resolveNifConfig(env({NIF_DATA_BASE_URL: 'https://data.nif.no/'}), 'production').config.tokenUrl, 'https://id.nif.no/connect/token');
 	});
 
 	test('the host allow-list has exactly the two NIF data hosts', () => {
@@ -252,7 +325,7 @@ describe('resolveNifConfig', () => {
 		'https://data.nif.no:443', '__proto__', 'constructor',
 	]) {
 		test(`NIF_DATA_BASE_URL ${base} is refused, and the error does not repeat it`, () => {
-			const result = resolveNifConfig(env({NIF_DATA_BASE_URL: base}));
+			const result = resolveNifConfig(env({NIF_DATA_BASE_URL: base}), 'production');
 			assert.match(result.error, /^NIF_DATA_BASE_URL is not one of https:\/\/data\.nif\.no, https:\/\/datadst\.nif\.no$/);
 		});
 	}
@@ -268,77 +341,96 @@ describe('resolveNifConfig', () => {
 			[{NIF_CLIENT_SECRET: 'x'.repeat(1025)}, /^NIF_CLIENT_SECRET /],
 		];
 		for (const [overrides, pattern] of cases) {
-			const result = resolveNifConfig(env(overrides));
+			const result = resolveNifConfig(env(overrides), 'production');
 			assert.match(result.error, pattern);
 			assert.ok(!result.error.includes(CLIENT_SECRET) && !result.error.includes(CLIENT_ID) && !result.error.includes('secret'));
 		}
 	});
 
 	test('credentials are trimmed', () => {
-		const {config} = resolveNifConfig(env({NIF_CLIENT_ID: ` ${CLIENT_ID}\n`, NIF_CLIENT_SECRET: `${CLIENT_SECRET} `}));
+		const {config} = resolveNifConfig(env({NIF_CLIENT_ID: ` ${CLIENT_ID}\n`, NIF_CLIENT_SECRET: `${CLIENT_SECRET} `}), 'production');
 		assert.equal(config.clientId, CLIENT_ID);
 		assert.equal(config.clientSecret, CLIENT_SECRET);
 	});
 
 	test('the path may be either documented path, and nothing else', () => {
 		assert.deepEqual(NIF_VENUE_MATCHES_PATHS, ['/api/v1/venues/ScheduledMatches', '/api/v1/venues/shceduledmatches/ByVenue']);
-		assert.equal(resolveNifConfig(env({NIF_VENUE_MATCHES_PATH: '/api/v1/venues/shceduledmatches/ByVenue'})).config.path, '/api/v1/venues/shceduledmatches/ByVenue');
+		assert.equal(resolveNifConfig(env({NIF_VENUE_MATCHES_PATH: '/api/v1/venues/shceduledmatches/ByVenue'}), 'production').config.path, '/api/v1/venues/shceduledmatches/ByVenue');
 		for (const path of ['/api/v1/ta/Match', 'https://evil.example/x', '/api/v1/venues/ScheduledMatches?x=1', '//evil.example/api']) {
-			assert.match(resolveNifConfig(env({NIF_VENUE_MATCHES_PATH: path})).error, /^NIF_VENUE_MATCHES_PATH is not one of /);
+			assert.match(resolveNifConfig(env({NIF_VENUE_MATCHES_PATH: path}), 'production').error, /^NIF_VENUE_MATCHES_PATH is not one of /);
 		}
 	});
 
 	test('the scope is configurable, and must be scope names', () => {
-		assert.equal(resolveNifConfig(env({NIF_SCOPE: 'data_venuematches_read'})).config.scope, 'data_venuematches_read');
-		assert.equal(resolveNifConfig(env({NIF_SCOPE: 'a b'})).config.scope, 'a b');
+		assert.equal(resolveNifConfig(env({NIF_SCOPE: 'data_venuematches_read'}), 'production').config.scope, 'data_venuematches_read');
+		assert.equal(resolveNifConfig(env({NIF_SCOPE: 'a b'}), 'production').config.scope, 'a b');
 		for (const scope of ['a"b', 'a\\b', 'a  b', 'a\nb', 'x'.repeat(1025)]) {
-			assert.match(resolveNifConfig(env({NIF_SCOPE: scope})).error, /^NIF_SCOPE /);
+			assert.match(resolveNifConfig(env({NIF_SCOPE: scope}), 'production').error, /^NIF_SCOPE /);
 		}
 	});
 
 	test('the TTL is whole seconds from 300 to 21600', () => {
-		assert.equal(resolveNifConfig(env({NIF_CACHE_TTL_S: '300'})).config.ttlMs, 300_000);
-		assert.equal(resolveNifConfig(env({NIF_CACHE_TTL_S: '21600'})).config.ttlMs, 21_600_000);
+		assert.equal(resolveNifConfig(env({NIF_CACHE_TTL_S: '300'}), 'production').config.ttlMs, 300_000);
+		assert.equal(resolveNifConfig(env({NIF_CACHE_TTL_S: '21600'}), 'production').config.ttlMs, 21_600_000);
 		for (const ttl of ['299', '21601', '900.5', '-900', 'abc', '1e3', '0']) {
-			assert.match(resolveNifConfig(env({NIF_CACHE_TTL_S: ttl})).error, /^NIF_CACHE_TTL_S /, ttl);
+			assert.match(resolveNifConfig(env({NIF_CACHE_TTL_S: ttl}), 'production').error, /^NIF_CACHE_TTL_S /, ttl);
 		}
 	});
 
-	test('under development or test the seam points data and token at a stub', () => {
+	const SEAM = 'http://127.0.0.1:1234';
+
+	test('under a development or test build the seam points data and token at a stub', () => {
 		for (const nodeEnv of ['development', 'test']) {
-			const {config} = resolveNifConfig(env({NODE_ENV: nodeEnv, EXTERNAL_MATCHES_TEST_UPSTREAM_ORIGIN: 'http://127.0.0.1:1234/x'}));
-			assert.equal(config.dataOrigin, 'http://127.0.0.1:1234', nodeEnv);
-			assert.equal(config.tokenUrl, 'http://127.0.0.1:1234/connect/token', nodeEnv);
+			const {config} = resolveNifConfig(env({EXTERNAL_MATCHES_TEST_UPSTREAM_ORIGIN: `${SEAM}/x`}), nodeEnv);
+			assert.equal(config.dataOrigin, SEAM, nodeEnv);
+			assert.equal(config.tokenUrl, `${SEAM}/connect/token`, nodeEnv);
 		}
 	});
 
-	test('production never honours the test seam', () => {
-		const {config} = resolveNifConfig(env({NODE_ENV: 'production', EXTERNAL_MATCHES_TEST_UPSTREAM_ORIGIN: 'http://127.0.0.1:1234'}));
+	test('a production build never honours the test seam', () => {
+		const {config} = resolveNifConfig(env({EXTERNAL_MATCHES_TEST_UPSTREAM_ORIGIN: SEAM}), 'production');
 		assert.equal(config.dataOrigin, 'https://data.nif.no');
 		assert.equal(config.tokenUrl, 'https://id.nif.no/connect/token');
 	});
 
 	test('an unset NODE_ENV counts as production: data and token stay on NIF\'s hosts', () => {
-		const unset = env({EXTERNAL_MATCHES_TEST_UPSTREAM_ORIGIN: 'http://127.0.0.1:1234'});
-		delete unset.NODE_ENV;
-		assert.equal('NODE_ENV' in unset, false);
-		const {config} = resolveNifConfig(unset);
+		const {config} = resolveNifConfig(env({EXTERNAL_MATCHES_TEST_UPSTREAM_ORIGIN: SEAM}), undefined);
 		assert.equal(config.dataOrigin, 'https://data.nif.no');
 		assert.equal(config.tokenUrl, 'https://id.nif.no/connect/token');
 	});
 
 	test('any NODE_ENV other than development or test counts as production', () => {
 		for (const nodeEnv of ['', 'staging', 'prod', 'Development', ' development']) {
-			const {config} = resolveNifConfig(env({NODE_ENV: nodeEnv, EXTERNAL_MATCHES_TEST_UPSTREAM_ORIGIN: 'http://127.0.0.1:1234'}));
+			const {config} = resolveNifConfig(env({EXTERNAL_MATCHES_TEST_UPSTREAM_ORIGIN: SEAM}), nodeEnv);
 			assert.equal(config.tokenUrl, 'https://id.nif.no/connect/token', JSON.stringify(nodeEnv));
 			assert.equal(config.dataOrigin, 'https://data.nif.no', JSON.stringify(nodeEnv));
 		}
 	});
 
+	// nif pre-enable item 5: the seam follows the build, never the launcher's environment. `next start` keeps a
+	// NODE_ENV=development exported at run time (fact 64519); the build's value comes in as the second argument.
+	test('a production build ignores the seam even when the run-time environment says development', () => {
+		const runtime = env({NODE_ENV: 'development', EXTERNAL_MATCHES_TEST_UPSTREAM_ORIGIN: SEAM});
+		const {config} = resolveNifConfig(runtime, 'production');
+		assert.equal(config.dataOrigin, 'https://data.nif.no');
+		assert.equal(config.tokenUrl, 'https://id.nif.no/connect/token');
+	});
+
+	test('a development build follows the seam even when the run-time environment says production', () => {
+		const runtime = env({NODE_ENV: 'production', EXTERNAL_MATCHES_TEST_UPSTREAM_ORIGIN: SEAM});
+		assert.equal(resolveNifConfig(runtime, 'development').config.dataOrigin, SEAM);
+	});
+
 	test('an unusable seam is an error, never a fall-through to NIF', () => {
 		for (const seam of ['not a url', 'file:///etc/passwd']) {
-			assert.match(resolveNifConfig(env({NODE_ENV: 'development', EXTERNAL_MATCHES_TEST_UPSTREAM_ORIGIN: seam})).error, /^EXTERNAL_MATCHES_TEST_UPSTREAM_ORIGIN /);
+			assert.match(resolveNifConfig(env({EXTERNAL_MATCHES_TEST_UPSTREAM_ORIGIN: seam}), 'development').error, /^EXTERNAL_MATCHES_TEST_UPSTREAM_ORIGIN /);
 		}
+	});
+
+	test('the route passes the build\'s NODE_ENV: the literal process.env.NODE_ENV that Next inlines', () => {
+		const source = readFileSync(new URL('./route-upstream.ts', import.meta.url), 'utf8');
+		const calls = [...source.matchAll(/resolveNifConfig\(([^)]*)\)/g)].map(m => m[1].replace(/\s+/g, ' ').trim());
+		assert.deepEqual(calls, ['process.env, process.env.NODE_ENV']);
 	});
 });
 
@@ -932,7 +1024,7 @@ describe('against a stub NIF', () => {
 
 	test('createNifClientFromConfig wires the token endpoint, path and TTL from the config', async () => {
 		reset();
-		const {config} = resolveNifConfig(env({NODE_ENV: 'development', EXTERNAL_MATCHES_TEST_UPSTREAM_ORIGIN: origin, NIF_CACHE_TTL_S: '600'}));
+		const {config} = resolveNifConfig(env({EXTERNAL_MATCHES_TEST_UPSTREAM_ORIGIN: origin, NIF_CACHE_TTL_S: '600'}), 'development');
 		const client = createNifClientFromConfig(config);
 		const answer = await client.getWeek(config.dataOrigin, 33848, '2030-01-07');
 		assert.deepEqual(answer, {state: 'ok', matches: []});

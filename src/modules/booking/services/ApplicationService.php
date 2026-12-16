@@ -2,6 +2,7 @@
 
 namespace App\modules\booking\services;
 
+use App\modules\booking\helpers\ApplicationHold;
 use App\modules\booking\models\Allocation;
 use App\modules\booking\repositories\ApplicationCommentElementRepository;
 use App\modules\booking\repositories\ApplicationRepository;
@@ -1003,6 +1004,72 @@ class ApplicationService
 			'season_info'    => $seasonInfo,
 			'recurring_data' => $recurringData,
 			'interval_weeks' => $intervalWeeks,
+		];
+	}
+
+	// ── Applications holding a date row's time ─────────────────────────
+
+	/**
+	 * What applications hold a date row's requested time on its resources, for the case officer: the same rule the
+	 * citizen's timeslot submit refuses on (ApplicationHold). Display only; it decides nothing.
+	 *
+	 *  - holds_slot: the row's own application holds the time against citizens' timeslot bookings: it is active,
+	 *    neither rejected nor cancelled, and one of its resources takes timeslot bookings. A citizen picking the time
+	 *    is then told the resource is already reserved, also while the row still reads «Ledig».
+	 *  - competing_applications: every other submitted application holding an overlapping time, with its applicant,
+	 *    status and time, one entry per application and date. Officers see applicants already; the show endpoint and
+	 *    the application list check no access per application or building (booking `run` only), so every entry is
+	 *    one the officer can open.
+	 *  - cart_holds: the times other sessions have picked in a cart and not submitted (NEWPARTIAL1). A cart line has
+	 *    no applicant yet; booking.soblock::delete_expired removes it 4 hours after it was created.
+	 *
+	 * @param array $app the row's bb_application row (status, active)
+	 * @param array $resources the application's resources (ApplicationRepository::fetchResources)
+	 * @return array{holds_slot: bool, competing_applications: array, cart_holds: array}
+	 */
+	public function slotApplicationHolds(array $app, array $resources, string $from, string $to): array
+	{
+		$appId = (int) $app['id'];
+		$resourceIds = array_map('intval', array_column($resources, 'id'));
+
+		$takesTimeslots = false;
+		foreach ($resources as $resource)
+		{
+			if ((int) ($resource['simple_booking'] ?? 0) === 1)
+			{
+				$takesTimeslots = true;
+			}
+		}
+
+		$competing = [];
+		$carts = [];
+		foreach ($this->repo->fetchApplicationHolds($resourceIds, $from, $to) as $row)
+		{
+			if ($row['id'] === $appId)
+			{
+				continue;
+			}
+			$key = $row['id'] . '|' . $row['from_'] . '|' . $row['to_'];
+			if ($row['status'] === ApplicationHold::STATUS_CART)
+			{
+				$carts[$key] = ['from_' => $row['from_'], 'to_' => $row['to_']];
+				continue;
+			}
+			$isOrganization = $row['customer_identifier_type'] === 'organization_number'
+				&& $row['customer_organization_name'] !== '';
+			$competing[$key] = [
+				'id'        => $row['id'],
+				'status'    => $row['status'],
+				'applicant' => $isOrganization ? $row['customer_organization_name'] : $row['contact_name'],
+				'from_'     => $row['from_'],
+				'to_'       => $row['to_'],
+			];
+		}
+
+		return [
+			'holds_slot'             => $takesTimeslots && ApplicationHold::isHolding((string) $app['status'], $app['active']),
+			'competing_applications' => array_values($competing),
+			'cart_holds'             => array_values($carts),
 		];
 	}
 

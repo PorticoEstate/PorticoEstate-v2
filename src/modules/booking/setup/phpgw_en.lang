@@ -1445,3 +1445,10 @@ infoscreen	booking	en	Infoscreen
 banedagbok_venue_unit_id	booking	en	Banedagbok venue ID (venueUnitId)
 banedagbok_venue_unit_id_help	booking	en	The number after venueUnitId= in the Banedagbok link. Leave it empty to unlink the resource.
 banedagbok_venue_unit_id_invalid	booking	en	The Banedagbok venue ID must be a positive whole number
+slot_free_one_other_application	booking	en	Free (1 other application for the same time)
+slot_free_other_applications	booking	en	Free (%1 other applications for the same time)
+slot_free_in_cart	booking	en	Free (being booked in a cart)
+slot_held_by	booking	en	Also held by:
+slot_in_cart	booking	en	Being booked in a cart (not submitted yet)
+slot_holds_time	booking	en	Holds the time
+slot_held_by_this_application	booking	en	Holds the time: until the application is rejected or cancelled, anyone who picks the same time in the calendar is told that the resource is already reserved.

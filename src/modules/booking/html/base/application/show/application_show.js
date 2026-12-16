@@ -149,6 +149,50 @@
 		}).join(', ');
 	}
 
+	// ── Applications holding a date row's time (display only) ──────────
+	// The dates API sends, per row, what else holds the requested time by the
+	// rule a citizen's timeslot submit refuses on: other submitted applications
+	// (competing_applications), other sessions' cart lines (cart_holds), and
+	// whether the row's own application holds it (holds_slot).
+
+	// "2027-01-02 15:00:00" (raw PG timestamp) → "02.01.2027, 15:00 – 03.01.2027, 12:00"
+	function holdPeriodText(h) {
+		function stamp(s) { return fmtDate(String(s || '').substring(0, 19).replace(' ', 'T')); }
+		return stamp(h.from_) + ' – ' + stamp(h.to_);
+	}
+
+	// The badge of a row with nothing of its own on it and no foreign collision.
+	// A bare «Ledig» only when nothing else holds the time either.
+	function freeTagHtml(d) {
+		var competing = d.competing_applications || [];
+		var carts = d.cart_holds || [];
+		if (!competing.length && !carts.length) {
+			return '<span class="booking-tag ds-tag" data-color="success">' + esc(lang('noCollision')) + '</span>';
+		}
+		var ids = {};
+		competing.forEach(function (c) { ids[c.id] = true; });
+		var count = Object.keys(ids).length;
+		var text = count === 1 ? lang('slotFreeOneOtherApplication')
+			: count > 1 ? lang('slotFreeOtherApplications').replace('%1', count)
+			: lang('slotFreeInCart');
+		return '<span class="booking-tag ds-tag" data-color="warning">' + esc(text) + '</span>';
+	}
+
+	// Who else holds the row's time, and why: each competing application with
+	// a link, its applicant, status and time; each cart line with its time.
+	function holdsListHtml(d) {
+		var items = (d.competing_applications || []).map(function (c) {
+			return '<li><a class="booking-link ds-link" href="/booking/view/applications/' + encodeURIComponent(c.id) + '">#' + esc(c.id) + '</a> ' +
+				(c.applicant ? esc(c.applicant) + ' ' : '') + statusTag(c.status) +
+				' <span class="app-show__holds-time">' + esc(holdPeriodText(c)) + '</span></li>';
+		}).concat((d.cart_holds || []).map(function (h) {
+			return '<li>' + esc(lang('slotInCart')) +
+				' <span class="app-show__holds-time">' + esc(holdPeriodText(h)) + '</span></li>';
+		}));
+		if (!items.length) return '';
+		return '<div class="app-show__holds"><span class="app-show__holds-title">' + esc(lang('slotHeldBy')) + '</span><ul>' + items.join('') + '</ul></div>';
+	}
+
 	// Status cell: each linked element (allocation/booking/event) as a tag linking
 	// to its edit page, one line per element. Its time when it differs from the
 	// slot it sits on (assocTimeText), the cost only when there is one, and
@@ -1088,8 +1132,15 @@
 			if (hasAssoc) {
 				collisionTag += assocTagsHtml(elements, d);
 			} else if (!d.collision_foreign) {
-				collisionTag = '<span class="booking-tag ds-tag" data-color="success">' + lang('noCollision') + '</span>';
+				collisionTag = freeTagHtml(d);
+				// Nothing of its own on the row yet, so «Ledig» for the case officer,
+				// while the application itself already keeps citizens from picking the
+				// time (explained once, under the table).
+				if (d.holds_slot) {
+					collisionTag += ' <span class="booking-tag ds-tag" data-color="neutral">' + esc(lang('slotHoldsTime')) + '</span>';
+				}
 			}
+			collisionTag += holdsListHtml(d);
 
 			// Schedule link: show on collision + case officer
 			var scheduleIcon = '';
@@ -1122,6 +1173,12 @@
 				datesHtml += '<tr data-date-id="' + esc(d.id) + '">' + dateRowCells(d) + '</tr>';
 			});
 			datesHtml += '</tbody></table>';
+			var anyHold = dates.some(function (d) {
+				return d.holds_slot && !(d.associations || []).length && !d.collision_foreign;
+			});
+			if (anyHold) {
+				datesHtml += '<p class="app-show__hold-note">' + esc(lang('slotHeldByThisApplication')) + '</p>';
+			}
 			html += section(lang('dates'), datesHtml, { icon: ICONS.calendar });
 		}
 

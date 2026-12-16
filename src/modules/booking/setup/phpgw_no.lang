@@ -1447,3 +1447,10 @@ infoscreen	booking	no	Infoskjerm
 banedagbok_venue_unit_id	booking	no	Banedagbok bane-ID (venueUnitId)
 banedagbok_venue_unit_id_help	booking	no	Tallet etter venueUnitId= i Banedagbok-lenken. Tomt felt betyr ikke koblet.
 banedagbok_venue_unit_id_invalid	booking	no	Banedagbok bane-ID må være et positivt heltall
+slot_free_one_other_application	booking	no	Ledig (1 annen søknad på samme tid)
+slot_free_other_applications	booking	no	Ledig (%1 andre søknader på samme tid)
+slot_free_in_cart	booking	no	Ledig (under bestilling i en handlekurv)
+slot_held_by	booking	no	Holdes også av:
+slot_in_cart	booking	no	Under bestilling i en handlekurv (ikke sendt inn ennå)
+slot_holds_time	booking	no	Holder tidspunktet
+slot_held_by_this_application	booking	no	Holder tidspunktet: så lenge søknaden ikke er avslått eller kansellert, får andre som velger samme tid i kalenderen beskjed om at ressursen allerede er reservert.

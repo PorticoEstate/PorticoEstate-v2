@@ -3,6 +3,7 @@
 namespace App\modules\booking\repositories;
 
 use App\Database\Db;
+use App\modules\booking\helpers\ApplicationHold;
 use App\modules\booking\models\ApplicationComment;
 use App\modules\booking\models\Date;
 use App\modules\booking\models\Document;
@@ -519,6 +520,26 @@ class ApplicationRepository
 			':from3' => $from, ':to3' => $to,
 		]);
 		return $stmt->fetchAll(PDO::FETCH_ASSOC);
+	}
+
+	// ── Applications holding a time ─────────────────────────────────────
+
+	/**
+	 * Every application holding a time on the resources (ApplicationHold::PREDICATE_SQL, the rule the citizen's
+	 * timeslot submit refuses on), one row per resource and date, the applicant's names decoded.
+	 *
+	 * @return array<array{id:int, status:string, session_id:?string, customer_ssn:?string, contact_name:string,
+	 *     customer_organization_name:string, customer_identifier_type:?string, from_:string, to_:string, resource_id:int}>
+	 */
+	public function fetchApplicationHolds(array $resourceIds, string $from, string $to): array
+	{
+		$rows = ApplicationHold::fetch($this->db, $resourceIds, $from, $to);
+		foreach ($rows as &$row) {
+			$row['contact_name'] = $this->decodeEntities($row['contact_name']);
+			$row['customer_organization_name'] = $this->decodeEntities($row['customer_organization_name']);
+		}
+		unset($row);
+		return $rows;
 	}
 
 	// ── Recurrence groups of an application's allocations ──────────────

@@ -596,6 +596,32 @@
 	color: var(--booking-color-text-subtle, #68707c);
 }
 
+/* Date row: what else holds the time (other applications, carts) and why */
+.app-show__holds {
+	margin-top: 0.375rem;
+	font-size: 0.8125rem;
+}
+
+.app-show__holds ul {
+	margin: 0.125rem 0 0;
+	padding-left: 1rem;
+}
+
+.app-show__holds li + li {
+	margin-top: 0.25rem;
+}
+
+.app-show__holds-title,
+.app-show__holds-time,
+.app-show__hold-note {
+	color: var(--booking-color-text-subtle, #68707c);
+}
+
+.app-show__hold-note {
+	margin: 0.75rem 0 0;
+	font-size: 0.8125rem;
+}
+
 /* Dialog form fields stack with consistent spacing */
 .app-show__dialog .booking-field + .booking-field {
 	margin-top: 1rem;

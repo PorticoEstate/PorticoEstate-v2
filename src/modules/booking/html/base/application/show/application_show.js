@@ -1137,7 +1137,7 @@
 				// while the application itself already keeps citizens from picking the
 				// time (explained once, under the table).
 				if (d.holds_slot) {
-					collisionTag += ' <span class="booking-tag ds-tag" data-color="neutral">' + esc(lang('slotHoldsTime')) + '</span>';
+					collisionTag += ' <span class="booking-tag ds-tag app-show__hold-tag" data-color="neutral" data-variant="outline">' + esc(lang('slotHoldsTime')) + '</span>';
 				}
 			}
 			collisionTag += holdsListHtml(d);
@@ -1165,14 +1165,17 @@
 		}
 
 		if (dates.length > 0 && !isRecurring) {
-			var datesHtml = '<table class="booking-table ds-table" data-size="sm" data-zebra id="dates-table"><thead><tr>';
+			// The table is wider than a phone, so it scrolls sideways in its own
+			// region (the admin's pure-table-scroll), reachable by keyboard too.
+			var datesHtml = '<div class="pure-table-scroll" role="region" tabindex="0" aria-label="' + esc(lang('dates')) + '">' +
+				'<table class="booking-table ds-table" data-size="sm" data-zebra id="dates-table"><thead><tr>';
 			if (isCombined) datesHtml += '<th>' + lang('application') + '</th>';
 			datesHtml += '<th>' + lang('from') + '</th><th>' + lang('to') + '</th><th>' + lang('resources') + '</th><th>' + lang('status') + '</th><th>' + lang('handling') + '</th></tr></thead><tbody>';
 			dates.forEach(function (d) {
 				datesById[d.id] = d;
 				datesHtml += '<tr data-date-id="' + esc(d.id) + '">' + dateRowCells(d) + '</tr>';
 			});
-			datesHtml += '</tbody></table>';
+			datesHtml += '</tbody></table></div>';
 			var anyHold = dates.some(function (d) {
 				return d.holds_slot && !(d.associations || []).length && !d.collision_foreign;
 			});

@@ -590,6 +590,14 @@
 	font-size: 0.8125rem;
 }
 
+/* «Holder tidspunktet»: the neutral tag's fill is the same light grey as the
+   table's zebra stripe, so on a striped row the tag vanished. Its outline
+   carries the shape instead, in the border token that stands out on plain
+   and striped rows alike (the outline variant's own border-subtle does not). */
+.app-show .app-show__hold-tag[data-variant="outline"] {
+	--dsc-tag-border-color: var(--ds-color-border-default);
+}
+
 /* Dialog form fields stack with consistent spacing */
 .app-show__dialog .ds-field + .ds-field {
 	margin-top: 1rem;

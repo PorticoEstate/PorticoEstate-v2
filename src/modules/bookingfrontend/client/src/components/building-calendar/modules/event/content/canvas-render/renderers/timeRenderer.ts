@@ -1,5 +1,6 @@
 import { CanvasComponentRenderer, CanvasDrawContext, ComponentRenderResult } from "../types";
 import { drawTruncatedText, drawDebugOutline, DEBUG_CANVAS_DIMENSIONS, DEBUG_CANVAS_VISUAL } from "../utils";
+import { timeLine } from "../timeLine";
 
 interface TimeRenderResult {
   yPos: number;
@@ -29,19 +30,15 @@ export const timeRenderer: CanvasComponentRenderer = {
     // Check if we're in horizontal rendering mode
     const isHorizontalMode = layoutConfig.horizontalRendering === true;
 
-    // If in narrow containers or in horizontal mode, show only start time
-    const displayTime = (availableWidth < 100 || (isHorizontalMode && availableWidth < 120))
-      ? timeText.split(' - ')[0]
-      : timeText;
-
-    // Calculate max width for time text
-    // Use explicit maxWidth if provided, or limit to 35px in horizontal mode
-    let timeMaxWidth = availableWidth;
-    if (maxWidth) {
-      timeMaxWidth = Math.min(timeMaxWidth, maxWidth);
-    } else if (isHorizontalMode) {
-      timeMaxWidth = Math.min(timeMaxWidth, 35); // Default limit in horizontal mode
-    }
+    // The range, or the start time on a narrow tile or when the range does not fit the width the time may draw in
+    // (timeLine.ts); the width is the layout's maxWidth, or 35px in horizontal mode
+    const { text: displayTime, maxWidth: timeMaxWidth } = timeLine(
+      timeText,
+      availableWidth,
+      isHorizontalMode,
+      maxWidth,
+      text => ctx.measureText(text).width
+    );
 
     // Calculate component height based on constraints
     // Default component height if not specified
@@ -69,7 +66,7 @@ export const timeRenderer: CanvasComponentRenderer = {
         effectiveMaxHeight,
         defaultHeight,
         truncated: displayTime !== timeText,
-        rule: (availableWidth < 100 || (isHorizontalMode && availableWidth < 120))
+        rule: displayTime !== timeText
           ? 'Using shortened time (start time only)'
           : 'Using full time range'
       });

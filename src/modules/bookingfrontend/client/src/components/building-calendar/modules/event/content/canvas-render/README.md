@@ -21,6 +21,9 @@ This module provides a high-performance, configurable rendering system for calen
 
 - `time`: Renders the event time (start-end)
   - Props: `timeText`, `maxWidth`, `maxHeight`
+  - Shows the start time instead of the range on a narrow tile, and whenever the range is wider than the width the
+    time may draw in (`maxWidth`, or 35px in horizontal mode), so a wide `minimal` tile shows «15:00» rather than a
+    cut-off «15:…»; only a start time that does not fit either is cut off (`timeLine.ts`)
 - `title`: Renders the event title with truncation
   - Props: `title`, `displayTime`, `maxHeight`, `circlesWidth` (horizontal layouts only)
 - `organizer`: Renders the event organizer 

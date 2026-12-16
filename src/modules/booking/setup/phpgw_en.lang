@@ -1453,7 +1453,7 @@ slot_in_cart	booking	en	Being booked in a cart (not submitted yet)
 slot_holds_time	booking	en	Holds the time
 slot_held_by_this_application	booking	en	Holds the time: until the application is rejected or cancelled, anyone who picks the same time in the calendar is told that the resource is already reserved.
 banedagbok_court_name	booking	en	Banedagbok court name (optional)
-banedagbok_court_name_help	booking	en	Show only the matches on this court. Write its name exactly as Banedagboka shows it, e.g. «Idrettshallen - Mini 1»; upper and lower case do not matter. Leave it empty to show the matches on every court under the venue ID.
+banedagbok_court_name_help	booking	en	Show only the matches on this court. Write the court's whole name exactly as Banedagboka shows it, with any part after « - »; upper and lower case do not matter. Leave it empty to show the matches on every court under the venue ID.
 banedagbok_court_name_invalid	booking	en	The court name can be at most 200 characters
 banedagbok_court_name_all	booking	en	Every court
 banedagbok_court_names_known	booking	en	Courts Banedagboka has listed for this venue recently:

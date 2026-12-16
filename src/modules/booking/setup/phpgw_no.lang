@@ -1455,7 +1455,7 @@ slot_in_cart	booking	no	Under bestilling i en handlekurv (ikke sendt inn ennå)
 slot_holds_time	booking	no	Holder tidspunktet
 slot_held_by_this_application	booking	no	Holder tidspunktet: så lenge søknaden ikke er avslått eller kansellert, får andre som velger samme tid i kalenderen beskjed om at ressursen allerede er reservert.
 banedagbok_court_name	booking	no	Banedagbok banenavn (valgfritt)
-banedagbok_court_name_help	booking	no	Vis bare kampene på denne banen. Skriv navnet nøyaktig slik Banedagboka viser det, f.eks. «Idrettshallen - Mini 1»; store og små bokstaver spiller ingen rolle. Tomt felt viser kampene på alle baner under bane-ID-en.
+banedagbok_court_name_help	booking	no	Vis bare kampene på denne banen. Skriv hele banenavnet nøyaktig slik Banedagboka viser det, med en eventuell del etter « - »; store og små bokstaver spiller ingen rolle. Tomt felt viser kampene på alle baner under bane-ID-en.
 banedagbok_court_name_invalid	booking	no	Banenavnet kan være på høyst 200 tegn
 banedagbok_court_name_all	booking	no	Alle baner
 banedagbok_court_names_known	booking	no	Baner Banedagboka har vist for dette anlegget nylig:

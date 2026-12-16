@@ -108,6 +108,16 @@ describe('parseMatchRow: the output is an allow-list', () => {
 	test('a numeric string matchId is accepted', () => assert.equal(parseMatchRow(row({matchId: '42'})).matchId, 42));
 });
 
+describe('parseMatchRow: the team names', () => {
+	test('are passed on as handball.no gives them, a NIF-shaped class suffix included, with no full name', () => {
+		const m = parseMatchRow(row({homeTeamName: 'Bergensdalen Idrettslag - J08 1', awayTeamName: 'Bergensdalen 1'}));
+		assert.equal(m.home_team, 'Bergensdalen Idrettslag - J08 1');
+		assert.equal(m.away_team, 'Bergensdalen 1');
+		assert.equal('home_team_full' in m, false);
+		assert.equal('away_team_full' in m, false);
+	});
+});
+
 describe('parseWeekResponse', () => {
 	test('keeps only matches that start in the week, deduplicated, sorted', () => {
 		const body = {

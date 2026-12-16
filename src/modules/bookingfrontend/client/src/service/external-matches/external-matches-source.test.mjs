@@ -98,8 +98,8 @@ describe('the NIF client through the route handler', () => {
 			upstreamOrigin: () => 'https://data.nif.no',
 		}));
 		assert.deepEqual(answer.body.weeks['2030-01-07'].map(m => [m.id, m.resource_ids, m.home_team, m.home_team_full, m.away_team, m.away_team_full]), [
-			['bdb-7', [638, 824], 'Gøy HK 7', 'Gøy HK 7 - KSr 7', 'Vadmyra', 'Vadmyra - KSr 1'],
-			['bdb-8', [824], 'A - B IL', undefined, 'Åsane', 'Åsane - G09 1'],
+			['bdb-7', [638, 824], 'Gøy HK 7', 'Gøy HK 7 - KSr 7', 'Vadmyra 1', 'Vadmyra - KSr 1'],
+			['bdb-8', [824], 'A - B IL', undefined, 'Åsane 1', 'Åsane - G09 1'],
 		]);
 	});
 });

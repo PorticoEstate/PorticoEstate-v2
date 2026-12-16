@@ -86,9 +86,10 @@ const MATCH_DATE = /^(\d{4})-(\d{2})-(\d{2})(?:T|$)/;
  * Measured at venue 33848 on 2026-12-16 (142 rows, 284 team names, every one of them ending in it): the age
  * classes G07, G08, G09, J08, J11, J12, J13 and J20 (gender letter and two digits) and the senior classes KSr,
  * KS-, MSr and MS-. Anchored at the end and limited to those two shapes, so a club name with « - » in it is
- * never cut, and a class of another shape is left on the name rather than guessed at.
+ * never cut, and a class of another shape is left on the name rather than guessed at. Captures the class code
+ * and the team number.
  */
-const NIF_CLASS_SUFFIX = / - (?:[GJ]\d{2}|[KM]S[r-]) \d{1,2}$/;
+const NIF_CLASS_SUFFIX = / - ([GJ]\d{2}|[KM]S[r-]) (\d{1,2})$/;
 
 export class NifUpstreamError extends Error {
 	reason: string;
@@ -133,12 +134,22 @@ export function parseHhmm(value: unknown): { hour: number; minute: number } | nu
 }
 
 /**
- * A NIF team name without its class suffix («Gøy HK 7 - KSr 7» → «Gøy HK 7»); any other name as it is.
+ * How a NIF team name is shown, from its parts on either side of « - <class> <team number>», and the one place
+ * that is decided: the club part with the team number, so a club's teams 1, 2 and 3 of a class stay apart; a club
+ * part that ends in a number of its own keeps only that. The class code is not shown.
+ */
+function shownNifTeamName(club: string, classCode: string, teamNumber: string): string {
+	return /\d$/.test(club) ? club : `${club} ${teamNumber}`;
+}
+
+/**
+ * A NIF team name without its class code, keeping the team number: «Bergensdalen Idrettslag - J08 1» →
+ * «Bergensdalen Idrettslag 1», «Gøy HK 7 - KSr 7» → «Gøy HK 7» (see shownNifTeamName); any other name as it is.
  * `name` is already collapsed and trimmed (see text()).
  */
-export function stripNifClassSuffix(name: string): string {
-	const stripped = name.replace(NIF_CLASS_SUFFIX, '');
-	return stripped === '' ? name : stripped;
+export function stripNifClassCode(name: string): string {
+	const suffix = NIF_CLASS_SUFFIX.exec(name);
+	return suffix && suffix.index > 0 ? shownNifTeamName(name.slice(0, suffix.index), suffix[1], suffix[2]) : name;
 }
 
 /**
@@ -147,7 +158,7 @@ export function stripNifClassSuffix(name: string): string {
  * `matchEndTime`, and an end before the start means the match ends after midnight. A row without an end
  * time is unreadable, as with handball.no. `activityAreaName` (the court) is the place.
  *
- * The team names lose their class suffix; the name as NIF gives it is kept as `home_team_full` /
+ * The team names lose their class code; the name as NIF gives it is kept as `home_team_full` /
  * `away_team_full` when it differs, for the tooltip.
  */
 export function parseNifMatchRow(row: unknown): BanedagbokaMatch | null {
@@ -179,8 +190,8 @@ export function parseNifMatchRow(row: unknown): BanedagbokaMatch | null {
 		return null;
 	}
 
-	const homeShort = stripNifClassSuffix(home);
-	const awayShort = stripNifClassSuffix(away);
+	const homeShort = stripNifClassCode(home);
+	const awayShort = stripNifClassCode(away);
 	return {
 		matchId,
 		from_: start.toISO({suppressMilliseconds: true})!,

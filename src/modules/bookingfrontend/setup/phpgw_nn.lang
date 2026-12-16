@@ -1348,3 +1348,11 @@ tips while waiting text note	bookingfrontend	nn	Blir vist på ein søknad i Mi s
 tips_while_waiting_text_incomplete	bookingfrontend	nn	«Tips medan du ventar» er ikkje lagra: eit språk manglar tekst. Fyll ut alle språk (bokmål og nynorsk kan bruke kvarandre sin tekst), eller la alle stå tomme for å bruke standardteksten.
 external_match_label	bookingfrontend	nn	Kamp (Banedagboka)
 external_match_source	bookingfrontend	nn	Kjelde: Banedagboka
+slot_applied	bookingfrontend	nn	Søkt om
+slot_applied_reason	bookingfrontend	nn	Ventar på behandling
+slot_own_application_reason	bookingfrontend	nn	Du har allereie søkt om dette tidspunktet
+slot_in_progress	bookingfrontend	nn	Under bestilling
+resource_already_booked_applied	bookingfrontend	nn	{{resource}} er ikkje ledig {{from}}–{{to}}: nokon har allereie søkt om dette tidspunktet, og søknaden ventar på behandling.
+resource_already_booked_taken	bookingfrontend	nn	{{resource}} er ikkje ledig {{from}}–{{to}}: tidspunktet er allereie tildelt eller booka.
+resource_already_booked_in_progress	bookingfrontend	nn	{{resource}} er ikkje ledig {{from}}–{{to}}: nokon andre held på å bestille dette tidspunktet.
+resource_already_booked_own	bookingfrontend	nn	Du har allereie søkt om {{resource}} {{from}}–{{to}}.

@@ -4,6 +4,7 @@ import {DateTime} from "luxon";
 import {
 	useBuildingFreeTimeSlots,
 	useCreateSimpleApplication,
+	SimpleBookingRefusal,
 	useDeletePartialApplication,
 	useBuildingSeasons
 } from "@/service/hooks/api-hooks";
@@ -261,8 +262,17 @@ const TimeslotView: FC<TimeslotViewProps> = (props) => {
 						setProcessingSlotId(null);
 					}
 				},
-				onError: () => {
+				onError: (error) => {
 					setProcessingSlotId(null);
+					// Over REST the refusal arrives here instead of as a server message
+					if (error instanceof SimpleBookingRefusal) {
+						addToast({
+							type: 'error',
+							text: t(`bookingfrontend.${error.translationKey}`, error.translationParams),
+							autoHide: true,
+							messageId: `booking_refused_${slotId}`
+						});
+					}
 				}
 			});
 		}

@@ -4,6 +4,7 @@ import { DatabaseService } from '../../database/database.service';
 import { RedisService } from '../notification/redis.service';
 import { FreeTimeService } from '../freetime/freetime.service';
 import { APPLICATION_DEACTIVATED_KEY, applicationDeactivatedSql } from './application-deactivation';
+import { alreadyBookedKey, classifyHold, Hold, HoldRow, holdingApplicationsQuery } from './application-hold';
 import {
   getEligibleResourcePrices,
   hidesPriceChoice,
@@ -22,11 +23,17 @@ const JOB_TIMEOUT_MS = 30_000;
 
 export class TranslatableError extends Error {
   translationKey: string;
-  constructor(message: string, translationKey: string) {
+  /** Values for the translation's {{placeholders}}, if it has any. */
+  translationParams?: Record<string, string>;
+  constructor(message: string, translationKey: string, translationParams?: Record<string, string>) {
     super(message);
     this.translationKey = translationKey;
+    this.translationParams = translationParams;
   }
 }
+
+/** The order in which the refusal names what holds a slot, when several things do: the citizen's own first. */
+const HOLD_MESSAGE_ORDER: Hold[] = ['own_application', 'accepted', 'applied', 'in_progress', 'own_cart'];
 
 interface BookingResult {
   id: number;
@@ -276,6 +283,48 @@ export class BookingService implements OnModuleInit {
   }
 
   /**
+   * What holds a slot processBooking refused, for the citizen: the resource, the holding application's time, and
+   * whether it is their own application, one waiting to be processed, an accepted one, or someone else's cart.
+   * No name, organisation or application id. Read after the refusal's ROLLBACK, with the same rule
+   * (application-hold.ts); on any failure the refusal keeps its general text.
+   */
+  private async describeApplicationHold(
+    client: any,
+    resourceId: number,
+    from: string,
+    to: string,
+    sessionId: string | null,
+    ssn: string | null,
+  ): Promise<{ key: string; params?: Record<string, string> }> {
+    try {
+      const { sql, params } = holdingApplicationsQuery([resourceId], from, to);
+      const { rows } = await client.query(sql, params);
+      let found: { hold: Hold; row: HoldRow } | null = null;
+      for (const row of rows as HoldRow[]) {
+        const hold = classifyHold(row, sessionId, ssn);
+        if (!found || HOLD_MESSAGE_ORDER.indexOf(hold) < HOLD_MESSAGE_ORDER.indexOf(found.hold)) {
+          found = { hold, row };
+        }
+      }
+      // A slot the citizen already has in their own cart keeps the general text
+      if (!found || found.hold === 'own_cart') return { key: 'resource_already_booked' };
+
+      const { rows: resourceRows } = await client.query('SELECT name FROM bb_resource WHERE id = $1', [resourceId]);
+      return {
+        key: alreadyBookedKey(found.hold),
+        params: {
+          resource: String(resourceRows[0]?.name ?? ''),
+          from: displayDateTime(found.row.from_),
+          to: displayDateTime(found.row.to_),
+        },
+      };
+    } catch (err: any) {
+      this.logger.warn(`Could not describe what holds the slot: ${err.message}`);
+      return { key: 'resource_already_booked' };
+    }
+  }
+
+  /**
    * Process a single booking within a transaction on the worker's connection.
    * No Redis lock or FOR UPDATE needed — the queue serializes access per resource.
    */
@@ -305,7 +354,9 @@ export class BookingService implements OnModuleInit {
 
       if (overlapResult.rows.length > 0) {
         await client.query('ROLLBACK');
-        throw new TranslatableError('Resource is already booked for this time slot', 'resource_already_booked');
+        // The query above decides; this only tells the citizen what holds the slot and why.
+        const held = await this.describeApplicationHold(client, resourceId, from, to, sessionId, ssn ?? null);
+        throw new TranslatableError('Resource is already booked for this time slot', held.key, held.params);
       }
 
       // Check resource supports simple booking
@@ -1716,4 +1767,14 @@ export class BookingService implements OnModuleInit {
     const key = this.genRedisKey('booking', lockId);
     return this.redisService.releaseLock(key, value);
   }
+}
+
+/**
+ * A bb_application_date time as the citizen reads it: "02.01.2027 15:00". node-postgres reads a timestamp without
+ * time zone as local time, so the local getters give back the stored wall-clock time.
+ */
+function displayDateTime(value: string | Date): string {
+  const d = value instanceof Date ? value : new Date(String(value).replace(' ', 'T'));
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }

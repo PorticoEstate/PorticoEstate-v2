@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { DatabaseService } from '../../database/database.service';
+import { Hold, holdCalendarEntries, holdingApplicationsQuery, holdOverlapStatus, holdWindowEnd } from '../booking/application-hold';
 
 /**
  * Port of PHP FreeTimeService.
@@ -50,11 +51,13 @@ interface Resource {
 }
 
 interface EntityResult {
-  id: number;
-  from_: string;
-  to_: string;
+  id: number | null;
+  from_: string | Date;
+  to_: string | Date;
   type: string;
-  status?: string;
+  status?: string | null;
+  /** Why the entry holds its time (application-hold.ts); derived from type and status when absent. */
+  hold?: Hold;
   resources: number[];
 }
 
@@ -66,6 +69,7 @@ interface OverlapResult {
   status: number;
   reason: string;
   type: string;
+  hold?: Hold;
   event?: {
     id: number | null;
     type: string;
@@ -85,6 +89,8 @@ interface TimeSlot {
   resource_id?: number;
   overlap_reason?: string;
   overlap_type?: string;
+  /** Why the slot is not free (application-hold.ts Hold); with overlap_reason, except for time_in_past. */
+  overlap_hold?: Hold;
   overlap_event?: any;
   applicationLink?: any;
 }
@@ -108,6 +114,7 @@ export class FreeTimeService {
     sessionId: string | null,
     detailedOverlap = false,
     stopOnEndDate = false,
+    ssn: string | null = null,
   ): Promise<Record<string, TimeSlot[]>> {
     // Reset caches per request
     this.seasonCache.clear();
@@ -139,6 +146,7 @@ export class FreeTimeService {
       stopOnEndDate,
       detailedOverlap,
       sessionId,
+      ssn,
     );
   }
 
@@ -188,6 +196,7 @@ export class FreeTimeService {
     stopOnEndDate: boolean,
     detailedOverlap: boolean,
     sessionId: string | null,
+    ssn: string | null,
   ): Promise<Record<string, TimeSlot[]>> {
     const _from = new Date(startDate);
     _from.setHours(0, 0, 0, 0);
@@ -283,6 +292,12 @@ export class FreeTimeService {
 
     // Get partials and blocks
     await this.getPartials(allEvents, resourceIds, _from, _to, sessionId);
+
+    // Submitted applications and other sessions' cart lines: the holds the submit refuses on. Last, so an event,
+    // allocation, booking, the citizen's own cart line or a block keeps the reason it gives today.
+    await this.getApplicationHolds(
+      allEvents, resourceIds, _from, holdWindowEnd(_to, resources, stopOnEndDate), sessionId, ssn,
+    );
 
     // Prefetch all season data for sync access in the hot loop
     await this.prefetchSeasonData(resources, _from, _to);
@@ -484,6 +499,25 @@ export class FreeTimeService {
     }
   }
 
+  /**
+   * Every application holding a slot on the resources in the window (application-hold.ts, the rule processBooking
+   * refuses on), as calendar entries without id, status or name. The citizen's own cart lines in this session are
+   * left out: getPartials adds those.
+   */
+  private async getApplicationHolds(
+    events: Events,
+    resourceIds: number[],
+    from: Date,
+    to: Date,
+    sessionId: string | null,
+    ssn: string | null,
+  ): Promise<void> {
+    if (!resourceIds.length) return;
+    const { sql, params } = holdingApplicationsQuery(resourceIds, fmtDateTime(from), fmtDateTime(to));
+    const { rows } = await this.db.query(sql, params);
+    events.results.push(...holdCalendarEntries(rows, sessionId, ssn));
+  }
+
   private async getResourceSeasons(
     resourceId: number,
     from: string,
@@ -654,8 +688,8 @@ export class FreeTimeService {
 
       const eventStart = new Date(event.from_);
       const eventEnd = new Date(event.to_);
-      const overlapBase =
-        event.type === 'block' || event.status === 'NEWPARTIAL1' ? 2 : 1;
+      const hold = entryHold(event);
+      const overlapBase = holdOverlapStatus(hold);
       const eventInfo = {
         id: event.id ?? null,
         type: event.type,
@@ -671,19 +705,19 @@ export class FreeTimeService {
 
       // Complete overlap or exact match
       if ((eventStart <= startTime && eventEnd >= endTime) || (esf === sf && eef === ef)) {
-        return { status: overlapBase, reason: 'complete_overlap', type: 'complete', event: eventInfo };
+        return { status: overlapBase, reason: 'complete_overlap', type: 'complete', hold, event: eventInfo };
       }
       // Complete containment
       if (eventStart > startTime && eventEnd < endTime) {
-        return { status: overlapBase, reason: 'complete_containment', type: 'complete', event: eventInfo };
+        return { status: overlapBase, reason: 'complete_containment', type: 'complete', hold, event: eventInfo };
       }
       // Start overlap
       if (eventStart <= startTime && eventEnd > startTime && eventEnd < endTime) {
-        return { status: overlapBase, reason: 'start_overlap', type: 'partial', event: eventInfo };
+        return { status: overlapBase, reason: 'start_overlap', type: 'partial', hold, event: eventInfo };
       }
       // End overlap
       if (eventStart > startTime && eventStart < endTime && eventEnd >= endTime) {
-        return { status: overlapBase, reason: 'end_overlap', type: 'partial', event: eventInfo };
+        return { status: overlapBase, reason: 'end_overlap', type: 'partial', hold, event: eventInfo };
       }
     }
     return false;
@@ -856,6 +890,7 @@ export class FreeTimeService {
             if (overlapResult) {
               timeslot.overlap_reason = overlapResult.reason;
               timeslot.overlap_type = overlapResult.type;
+              if (overlapResult.hold) timeslot.overlap_hold = overlapResult.hold;
               timeslot.overlap_event = overlapResult.event;
             }
           } else {
@@ -1062,6 +1097,17 @@ function fmtTime(d: Date): string {
 
 function fmtHM(d: Date): string {
   return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+
+/**
+ * Why a calendar entry holds its time. Application holds carry it; the rest are derived as the lane always has:
+ * a block or the citizen's own cart line is held (2), an event, allocation or booking is taken (1).
+ */
+function entryHold(event: EntityResult): Hold {
+  if (event.hold) return event.hold;
+  if (event.type === 'block') return 'in_progress';
+  if (event.status === 'NEWPARTIAL1') return 'own_cart';
+  return 'booked';
 }
 
 function fmtDateTime(d: Date): string {

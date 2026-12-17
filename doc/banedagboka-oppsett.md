@@ -88,7 +88,9 @@ docker compose logs nextjs | grep '\[external-matches\]' | tail
 - `handball`: `[external-matches] upstream venue=<ID> week=<mandag> result=ok matches=<antall> …`
 - Feil oppsett: `[external-matches] BANEDAGBOKA_SOURCE=nif cannot run: NIF_CLIENT_SECRET is missing or not usable; nothing is fetched`. Linja nevner variabelen, aldri verdien.
 
-En linje skrives bare når kilden faktisk kalles: ved første visning etter oppstart, deretter høyst én gang per anlegg hvert 15. minutt (`nif`, eller etter `NIF_CACHE_TTL_S`) eller per anlegg og uke hvert 5. minutt (`handball`).
+En linje skrives bare når kilden faktisk kalles: ved første visning etter oppstart, deretter høyst én gang per anlegg hvert 15. minutt (`nif`, eller etter `NIF_CACHE_TTL_S`) eller per anlegg og uke hvert 5. minutt (`handball`). Det gjelder kall som lykkes.
+
+Feiler et kall, skrives en linje med `result=error`, og anlegget får en pause før kilden spørres igjen: 30 sekunder etter første feil, deretter dobbelt så lang pause for hver ny feil på rad (60, 120, 240 …), opp til 15 minutter (`nif`, eller `NIF_CACHE_TTL_S`) eller 5 minutter (`handball`). Pausen står i linja som `cooldown_s=<sekunder>`. For `nif` får også hentingen av tilgangsnøkkelen (token) egne feillinjer: `[external-matches] nif token result=error …`.
 
 **Lekkasjesjekk (bare for `nif`).** Hemmeligheten skal ikke stå i loggen. Skriv den aldri på kommandolinja, der havner den i shell-historikken og i `ps`. Les den heller fra containeren til en midlertidig fil:
 

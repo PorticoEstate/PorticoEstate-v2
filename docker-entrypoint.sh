@@ -58,6 +58,17 @@ if [ -f /var/www/html/composer.json ]; then
     fi
 fi
 
+# Build the Jasper runtime as the checkout owner, not root.
+JASPER_DIR="/var/www/html/src/modules/phpgwapi/inc/jasper/v7"
+if [ -f "$JASPER_DIR/pom.xml" ]; then
+    JASPER_UID=$(stat -c '%u' "$JASPER_DIR")
+    JASPER_GID=$(stat -c '%g' "$JASPER_DIR")
+    if ! setpriv --reuid "$JASPER_UID" --regid "$JASPER_GID" --clear-groups \
+        bash "$JASPER_DIR/build-if-missing.sh" "$JASPER_DIR"; then
+        log "ERROR: JasperReports 7 build failed; v7 reports may be unavailable. Check Maven output and restart to retry."
+    fi
+fi
+
 # Sync node_modules from image backup into the Docker volume if stale.
 # The image stores a pre-built copy at /opt/node_modules_build with a
 # checksum at /opt/.package-lock-hash. We compare against the volume's copy.

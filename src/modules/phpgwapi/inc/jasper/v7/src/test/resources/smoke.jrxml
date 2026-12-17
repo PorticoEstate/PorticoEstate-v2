@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<jasperReport name="Smoke" pageWidth="595" pageHeight="842" columnWidth="515" leftMargin="40" rightMargin="40" topMargin="50" bottomMargin="50">
+  <property name="net.sf.jasperreports.export.pdf.tagged" value="true"/>
+  <property name="net.sf.jasperreports.export.pdf.tag.language" value="en-US"/>
+  <title height="30">
+    <element kind="textField" x="0" y="0" width="300" height="20">
+      <expression><![CDATA["Jasper bridge smoke test"]]></expression>
+    </element>
+  </title>
+</jasperReport>

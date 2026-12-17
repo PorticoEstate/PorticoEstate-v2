@@ -73,12 +73,12 @@ function vendor_receipt_text_editor($config)
 	phpgw::import_class('phpgwapi.jquery');
 	if (
 		empty($userSettings['preferences']['common']['rteditor'])
-		|| $userSettings['preferences']['common']['rteditor'] != 'ckeditor'
+		|| !in_array($userSettings['preferences']['common']['rteditor'], ['ckeditor', 'tinymce'], true)
 	)
 	{
 		return;
 	}
-	phpgwapi_jquery::init_summernote('vendor_receipt_text');
+	phpgwapi_jquery::init_tinymce('vendor_receipt_text');
 }
 
 function customer_receipt_text_editor($config)
@@ -88,12 +88,12 @@ function customer_receipt_text_editor($config)
 	phpgw::import_class('phpgwapi.jquery');
 	if (
 		empty($userSettings['preferences']['common']['rteditor'])
-		|| $userSettings['preferences']['common']['rteditor'] != 'ckeditor'
+		|| !in_array($userSettings['preferences']['common']['rteditor'], ['ckeditor', 'tinymce'], true)
 	)
 	{
 		return;
 	}
-	phpgwapi_jquery::init_summernote('customer_receipt_text');
+	phpgwapi_jquery::init_tinymce('customer_receipt_text');
 }
 
 function vendor_canceled_text_editor($config)
@@ -103,12 +103,12 @@ function vendor_canceled_text_editor($config)
 	phpgw::import_class('phpgwapi.jquery');
 	if (
 		empty($userSettings['preferences']['common']['rteditor'])
-		|| $userSettings['preferences']['common']['rteditor'] != 'ckeditor'
+		|| !in_array($userSettings['preferences']['common']['rteditor'], ['ckeditor', 'tinymce'], true)
 	)
 	{
 		return;
 	}
-	phpgwapi_jquery::init_summernote('vendor_canceled_text');
+	phpgwapi_jquery::init_tinymce('vendor_canceled_text');
 }
 
 function customer_canceled_text_editor($config)
@@ -118,10 +118,10 @@ function customer_canceled_text_editor($config)
 	phpgw::import_class('phpgwapi.jquery');
 	if (
 		empty($userSettings['preferences']['common']['rteditor'])
-		|| $userSettings['preferences']['common']['rteditor'] != 'ckeditor'
+		|| !in_array($userSettings['preferences']['common']['rteditor'], ['ckeditor', 'tinymce'], true)
 	)
 	{
 		return;
 	}
-	phpgwapi_jquery::init_summernote('customer_canceled_text');
+	phpgwapi_jquery::init_tinymce('customer_canceled_text');
 }

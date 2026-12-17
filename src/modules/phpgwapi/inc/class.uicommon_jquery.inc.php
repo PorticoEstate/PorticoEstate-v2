@@ -68,14 +68,6 @@ abstract class phpgwapi_uicommon_jquery
 		$yui = isset($yui) && $yui == 'yui3' ? 'yui3' : 'yahoo';
 		$currentapp = $currentapp ? $currentapp : $this->flags['currentapp'];
 
-		if (preg_match("/(Trident\/(\d{2,}|7|8|9)(.*)rv:(\d{2,}))|(MSIE\ (\d{2,}|8|9)(.*)Tablet\ PC)|(Trident\/(\d{2,}|7|8|9))/", $_SERVER["HTTP_USER_AGENT"]))
-		{
-			if ($this->userSettings['preferences']['common']['rteditor'])
-			{
-				$this->userSettings['preferences']['common']['rteditor'] = 'ckeditor';
-			}
-		}
-
 		self::get_tmpl_search_path();
 
 		if ($yui == 'yui3')
@@ -756,10 +748,10 @@ abstract class phpgwapi_uicommon_jquery
 		switch (Settings::getInstance()->get('user')['preferences']['common']['rteditor'])
 		{
 			case 'ckeditor':
+			case 'tinymce':
 				foreach ($targets as $target)
 				{
-					phpgwapi_jquery::init_ckeditor($target);
-					//						phpgwapi_jquery::init_summernote($target);
+					phpgwapi_jquery::init_tinymce($target);
 				}
 				break;
 			case 'summernote':

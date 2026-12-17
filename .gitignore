@@ -51,3 +51,5 @@ test_scripts/
 /dmail/node_modules/
 /dmail/dist/
 portico-local-ca.crt
+src/modules/booking/jasper/templates_v7/.project
+src/modules/booking/jasper/templates_v7/.settings/org.eclipse.core.resources.prefs

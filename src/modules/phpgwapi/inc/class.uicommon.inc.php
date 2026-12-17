@@ -61,13 +61,6 @@ abstract class phpgwapi_uicommon extends phpgwapi_uicommon_jquery
 	public function __construct()
 	{
 		parent::__construct();
-		if (preg_match("/(Trident\/(\d{2,}|7|8|9)(.*)rv:(\d{2,}))|(MSIE\ (\d{2,}|8|9)(.*)Tablet\ PC)|(Trident\/(\d{2,}|7|8|9))/", $_SERVER["HTTP_USER_AGENT"]))
-		{
-			if ($this->userSettings['preferences']['common']['rteditor'])
-			{
-				$this->userSettings['preferences']['common']['rteditor'] = 'ckeditor';
-			}
-		}
 		$called_class = get_called_class();
 		$this->currentapp = $this->flags['currentapp'];
 		$this->called_class_arr = explode('_', $called_class, 2);

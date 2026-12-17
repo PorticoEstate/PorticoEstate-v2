@@ -4336,3 +4336,19 @@ function phpgwapi_upgrade0_9_17_570($oProc)
 		return $currentver;
 	}
 }
+
+$test[] = '0.9.17.571';
+function phpgwapi_upgrade0_9_17_571($oProc)
+{
+	$oProc->m_odb->transaction_begin();
+	$oProc->query(
+		"UPDATE phpgw_preferences SET preference_json = jsonb_set(preference_json, '{rteditor}', '\"tinymce\"', true)"
+		. " WHERE preference_app = 'common' AND preference_json->>'rteditor' = 'ckeditor'"
+	);
+	if ($oProc->m_odb->transaction_commit())
+	{
+		$currentver = '0.9.17.572';
+		Settings::getInstance()->update('setup_info', ['phpgwapi' => ['currentver' => $currentver]]);
+		return $currentver;
+	}
+}

@@ -1,29 +1,20 @@
-<?xml version="1.0" encoding="UTF-8"?>
-
-<jasperReport
-
-	xmlns="http://jasperreports.sourceforge.net/jasperreports"
-	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-	xsi:schemaLocation="http://jasperreports.sourceforge.net/jasperreports http://jasperreports.sourceforge.net/xsd/jasperreport.xsd"
-	name="BKParticipants" pageHeight="595" pageWidth="842" orientation="Landscape" columnWidth="802" leftMargin="20" rightMargin="20" topMargin="30" bottomMargin="30" isFloatColumnFooter="true">
+<!-- Created with Jaspersoft Studio version 7.1.1.final using JasperReports Library version 7.1.1-e809d955  -->
+<jasperReport name="BKParticipants" language="java" dpi="72" pageWidth="842" pageHeight="595" orientation="Landscape" columnWidth="802" leftMargin="20" rightMargin="20" topMargin="30" bottomMargin="30" uuid="9f7e9dce-b3e3-4dac-8f30-c8947d692e6e" floatColumnFooter="true">
 	<property name="net.sf.jasperreports.export.pdf.tagged" value="true"/>
 	<property name="net.sf.jasperreports.export.pdf.tag.language" value="EN-US"/>
-	<style name="Sans_Normal" isDefault="true" fontName="DejaVu Sans" fontSize="8" isBold="false" isItalic="false" isUnderline="false" isStrikeThrough="false"/>
-	<style name="Sans_Bold" isDefault="false" fontName="DejaVu Sans" fontSize="8" isBold="true" isItalic="false" isUnderline="false" isStrikeThrough="false"/>
-
-	<subDataset name="ByBuilding_preview">
+	<style name="Sans_Normal" default="true" fontName="DejaVu Sans" fontSize="8.0" bold="false" italic="false" underline="false" strikeThrough="false"/>
+	<style name="Sans_Bold" fontName="DejaVu Sans" fontSize="8.0" bold="true" italic="false" underline="false" strikeThrough="false"/>
+	<dataset name="ByBuilding_preview" uuid="0d0fd005-5aa3-4ed3-bdd8-d35d019c8095">
 		<parameter name="DATE_FROM" class="java.lang.String"/>
 		<parameter name="DATE_TO" class="java.lang.String"/>
 		<parameter name="BUILDING_ID" class="java.lang.Integer"/>
-		<queryString>
-			<![CDATA[
-				SELECT to_char(bo.from_, 'YYYY-MM') AS month, ag.name AS aname, ba.male, ba.female, bu.id, bu.name, ag.sort as agegroup_sort
-				FROM bb_agegroup ag, bb_booking_agegroup ba, bb_booking bo, bb_allocation al, bb_season se, bb_building bu 
-				WHERE ba.agegroup_id = ag.id 
+		<query language="sql"><![CDATA[SELECT to_char(bo.from_, 'YYYY-MM') AS month, ag.name AS aname, ba.male, ba.female, bu.id, bu.name, ag.sort as agegroup_sort
+				FROM bb_agegroup ag, bb_booking_agegroup ba, bb_booking bo, bb_allocation al, bb_season se, bb_building bu
+				WHERE ba.agegroup_id = ag.id
 				AND ba.booking_id = bo.id
 				AND bo.allocation_id = al.id
-				AND al.season_id = se.id 
-				AND se.building_id = bu.id 
+				AND al.season_id = se.id
+				AND se.building_id = bu.id
 				AND ag.active = 1
 				AND date_trunc('day' ,bo.from_) >= to_date($P{DATE_FROM} ,'YYYY-MM-DD')
 				AND date_trunc('day' ,bo.from_) <= to_date($P{DATE_TO}, 'YYYY-MM-DD')
@@ -39,22 +30,16 @@
 				WHERE date_trunc('day' ,ev.from_) >= to_date($P{DATE_FROM} ,'YYYY-MM-DD')
 				AND date_trunc('day' ,ev.from_) <= to_date($P{DATE_TO}, 'YYYY-MM-DD')
 				AND bu.id = $P{BUILDING_ID}
-				ORDER BY month desc, agegroup_sort
-			]]>
-		</queryString>
+				ORDER BY month desc, agegroup_sort]]></query>
 		<field name="month" class="java.lang.String"/>
 		<field name="aname" class="java.lang.String"/>
 		<field name="male" class="java.lang.Integer"/>
 		<field name="female" class="java.lang.Integer"/>
-	</subDataset>
-
+	</dataset>
 	<parameter name="BK_DATE_FROM" class="java.lang.String"/>
 	<parameter name="BK_DATE_TO" class="java.lang.String"/>
 	<parameter name="BK_BUILDINGS" class="java.lang.String"/>
-
-	<queryString>
-		<![CDATA[
-			SELECT DISTINCT bu.id AS building_id, bu.name AS building_name
+	<query language="sql"><![CDATA[SELECT DISTINCT bu.id AS building_id, bu.name AS building_name
 			FROM bb_booking bo
 			INNER JOIN bb_allocation al ON al.id = bo.allocation_id
 			INNER JOIN bb_season se ON se.id = al.season_id
@@ -71,232 +56,159 @@
 			WHERE date_trunc('day', ev.from_) >= to_date($P{BK_DATE_FROM}, 'YYYY-MM-DD')
 			AND date_trunc('day', ev.from_) <= to_date($P{BK_DATE_TO}, 'YYYY-MM-DD')
 			AND bu.id = ANY (string_to_array($P{BK_BUILDINGS}, ',')::int4[])
-			ORDER BY building_name
-		]]>
-	</queryString>
-
+			ORDER BY building_name]]></query>
 	<field name="building_id" class="java.lang.Integer"/>
 	<field name="building_name" class="java.lang.String"/>
-
-	<title>
-		<band height="80" isSplitAllowed="false">
-			<staticText>
-				<reportElement x="20" y="5" width="750" height="30">
-					<property name="net.sf.jasperreports.export.pdf.tag.h1" value="full"/>
-				</reportElement>
-				<textElement textAlignment="Center">
-					<font size="18"/>
-				</textElement>
-				<text>Deltagere per aldersgruppe per måned</text>
-			</staticText>
-			<textField>
-				<reportElement x="20" y="35" width="750" height="40">
-					<property name="net.sf.jasperreports.export.pdf.tag.h1" value="full"/>
-				</reportElement>
-				<textElement textAlignment="Center">
-					<font size="16"/>
-				</textElement>
-				<textFieldExpression>"(" + $P{BK_DATE_FROM} + " - " + $P{BK_DATE_TO} + ")"</textFieldExpression>
-			</textField>
-		</band>
+	<title height="80" splitType="Prevent">
+		<element kind="staticText" uuid="decadce7-498b-41d7-a6b9-bf664bea548d" x="20" y="5" width="750" height="30" fontSize="18.0" hTextAlign="Center">
+			<property name="net.sf.jasperreports.export.pdf.tag.h1" value="full"/>
+			<text><![CDATA[Deltagere per aldersgruppe per måned]]></text>
+		</element>
+		<element kind="textField" uuid="95fe6b38-9c08-4c5f-a9bc-a8636fb19a8b" x="20" y="35" width="750" height="40" fontSize="16.0" hTextAlign="Center">
+			<property name="net.sf.jasperreports.export.pdf.tag.h1" value="full"/>
+			<expression><![CDATA["(" + $P{BK_DATE_FROM} + " - " + $P{BK_DATE_TO} + ")"]]></expression>
+		</element>
 	</title>
-
 	<detail>
-		<band height="130" isSplitAllowed="false">
-			<textField>
-				<reportElement x="0" y="20" width="500" height="35" style="Sans_Bold"/>
-				<textElement>
-					<font size="10"/> 
-				</textElement>
-				<textFieldExpression>"Bygg/Anlegg: " + $F{building_name}</textFieldExpression>
-			</textField>
-			<crosstab isRepeatColumnHeaders="false">
-				<reportElement x="0" y="60" width="782" height="70"/>
-				<crosstabParameter name="BUILDING_ID" class="java.lang.Integer">
-					<parameterValueExpression>$F{building_id}</parameterValueExpression>
-				</crosstabParameter>
-				<crosstabDataset>
-					<dataset>
-						<datasetRun subDataset="ByBuilding_preview">
-							<datasetParameter name="BUILDING_ID">
-								<datasetParameterExpression><![CDATA[$F{building_id}]]></datasetParameterExpression>
-							</datasetParameter>
-							<datasetParameter name="DATE_FROM">
-								<datasetParameterExpression><![CDATA[$P{BK_DATE_FROM}]]></datasetParameterExpression>
-							</datasetParameter>
-							<datasetParameter name="DATE_TO">
-								<datasetParameterExpression><![CDATA[$P{BK_DATE_TO}]]></datasetParameterExpression>
-							</datasetParameter>
-						</datasetRun>
-					</dataset>
-				</crosstabDataset>
-
-				<rowGroup name="MonthGroup" width="75" totalPosition="End">
-					<bucket>
-						<bucketExpression class="java.lang.String">$F{month}</bucketExpression>
+		<band height="130" splitType="Prevent">
+			<element kind="textField" uuid="19b49809-0cd1-4083-81dd-e160d3ad496a" x="0" y="20" width="500" height="35" fontSize="10.0" style="Sans_Bold">
+				<expression><![CDATA["Bygg/Anlegg: " + $F{building_name}]]></expression>
+			</element>
+			<element kind="crosstab" uuid="8dd3f07d-3e58-43f2-a862-b9b67f560171" x="0" y="60" width="782" height="70" repeatColumnHeaders="false">
+				<dataset>
+					<datasetRun uuid="1cce751a-7e11-4e3d-a196-20b62dbe9114" subDataset="ByBuilding_preview">
+						<parameter name="BUILDING_ID">
+							<expression><![CDATA[$F{building_id}]]></expression>
+						</parameter>
+						<parameter name="DATE_FROM">
+							<expression><![CDATA[$P{BK_DATE_FROM}]]></expression>
+						</parameter>
+						<parameter name="DATE_TO">
+							<expression><![CDATA[$P{BK_DATE_TO}]]></expression>
+						</parameter>
+					</datasetRun>
+				</dataset>
+				<parameter name="BUILDING_ID" class="java.lang.Integer">
+					<expression><![CDATA[$F{building_id}]]></expression>
+				</parameter>
+				<rowGroup name="MonthGroup" totalPosition="End" width="75">
+					<bucket class="java.lang.String">
+						<expression><![CDATA[$F{month}]]></expression>
 					</bucket>
-					<crosstabRowHeader>
-						<cellContents>
-							<box>
-								<pen lineWidth="0.5"/>
-							</box>
-							<textField>
-								<reportElement x="5" y="0" width="70" height="10" style="Sans_Bold"/>
-								<textFieldExpression>$V{MonthGroup}</textFieldExpression>
-							</textField>
-						</cellContents>
-					</crosstabRowHeader>
-					<crosstabTotalRowHeader>
-						<cellContents backcolor="#E0FFFF" mode="Opaque">
-							<box>
-								<pen lineWidth="0.5"/>
-							</box>
-							<staticText>
-								<reportElement x="5" y="0" width="70" height="10" style="Sans_Bold"/>
-								<text>TOTAL</text>
-							</staticText>
-						</cellContents>
-					</crosstabTotalRowHeader>
+					<header>
+						<box>
+							<pen lineWidth="0.5"/>
+						</box>
+						<element kind="textField" uuid="77ee3844-5540-4a1f-ad32-bddb291ed19f" x="5" y="0" width="70" height="10" style="Sans_Bold">
+							<expression><![CDATA[$V{MonthGroup}]]></expression>
+						</element>
+					</header>
+					<totalHeader mode="Opaque" backcolor="#E0FFFF">
+						<box>
+							<pen lineWidth="0.5"/>
+						</box>
+						<element kind="staticText" uuid="35fe267d-ccf9-4aac-9e6a-1ae2519ab88e" x="5" y="0" width="70" height="10" style="Sans_Bold">
+							<text><![CDATA[TOTAL]]></text>
+						</element>
+					</totalHeader>
 				</rowGroup>
-
-				<columnGroup name="AgeGroup" height="80" totalPosition="End" headerPosition="Stretch">
-					<bucket>
-						<bucketExpression class="java.lang.String">$F{aname}</bucketExpression>
+				<columnGroup name="AgeGroup" totalPosition="End" height="80" position="Stretch">
+					<bucket class="java.lang.String">
+						<expression><![CDATA[$F{aname}]]></expression>
 					</bucket>
-					<crosstabColumnHeader>
-						<cellContents>
-							<box>
-								<pen lineWidth="0.5"/>
-							</box>
-							<textField>
-								<reportElement x="0" y="0" width="80" height="70" style="Sans_Bold"/>
-								<textElement textAlignment="Center" verticalAlignment="Middle" rotation="Left"/>
-								<textFieldExpression class="java.lang.String">$V{AgeGroup}</textFieldExpression>
-							</textField>
-							<staticText>
-								<reportElement x="0" y="70" width="40" height="10" style="Sans_Bold"/>
-								<textElement textAlignment="Center" verticalAlignment="Middle"/>
-								<text>M</text>
-							</staticText>
-							<staticText>
-								<reportElement x="40" y="70" width="40" height="10" style="Sans_Bold"/>
-								<textElement textAlignment="Center" verticalAlignment="Middle"/>
-								<text>K</text>
-							</staticText>
-						</cellContents>
-					</crosstabColumnHeader>
-					<crosstabTotalColumnHeader>
-						<cellContents backcolor="#FFFF60" mode="Opaque">
-							<box>
-								<pen lineWidth="0.5"/>
-							</box>
-							<staticText>
-								<reportElement x="0" y="0" width="80" height="70" style="Sans_Bold"/>
-								<textElement textAlignment="Center" verticalAlignment="Middle"/>
-								<text>TOTAL</text>
-							</staticText>
-							<staticText>
-								<reportElement x="0" y="70" width="40" height="10" style="Sans_Bold"/>
-								<textElement textAlignment="Center" verticalAlignment="Middle"/>
-								<text>M</text>
-							</staticText>
-							<staticText>
-								<reportElement x="40" y="70" width="40" height="10" style="Sans_Bold"/>
-								<textElement textAlignment="Center" verticalAlignment="Middle"/>
-								<text>K</text>
-							</staticText>
-						</cellContents>
-					</crosstabTotalColumnHeader>
+					<header>
+						<box>
+							<pen lineWidth="0.5"/>
+						</box>
+						<element kind="textField" uuid="1fd3ee9c-ed6a-45db-9b3e-d71c1785cb29" x="0" y="0" width="80" height="70" rotation="Left" hTextAlign="Center" vTextAlign="Middle" style="Sans_Bold">
+							<expression><![CDATA[$V{AgeGroup}]]></expression>
+						</element>
+						<element kind="staticText" uuid="32deeaa7-550c-4360-ba09-7e661138dae8" x="0" y="70" width="40" height="10" hTextAlign="Center" vTextAlign="Middle" style="Sans_Bold">
+							<text><![CDATA[M]]></text>
+						</element>
+						<element kind="staticText" uuid="4102af93-2036-4b3a-89b4-2e22d7f534ea" x="40" y="70" width="40" height="10" hTextAlign="Center" vTextAlign="Middle" style="Sans_Bold">
+							<text><![CDATA[K]]></text>
+						</element>
+					</header>
+					<totalHeader mode="Opaque" backcolor="#FFFF60">
+						<box>
+							<pen lineWidth="0.5"/>
+						</box>
+						<element kind="staticText" uuid="27fac251-542e-4af5-b09e-ded37939cfde" x="0" y="0" width="80" height="70" hTextAlign="Center" vTextAlign="Middle" style="Sans_Bold">
+							<text><![CDATA[TOTAL]]></text>
+						</element>
+						<element kind="staticText" uuid="4d11deb5-9dc1-4450-b2f7-6dc594567880" x="0" y="70" width="40" height="10" hTextAlign="Center" vTextAlign="Middle" style="Sans_Bold">
+							<text><![CDATA[M]]></text>
+						</element>
+						<element kind="staticText" uuid="83a33985-ab0e-49e1-a746-4e5634d131f8" x="40" y="70" width="40" height="10" hTextAlign="Center" vTextAlign="Middle" style="Sans_Bold">
+							<text><![CDATA[K]]></text>
+						</element>
+					</totalHeader>
 				</columnGroup>
-
-				<measure name="MaleMesure" class="java.lang.Integer" calculation="Sum">
-					<measureExpression>$F{male}</measureExpression>
+				<measure name="MaleMesure" calculation="Sum" class="java.lang.Integer">
+					<expression><![CDATA[$F{male}]]></expression>
 				</measure>
-				<measure name="FemaleMesure" class="java.lang.Integer" calculation="Sum">
-					<measureExpression>$F{female}</measureExpression>
+				<measure name="FemaleMesure" calculation="Sum" class="java.lang.Integer">
+					<expression><![CDATA[$F{female}]]></expression>
 				</measure>
-
-				<crosstabCell width="80" height="10">
-					<cellContents backcolor="#FFFFFF" mode="Opaque">
-						<box>
-							<pen lineWidth="0.5"/>
-						</box>
-						<textField>
-							<reportElement x="0" y="0" width="40" height="10"/>
-							<textElement textAlignment="Center" verticalAlignment="Middle"/>
-							<textFieldExpression class="java.lang.Integer">$V{MaleMesure}</textFieldExpression>
-						</textField>
-						<textField>
-							<reportElement x="40" y="0" width="40" height="10"/>
-							<textElement textAlignment="Center" verticalAlignment="Middle"/>
-							<textFieldExpression class="java.lang.Integer">$V{FemaleMesure}</textFieldExpression>
-						</textField>
-					</cellContents>
-				</crosstabCell>
-
-				<crosstabCell width="80" height="10" columnTotalGroup="AgeGroup">
-					<cellContents backcolor="#FFFF60" mode="Opaque">
-						<box>
-							<pen lineWidth="0.5"/>
-						</box>
-						<textField>
-							<reportElement x="0" y="0" width="40" height="10"/>
-							<textElement textAlignment="Center" verticalAlignment="Middle"/>
-							<textFieldExpression class="java.lang.Integer">$V{MaleMesure}</textFieldExpression>
-						</textField>
-						<textField>
-							<reportElement x="40" y="0" width="40" height="10"/>
-							<textElement textAlignment="Center" verticalAlignment="Middle"/>
-							<textFieldExpression class="java.lang.Integer">$V{FemaleMesure}</textFieldExpression>
-						</textField>
-					</cellContents>
-				</crosstabCell>
-
-				<crosstabCell width="80" height="10" rowTotalGroup="MonthGroup">
-					<cellContents backcolor="#E0FFFF" mode="Opaque">
-						<box>
-							<pen lineWidth="0.5"/>
-						</box>
-						<textField>
-							<reportElement x="0" y="0" width="40" height="10"/>
-							<textElement textAlignment="Center" verticalAlignment="Middle"/>
-							<textFieldExpression class="java.lang.Integer">$V{MaleMesure}</textFieldExpression>
-						</textField>
-						<textField>
-							<reportElement x="40" y="0" width="40" height="10"/>
-							<textElement textAlignment="Center" verticalAlignment="Middle"/>
-							<textFieldExpression class="java.lang.Integer">$V{FemaleMesure}</textFieldExpression>
-						</textField>
-					</cellContents>
-				</crosstabCell>
-
-				<crosstabCell width="80" height="10" rowTotalGroup="MonthGroup" columnTotalGroup="AgeGroup">
-					<cellContents backcolor="#C0C0C0" mode="Opaque">
-						<box>
-							<pen lineWidth="0.5"/>
-						</box>
-						<textField>
-							<reportElement x="0" y="0" width="40" height="10" style="Sans_Bold"/>
-							<textElement textAlignment="Center" verticalAlignment="Middle"/>
-							<textFieldExpression class="java.lang.Integer">$V{MaleMesure}</textFieldExpression>
-						</textField>
-						<textField>
-							<reportElement x="40" y="0" width="40" height="10" style="Sans_Bold"/>
-							<textElement textAlignment="Center" verticalAlignment="Middle"/>
-							<textFieldExpression class="java.lang.Integer">$V{FemaleMesure}</textFieldExpression>
-						</textField>
-					</cellContents>
-				</crosstabCell>
-
 				<whenNoDataCell>
-					<cellContents>
-						<staticText>
-							<reportElement x="0" y="0" width="250" height="25"/>
-							<text>No data</text>
-						</staticText>
-					</cellContents>
+					<element kind="staticText" uuid="57d46c2f-cc99-421e-86bc-225a398879eb" x="0" y="0" width="250" height="25">
+						<text><![CDATA[No data]]></text>
+					</element>
 				</whenNoDataCell>
-			</crosstab>
+				<cell width="80" height="10">
+					<contents mode="Opaque" backcolor="#FFFFFF">
+						<box>
+							<pen lineWidth="0.5"/>
+						</box>
+						<element kind="textField" uuid="a83e6e6c-5de4-4d59-958e-506e235499fa" x="0" y="0" width="40" height="10" hTextAlign="Center" vTextAlign="Middle">
+							<expression><![CDATA[$V{MaleMesure}]]></expression>
+						</element>
+						<element kind="textField" uuid="892a1c37-ba99-41ad-a1ef-f0e022ee512c" x="40" y="0" width="40" height="10" hTextAlign="Center" vTextAlign="Middle">
+							<expression><![CDATA[$V{FemaleMesure}]]></expression>
+						</element>
+					</contents>
+				</cell>
+				<cell width="80" height="10" columnTotalGroup="AgeGroup">
+					<contents mode="Opaque" backcolor="#FFFF60">
+						<box>
+							<pen lineWidth="0.5"/>
+						</box>
+						<element kind="textField" uuid="6b8b03b6-a914-4ff6-a0c3-db16d1abfe55" x="0" y="0" width="40" height="10" hTextAlign="Center" vTextAlign="Middle">
+							<expression><![CDATA[$V{MaleMesure}]]></expression>
+						</element>
+						<element kind="textField" uuid="435c6983-5e27-46b6-b572-ff48c921ac12" x="40" y="0" width="40" height="10" hTextAlign="Center" vTextAlign="Middle">
+							<expression><![CDATA[$V{FemaleMesure}]]></expression>
+						</element>
+					</contents>
+				</cell>
+				<cell width="80" height="10" rowTotalGroup="MonthGroup">
+					<contents mode="Opaque" backcolor="#E0FFFF">
+						<box>
+							<pen lineWidth="0.5"/>
+						</box>
+						<element kind="textField" uuid="039e593b-480a-403f-9f65-804d37ab893c" x="0" y="0" width="40" height="10" hTextAlign="Center" vTextAlign="Middle">
+							<expression><![CDATA[$V{MaleMesure}]]></expression>
+						</element>
+						<element kind="textField" uuid="216a52de-dc99-4e0c-a95a-e87ebb2c4f74" x="40" y="0" width="40" height="10" hTextAlign="Center" vTextAlign="Middle">
+							<expression><![CDATA[$V{FemaleMesure}]]></expression>
+						</element>
+					</contents>
+				</cell>
+				<cell width="80" height="10" rowTotalGroup="MonthGroup" columnTotalGroup="AgeGroup">
+					<contents mode="Opaque" backcolor="#C0C0C0">
+						<box>
+							<pen lineWidth="0.5"/>
+						</box>
+						<element kind="textField" uuid="5175fb69-4c67-4134-8df6-9e53cfc6074b" x="0" y="0" width="40" height="10" hTextAlign="Center" vTextAlign="Middle" style="Sans_Bold">
+							<expression><![CDATA[$V{MaleMesure}]]></expression>
+						</element>
+						<element kind="textField" uuid="a5e2bd3f-6d73-4d74-97e7-7193c051a52a" x="40" y="0" width="40" height="10" hTextAlign="Center" vTextAlign="Middle" style="Sans_Bold">
+							<expression><![CDATA[$V{FemaleMesure}]]></expression>
+						</element>
+					</contents>
+				</cell>
+			</element>
 		</band>
 	</detail>
 </jasperReport>

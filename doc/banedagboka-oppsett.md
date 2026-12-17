@@ -1,0 +1,137 @@
+# Banedagboka: kamper i innbyggerkalenderen – oppsett
+
+Aktiv kommune kan vise kamper fra Banedagboka i kalenderen til en ressurs (en hall eller en bane). Kampene hentes av Next.js-serveren (`nextjs`-containeren), aldri av nettleseren, og holdes bare i minnet. De vises som «Kamp (Banedagboka)», bare til lesing, og hindrer ikke søknader eller bookinger.
+
+Veiledningen har fem deler: innstillingene (1), serveren (2, teknisk drift), Aktiv kommune (3, kommunens bookingansvarlige), utrulling (4) og feilsøking (5).
+
+## 1. Innstillingene
+
+Dette er miljøvariabler for `nextjs`-containeren **mens den kjører**. De leses ikke ved bygging: legg dem aldri inn som build-args, for da havner de i image-et. `docker-compose.yml` i repoet sender dem inn fra `.env` i rotmappa. Bruker instansen en egen compose-fil eller en annen orkestrering, gjelder de samme navnene: sett dem i miljøet til Next-containeren.
+
+Tom verdi betyr standardverdien.
+
+| Variabel | Standard | Betydning |
+|---|---|---|
+| `BANEDAGBOKA_SOURCE` | `handball` | Kilden: `handball` (handball.no, trenger ingen nøkkel) eller `nif` (NIFs offisielle API, krever klient-ID og hemmelighet). Andre verdier henter ingenting og gir en advarsel i loggen. |
+| `EXTERNAL_MATCHES_DISABLED` | av | `1` slår av all henting. Bare `1` virker; `true` eller `ja` gjør ingenting. |
+| `NIF_CLIENT_ID` | – | Klient-ID fra NIF. Kreves for `nif`. |
+| `NIF_CLIENT_SECRET` | – | Klienthemmelighet fra NIF. Kreves for `nif`. Hemmelig. |
+| `NIF_SCOPE` | `data_venuematch_read` | Tilgangen tokenet ber om. La stå tom. |
+| `NIF_DATA_BASE_URL` | `https://data.nif.no` | NIFs datavert. Bare `https://data.nif.no` (produksjon) eller `https://datadst.nif.no` (NIFs testmiljø, krever en egen testklient) godtas. |
+| `NIF_VENUE_MATCHES_PATH` | `/api/v1/venues/ScheduledMatches` | API-stien. Bare denne eller `/api/v1/venues/shceduledmatches/ByVenue` godtas. La stå tom. |
+| `NIF_CACHE_TTL_S` | `900` | Sekunder et svar fra NIF gjenbrukes, fra 300 til 21600. NIF begrenser antall kall per år; høyere verdi gir færre kall. (handball.no-svar gjenbrukes alltid i 300 s.) |
+
+`EXTERNAL_MATCHES_TEST_UPSTREAM_ORIGIN` skal **aldri** settes på en server. Den er en innretning for utviklernes tester; et produksjonsbygg ignorerer den, men den hører ikke hjemme der, og `docker-compose.yml` sender den ikke inn.
+
+Next-serveren leser innstillingene fra sitt eget miljø, og det settes når containeren lages. En endring krever derfor at containeren lages på nytt (se 2.3).
+
+## 2. Serveren (teknisk drift)
+
+### 2.1 Skaff NIF-klienten (bare for `nif`)
+
+Klient-ID og klienthemmelighet utstedes av NIF (Norges idrettsforbund). Spør den som forvalter NIF-avtalen for Aktiv kommune om verdiene. Send aldri hemmeligheten i e-post, chat eller saker. Kilden `handball` trenger ingen nøkkel.
+
+### 2.2 Legg verdiene i `.env` i rotmappa
+
+Rotmappa er mappa med `docker-compose.yml`. Alle navnene står i `.env.example`.
+
+```
+BANEDAGBOKA_SOURCE=nif
+NIF_CLIENT_ID=<klient-ID>
+NIF_CLIENT_SECRET=<hemmelighet>
+```
+
+- **Aldri** i `src/modules/bookingfrontend/client/.env`: den fila ligger i git.
+- Skriv hemmeligheten uten anførselstegn. Inneholder den tegnet `$`, må den stå i enkle anførselstegn (`'...'`). Ellers leser Docker Compose `$` som starten på en variabel og kutter hemmeligheten.
+
+### 2.3 Last inn verdiene
+
+```
+docker compose up -d nextjs
+```
+
+`docker restart` og `docker compose restart` leser **ikke** nye verdier: miljøet settes når containeren lages, og `up -d` lager den på nytt når innstillingene er endret. Kontroll (vis aldri hemmeligheten på denne måten):
+
+```
+docker compose exec -T nextjs printenv BANEDAGBOKA_SOURCE      # nif
+```
+
+### 2.4 Av og på
+
+Slå av: sett `EXTERNAL_MATCHES_DISABLED=1` i `.env` og kjør `docker compose up -d nextjs`. Kalenderen viser da ingen kamper. Slå på igjen: fjern linja eller la den stå tom, og kjør `up -d` på nytt.
+
+Én enkelt ressurs slås av i Aktiv kommune (del 3).
+
+### 2.5 Kontroller at det virker
+
+**Svaret fra ruta.** Bruk et bygg med minst én koblet ressurs (del 3) og en dato i en uke det er kamper:
+
+```
+curl -sg "https://<vert>/bookingfrontend/client/api/external-matches?building_id=<bygg-ID>&weeks[]=<ÅÅÅÅ-MM-DD>"
+```
+
+| `status` | Betyr |
+|---|---|
+| `ok` | Kilden svarte. Merk: et bygg uten koblede ressurser svarer også `ok`, med tomme uker. |
+| `stale` | Kilden svarer ikke nå; siste gode svar vises (opptil 24 timer gammelt). |
+| `partial` | Noen uker mangler svar. |
+| `unavailable` | Ingen svar fra kilden, eller kilden er ikke satt opp riktig (se loggen). |
+| `disabled` | `EXTERNAL_MATCHES_DISABLED=1` er satt. |
+
+**Loggen viser kilden, aldri hemmeligheten.**
+
+```
+docker compose logs nextjs | grep '\[external-matches\]' | tail
+```
+
+- `nif`: `[external-matches] nif token result=ok expires_in_s=3600` og `[external-matches] nif venue=<ID> result=ok upcoming=<antall> …`
+- `handball`: `[external-matches] upstream venue=<ID> week=<mandag> result=ok matches=<antall> …`
+- Feil oppsett: `[external-matches] BANEDAGBOKA_SOURCE=nif cannot run: NIF_CLIENT_SECRET is missing or not usable; nothing is fetched`. Linja nevner variabelen, aldri verdien.
+
+En linje skrives bare når kilden faktisk kalles: ved første visning etter oppstart, deretter høyst én gang per anlegg hvert 15. minutt (`nif`, eller etter `NIF_CACHE_TTL_S`) eller per anlegg og uke hvert 5. minutt (`handball`).
+
+**Lekkasjesjekk (bare for `nif`).** Hemmeligheten skal ikke stå i loggen. Skriv den aldri på kommandolinja, der havner den i shell-historikken og i `ps`. Les den heller fra containeren til en midlertidig fil:
+
+```
+f=$(mktemp)
+docker compose exec -T nextjs printenv NIF_CLIENT_SECRET > "$f"
+wc -c < "$f"                                               # må være større enn 1
+docker compose exec -T nextjs printenv | grep -c -F -f "$f"  # minst 1: kontroll av at søket virker
+docker compose logs nextjs 2>&1 | grep -c -F -f "$f"         # skal være 0
+rm "$f"
+```
+
+Er `wc -c` 0 eller 1, er hemmeligheten ikke satt, og tellingen etterpå betyr ingenting: en tom mønsterfil gir 0 treff med én `grep` og treff på alle linjer med en annen.
+
+## 3. I Aktiv kommune (kommunens bookingansvarlige)
+
+1. **Finn bane-ID-en.** Lenken til anlegget i Banedagboka på handball.no inneholder `venueUnitId=<tall>`. Tallet er bane-ID-en.
+2. **Koble ressursen.** Ressurser → velg ressursen → **Rediger** → feltet **«Banedagbok bane-ID (venueUnitId)»**: skriv tallet og lagre.
+3. **Velg bane (valgfritt).** Har anlegget flere baner og ressursen er bare én av dem, skriv banens navn i **«Banedagbok banenavn (valgfritt)»**. Skriv hele navnet slik Banedagboka viser det, også en eventuell del etter « - ». Store og små bokstaver og mellomrom foran og bak spiller ingen rolle. Tomt felt viser kampene på alle baner.
+   - Under feltet står banene Banedagboka har vist for anlegget nylig. Lista fylles først når noen har åpnet kalenderen til bygget, og den tømmes når `nextjs` startes på nytt.
+4. **Slå av for én ressurs.** Tøm feltet «Banedagbok bane-ID». Da vises ingen kamper for ressursen.
+
+Bane-ID og banenavn vises også på ressursens visningsside.
+
+## 4. Utrulling (rekkefølge)
+
+1. **Databasen først**, før eller sammen med den nye koden:
+   ```
+   docker compose exec slim php migrate.php status --module=booking
+   docker compose exec slim php migrate.php run --module=booking
+   ```
+   Migreringene legger til kolonnene `bb_resource.banedagbok_venue_unit_id` og `bb_resource.banedagbok_court_name`. Koden leser dem hver gang en ressurs hentes, så uten migreringene feiler alle oppslag av ressurser. Merk: `run` kjører **alle** ventende booking-migreringer, ikke bare disse to. Se `status` først.
+2. **Ny kode:** PHP-koden og et nytt `nextjs`-image.
+3. **Språkene:** logg inn i Setup (`https://<vert>/setup`), velg «Manage Languages» og installer en, no og nn på nytt. Ellers vises feltnavnene som rå nøkler, for eksempel `banedagbok_venue_unit_id`.
+4. **Innstillingene:** `.env` og `docker compose up -d nextjs` (del 2).
+
+## 5. Feilsøking: ingen kamper vises
+
+- **Avslått?** Svaret er `disabled`: fjern `EXTERNAL_MATCHES_DISABLED=1` og kjør `up -d`.
+- **Riktig bane-ID?** Sammenlign tallet med `venueUnitId=` i Banedagbok-lenken.
+- **Banenavnet?** Prøv med tomt banenavn. Treffer navnet ingen kamper, står dette i loggen, med banene anlegget faktisk har: `[external-matches] court filter «<navn>» matched none of <antall> at venue <ID>; courts there: …`
+- **Er kilden oppe?** `unavailable`, eller `result=error reason=…` i loggen, betyr at kilden ikke svarte eller at NIF avviste klienten. Etter en feil venter serveren fra 30 sekunder og lenger for hver ny feil før den prøver samme anlegg igjen.
+- **Feil i oppsettet?** `nif cannot run: <VARIABEL> …` i loggen: variabelen mangler eller har ugyldig verdi. `BANEDAGBOKA_SOURCE is neither handball nor nif` betyr skrivefeil i kilden.
+- **`.env` endret, men ingen effekt?** Kjørte du `docker compose up -d nextjs`? Kontroller med `docker compose exec -T nextjs printenv BANEDAGBOKA_SOURCE`.
+- **Tidligere uker er tomme med `nif`?** NIF viser bare kommende kamper.
+- **Uka er tom?** En uke uten kamper i Banedagboka gir `ok` med tom liste.

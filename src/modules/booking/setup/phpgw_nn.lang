@@ -1452,3 +1452,5 @@ purchase order amount is too large	booking	nn	Ordrebeløpet er for stort.
 this reservation has already been exported.	booking	nn	Denne reservasjonen er allereie eksportert.
 series_template_not_saved	booking	nn	Tildelingane vart oppretta, men vekemalen for sesong %1 vart ikkje lagra: %2
 Could not save week template	booking	nn	Kunne ikkje lagre vekemalen
+
+e_lock_system_instruction	booking	nn	Instruksjonar for e-lås (blir viste i godkjenningsmail)

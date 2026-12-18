@@ -230,7 +230,7 @@ use App\modules\phpgwapi\services\Cache;
 							),
 							array(
 								'name'	 => 'instruction',
-								'descr'	 => lang('receipt'),
+								'descr'	 => lang('e_lock_system_instruction'),
 								'type'	 => 'html'
 							),
 							array(

@@ -6,7 +6,7 @@ Veiledningen har fem deler: innstillingene (1), serveren (2, teknisk drift), Akt
 
 ## 1. Innstillingene
 
-Dette er miljøvariabler for `nextjs`-containeren **mens den kjører**. De leses ikke ved bygging: legg dem aldri inn som build-args, for da havner de i image-et. I `docker-compose.yml` i repoet står de i blokka `x-common-variables`, med verdien skrevet rett inn eller hentet fra `.env` i rotmappa (se 2.2). Bruker instansen en egen compose-fil eller en annen orkestrering, gjelder de samme navnene: sett dem i miljøet til Next-containeren.
+Dette er miljøvariabler for `nextjs`-containeren **mens den kjører**. De leses ikke ved bygging: legg dem aldri inn som build-args, for da havner de i image-et. I `docker-compose.yml` i repoet står de i blokka `x-common-variables`, med verdien skrevet rett inn eller hentet fra `.env` i rotmappa (se 2.2). Hemmeligheten skrives aldri rett inn: `docker-compose.yml` ligger i git. Bruker instansen en egen compose-fil eller en annen orkestrering, gjelder de samme navnene: sett dem i miljøet til Next-containeren.
 
 Tom verdi betyr standardverdien.
 
@@ -31,24 +31,26 @@ Next-serveren leser innstillingene fra sitt eget miljø, og det settes når cont
 
 Klient-ID og klienthemmelighet utstedes av NIF (Norges idrettsforbund). Spør den som forvalter NIF-avtalen for Aktiv kommune om verdiene. Send aldri hemmeligheten i e-post, chat eller saker. Kilden `handball` trenger ingen nøkkel.
 
-### 2.2 Sett verdiene: i `x-common-variables` eller i `.env`
+### 2.2 Sett verdiene: i `x-common-variables`, i `.env` eller i en override-fil
 
-De åtte navnene står i blokka `x-common-variables` øverst i `docker-compose.yml`, hver som `NAVN: ${NAVN:-}`. Verdien kan settes på to måter, med de samme navnene:
+De åtte navnene står i blokka `x-common-variables` øverst i `docker-compose.yml`, hver som `NAVN: ${NAVN:-}`. `docker-compose.yml` ligger i git.
 
-**A. Rett inn i `x-common-variables`.** Bytt ut `${NAVN:-}` med verdien:
+**Skriv aldri en ekte hemmelighet inn i en compose-fil som ligger i git.** I `docker-compose.yml` står `NIF_CLIENT_SECRET` alltid som `${NIF_CLIENT_SECRET:-}`. Verdien legges i `.env` i rotmappa (B) eller i instansens egen override-fil (C). Ingen av dem ligger i git.
+
+**A. Rett inn i `x-common-variables` (ikke hemmeligheten).** For de sju andre navnene kan du bytte ut `${NAVN:-}` med verdien. La `NIF_CLIENT_SECRET` stå som den er:
 
 ```
 x-common-variables: &common-variables
     ...
     BANEDAGBOKA_SOURCE: nif
     NIF_CLIENT_ID: <klient-ID>
-    NIF_CLIENT_SECRET: <hemmelighet>
+    NIF_CLIENT_SECRET: ${NIF_CLIENT_SECRET:-}
 ```
 
 - Skriv hvert `$` i en verdi her som `$$`. Docker Compose leser `$` som starten på en variabel også i compose-fila, og anførselstegn hjelper ikke der: både `ab$cd` og `'ab$cd'` blir `ab`.
 - En verdi skrevet inn her gjelder; `.env` brukes da ikke for det navnet.
 
-**B. I `.env` i rotmappa.** Rotmappa er mappa med `docker-compose.yml`. Alle navnene står i `.env.example`. Blokka henter verdien derfra så lenge den har `${NAVN:-}`.
+**B. I `.env` i rotmappa.** Rotmappa er mappa med `docker-compose.yml`. Git ignorerer `.env`. Alle navnene står i `.env.example`. Blokka henter verdien derfra så lenge den har `${NAVN:-}`. Her hører hemmeligheten hjemme:
 
 ```
 BANEDAGBOKA_SOURCE=nif
@@ -57,12 +59,27 @@ NIF_CLIENT_SECRET=<hemmelighet>
 ```
 
 - Skriv hemmeligheten uten anførselstegn. Inneholder den tegnet `$`, må den stå i enkle anførselstegn (`'...'`). Ellers leser Docker Compose `$` som starten på en variabel og kutter hemmeligheten.
+- Skriv **ikke** `$` som `$$` her. Regelen om `$$` gjelder bare i compose-filer. I `.env` blir `'ab$$cd'` stående med to `$`.
 
-For begge måtene:
+**C. I instansens egen override-fil.** Docker Compose leser `docker-compose.override.yml` i rotmappa automatisk når kommandoen kjøres uten `-f`. Git ignorerer den fila. Sett hemmeligheten under `nextjs`-tjenesten der:
+
+```
+services:
+    nextjs:
+        environment:
+            NIF_CLIENT_SECRET: '<hemmelighet>'
+```
+
+- Fila er en compose-fil: skriv hvert `$` som `$$`, som i A.
+- Sett den under `nextjs`, ikke i en egen `x-common-variables`-blokk i override-fila. Tjenestene i `docker-compose.yml` bruker bare blokka i sin egen fil, så en blokk i override-fila når ingen tjeneste.
+- Kjøres kommandoene med `-f`, må override-fila også gis med `-f`, for eksempel `docker compose -f docker-compose.yml -f docker-compose.override.yml up -d nextjs`. Ellers leses den ikke, og hemmeligheten er tom.
+
+For alle måtene:
 
 - **Aldri** i `src/modules/bookingfrontend/client/.env`: den fila ligger i git.
-- Ikke sett de samme navnene under `nextjs`-tjenesten i tillegg. En verdi der overstyrer blokka, også en tom `${NAVN:-}`.
-- Blokka brukes av `slim` (PHP), `websocket` og `nextjs`, så verdiene havner i miljøet til alle tre, også hemmeligheten. Bare Next-serveren leser dem. Admin-sida «php konfigurasjon» (phpinfo, `menuaction=admin.uiconfig.phpinfo`) viser hele miljøet til `slim`: alle som kan åpne den sida, kan lese hemmeligheten der.
+- Ikke sett de samme navnene under `nextjs`-tjenesten i `docker-compose.yml` i tillegg. En verdi der overstyrer blokka, også en tom `${NAVN:-}`.
+- Blokka brukes av `slim` (PHP), `websocket` og `nextjs`. En verdi satt etter A eller B havner derfor i miljøet til alle tre, også hemmeligheten. En hemmelighet satt etter C havner bare i miljøet til `nextjs`. Bare Next-serveren leser verdiene.
+- Admin-sida «php konfigurasjon» (phpinfo, `menuaction=admin.uiconfig.phpinfo`) viser miljøet til `slim` med verdiene. Står hemmeligheten i det miljøet, kan alle som kan åpne sida, lese den der, så sant phpinfo ikke er slått av i PHP på serveren. At sida viser miljøet til `slim` med verdier, er sett i et utviklingsmiljø. Det er ikke kontrollert på test- og produksjonsserverne.
 
 ### 2.3 Last inn verdiene
 
@@ -145,7 +162,7 @@ Bane-ID og banenavn vises også på ressursens visningsside.
    Migreringene legger til kolonnene `bb_resource.banedagbok_venue_unit_id` og `bb_resource.banedagbok_court_name`. Koden leser dem hver gang en ressurs hentes, så uten migreringene feiler alle oppslag av ressurser. Merk: `run` kjører **alle** ventende booking-migreringer, ikke bare disse to. Se `status` først.
 2. **Ny kode:** PHP-koden og et nytt `nextjs`-image.
 3. **Språkene:** logg inn i Setup (`https://<vert>/setup`), velg «Manage Languages» og installer en, no og nn på nytt. Ellers vises feltnavnene som rå nøkler, for eksempel `banedagbok_venue_unit_id`.
-4. **Innstillingene:** `x-common-variables` eller `.env`, og `docker compose up -d nextjs` (del 2).
+4. **Innstillingene:** `x-common-variables`, `.env` eller override-fila, hemmeligheten bare i `.env` eller override-fila, og `docker compose up -d nextjs` (del 2).
 
 ## 5. Feilsøking: ingen kamper vises
 
@@ -154,6 +171,6 @@ Bane-ID og banenavn vises også på ressursens visningsside.
 - **Banenavnet?** Prøv med tomt banenavn. Treffer navnet ingen kamper, står dette i loggen, med banene anlegget faktisk har: `[external-matches] court filter «<navn>» matched none of <antall> at venue <ID>; courts there: …`
 - **Er kilden oppe?** `unavailable`, eller `result=error reason=…` i loggen, betyr at kilden ikke svarte eller at NIF avviste klienten. Etter en feil venter serveren fra 30 sekunder og lenger for hver ny feil før den prøver samme anlegg igjen.
 - **Feil i oppsettet?** `nif cannot run: <VARIABEL> …` i loggen: variabelen mangler eller har ugyldig verdi. `BANEDAGBOKA_SOURCE is neither handball nor nif` betyr skrivefeil i kilden.
-- **`x-common-variables` eller `.env` endret, men ingen effekt?** Kjørte du `docker compose up -d nextjs`? Setter `nextjs`-tjenesten de samme navnene selv? En verdi der overstyrer blokka (2.2). Kontroller med `docker compose exec -T nextjs printenv BANEDAGBOKA_SOURCE`.
+- **`x-common-variables`, `.env` eller override-fila endret, men ingen effekt?** Kjørte du `docker compose up -d nextjs`? Setter `nextjs`-tjenesten i `docker-compose.yml` de samme navnene selv? En verdi der overstyrer blokka (2.2). Kjøres kommandoene med `-f`: er override-fila med (2.2 C)? Kontroller med `docker compose exec -T nextjs printenv BANEDAGBOKA_SOURCE`.
 - **Tidligere uker er tomme med `nif`?** NIF viser bare kommende kamper.
 - **Uka er tom?** En uke uten kamper i Banedagboka gir `ok` med tom liste.

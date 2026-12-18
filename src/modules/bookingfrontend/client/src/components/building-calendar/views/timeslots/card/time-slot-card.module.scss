@@ -80,3 +80,9 @@
 	}
 }
 
+// Why an application holds the slot, in the action column where «Velg» would be
+.holdReason {
+	margin: 0;
+	text-align: right;
+	color: var(--ds-color-neutral-text-subtle);
+}

@@ -348,3 +348,49 @@ add_participant_limit = function ()
 		}
 	});
 };
+
+/**
+ * The court hint on the resource form (part of GH issue 1583): the court names the citizen calendar has fetched for
+ * the resource's linked Banedagboka venue, offered as suggestions for the court filter, so it can be written exactly
+ * as Banedagboka writes it. The Next route answers from memory only and never asks Banedagboka for it. Only on a
+ * saved resource; a resource that is not linked, an error or no answer leaves the field as it is.
+ */
+$(document).ready(show_banedagbok_courts);
+
+function show_banedagbok_courts()
+{
+	var $input = $('#field_banedagbok_court_name');
+	if (!$input.length || typeof resource_id === 'undefined' || !/^[1-9][0-9]*$/.test(String(resource_id)))
+	{
+		return;
+	}
+	$.ajax({
+		url: '/bookingfrontend/client/api/external-matches/courts',
+		data: {resource_id: resource_id},
+		dataType: 'json',
+		cache: false
+	}).done(function (body)
+	{
+		if (!body || body.status !== 'ok' || !Array.isArray(body.courts))
+		{
+			return;
+		}
+		var $hint = $('<div class="pure-form-message-inline" id="field_banedagbok_court_name_known"></div>');
+		if (body.courts.length === 0)
+		{
+			$hint.text($input.attr('data-courts-none'));
+		}
+		else
+		{
+			var $list = $('<datalist id="field_banedagbok_court_name_list"></datalist>');
+			$.each(body.courts, function (index, name)
+			{
+				$list.append($('<option></option>').attr('value', name));
+			});
+			$input.attr('list', 'field_banedagbok_court_name_list').after($list);
+			$hint.text($input.attr('data-courts-known') + ' ' + body.courts.join(', '));
+		}
+		$('#field_banedagbok_court_name_help').after($hint);
+		$input.attr('aria-describedby', 'field_banedagbok_court_name_help field_banedagbok_court_name_known');
+	});
+}

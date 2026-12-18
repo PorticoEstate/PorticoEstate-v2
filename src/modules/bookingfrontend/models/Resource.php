@@ -293,6 +293,28 @@ class Resource
     public $deny_application_if_booked;
 
     /**
+     * The Banedagbok venue unit (handball.no's venueUnitId) this resource is linked to, or null when it is
+     * not linked. PHP only stores the id; the Next.js client resolves it server-side to show the matches
+     * played there in the citizen calendar (part of GH issue 1583).
+     *
+     * @ORM\Column(type="integer", nullable=true)
+     * @Expose
+     * @OA\Property(description="Banedagbok venue unit id (venueUnitId) the resource is linked to; null when not linked", type="integer", minimum=1, nullable=true)
+     */
+    public $banedagbok_venue_unit_id;
+
+    /**
+     * The court of the linked Banedagbok venue whose matches are shown for this resource, named as Banedagboka
+     * names it (e.g. «Eidsvåghallen - Mini 1»), or null for every court of the venue. PHP only stores the name;
+     * the Next.js client compares it with each match's court (part of GH issue 1583).
+     *
+     * @ORM\Column(type="string", length=200, nullable=true)
+     * @Expose
+     * @OA\Property(description="Banedagbok court name the resource is limited to; null for every court of the linked venue", type="string", maxLength=200, nullable=true)
+     */
+    public $banedagbok_court_name;
+
+    /**
      * @ORM\Column(type="integer", nullable=true)
      * @Expose
      * @Short

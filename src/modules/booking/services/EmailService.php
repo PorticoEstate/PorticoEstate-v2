@@ -889,6 +889,12 @@ class EmailService
 
     /**
      * Get e-lock instructions from resources
+     *
+     * Returns only the instructions that show something in the mail, each of them once, with
+     * the HTML as stored. A lock system without an instruction is read back as '' (Db::f() gives
+     * '' for a NULL column), and an instruction can be markup with no text in it (<p></p>,
+     * <p>&nbsp;</p>); either would give the mail templates the e-lock heading with nothing
+     * under it. Two resources on the same lock system would otherwise repeat its instruction.
      */
     protected function getELockInstructions(array $resources): array
     {
@@ -914,8 +920,10 @@ class EmailService
                         ]
                     ]);
 
-                    if (isset($lock_system['instruction'])) {
-                        $instructions[] = $lock_system['instruction'];
+                    $instruction = $lock_system['instruction'] ?? null;
+                    if (is_string($instruction) && self::htmlShowsSomething($instruction)) {
+                        // Keyed by the HTML itself, so an identical instruction is kept once
+                        $instructions[$instruction] = $instruction;
                     }
                 }
             }
@@ -923,7 +931,27 @@ class EmailService
             error_log("Failed to get e-lock instructions: " . $e->getMessage());
         }
 
-        return $instructions;
+        return array_values($instructions);
+    }
+
+    /**
+     * Whether an HTML fragment shows anything when a mail template prints it through
+     * |safe_html, which passes it on unchanged: text that is not only whitespace (&nbsp; and
+     * zero-width characters count as whitespace), or an element that shows without text, such
+     * as an image.
+     */
+    private static function htmlShowsSomething(string $html): bool
+    {
+        if (preg_match('/<(img|svg|picture|video|iframe|object|embed)\b/i', $html)) {
+            return true;
+        }
+
+        $text = html_entity_decode(strip_tags($html), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+
+        // With /u, \s also matches the no-break space and the other Unicode spaces; \p{Cf}
+        // adds the zero-width ones. 0 = nothing but whitespace. false (text that is not valid
+        // UTF-8) keeps the instruction: better shown as stored than dropped.
+        return preg_match('/[^\s\p{Cf}]/u', $text) !== 0;
     }
 
     /**

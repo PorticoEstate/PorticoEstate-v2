@@ -1,5 +1,6 @@
 import { CanvasComponentRenderer, CanvasDrawContext, ComponentRenderResult } from "../types";
 import { drawTruncatedText, drawDebugOutline, DEBUG_CANVAS_DIMENSIONS, DEBUG_CANVAS_VISUAL } from "../utils";
+import { horizontalTitleAdvance, horizontalTitleMaxWidth } from "../horizontalTitle";
 
 /**
  * Title component renderer implementation
@@ -11,15 +12,19 @@ export const titleRenderer: CanvasComponentRenderer = {
     props: {
       title: string,
       displayTime: string,
-      maxHeight?: number // Optional max height constraint
+      maxHeight?: number, // Optional max height constraint
+      circlesWidth?: number // In a horizontal layout: the width the resource circles after the title need
     },
     x: number,
     y: number,
     availableWidth: number,
     availableHeight: number
   ): ComponentRenderResult => {
-    const { ctx } = context;
-    const { title, maxHeight } = props;
+    const { ctx, layoutConfig } = context;
+    const { title, maxHeight, circlesWidth } = props;
+
+    // In a horizontal layout the title is followed by other components on the same line
+    const isHorizontalMode = layoutConfig.horizontalRendering === true;
 
     // Calculate component height based on constraints
     // Default component height if not specified
@@ -37,8 +42,8 @@ export const titleRenderer: CanvasComponentRenderer = {
     // Use semibold font for title
     ctx.font = `600 12px 'Roboto', sans-serif`;
 
-    // Calculate max width for title
-    const titleMaxWidth = availableWidth;
+    // Calculate max width for title: the whole line, also in a horizontal layout (see horizontalTitle.ts)
+    const titleMaxWidth = isHorizontalMode ? horizontalTitleMaxWidth(availableWidth) : availableWidth;
 
     if (DEBUG_CANVAS_DIMENSIONS) {
       console.log(`Rendering title component`, {
@@ -79,6 +84,17 @@ export const titleRenderer: CanvasComponentRenderer = {
 
     // Reset font to normal weight
     ctx.font = `12px 'Roboto', sans-serif`;
+
+    if (isHorizontalMode) {
+      // Advance past the text when the circles fit after it, and to the end of the line otherwise
+      const usedWidth = horizontalTitleAdvance(availableWidth, textResult.width, circlesWidth ?? 0);
+      return {
+        usedWidth,
+        usedHeight: componentHeight,
+        xAdvance: usedWidth,
+        yAdvance: 0
+      };
+    }
 
     // Return component dimensions and how much to advance
     return {

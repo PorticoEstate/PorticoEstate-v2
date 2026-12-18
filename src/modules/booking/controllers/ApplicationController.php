@@ -371,7 +371,7 @@ class ApplicationController
 	 * @OA\Get(
 	 *     path="/booking/applications/{id}/dates",
 	 *     summary="Get application dates with collision info",
-	 *     description="collision: any active element overlaps the requested time, the application's own included. associations: the application's elements placed on the row, also after their time was changed. collision_foreign / collision_foreign_details: active elements other than the row's own that overlap what the row holds (its active elements' times, else the requested time).",
+	 *     description="collision: any active element overlaps the requested time, the application's own included. associations: the application's elements placed on the row, also after their time was changed. collision_foreign / collision_foreign_details: active elements other than the row's own that overlap what the row holds (its active elements' times, else the requested time). holds_slot: the row's application holds the requested time against citizens' timeslot bookings (active, not rejected or cancelled, on a resource taking timeslot bookings). competing_applications: other submitted applications holding an overlapping time (id, status, applicant, from_, to_). cart_holds: times other sessions hold in a cart, not submitted (from_, to_).",
 	 *     tags={"Applications"},
 	 *     @OA\Parameter(name="id", in="path", required=true, description="Application ID", @OA\Schema(type="integer")),
 	 *     @OA\Response(
@@ -419,6 +419,11 @@ class ApplicationController
 					$serialized['associations'] = $placed['associations'];
 					$serialized['collision_foreign'] = !empty($placed['collision_foreign_details']);
 					$serialized['collision_foreign_details'] = $placed['collision_foreign_details'];
+					// Applications holding the requested time: this one, others, and carts (display only)
+					$holds = $this->service->slotApplicationHolds($app, $resources, $date['from_'], $date['to_']);
+					$serialized['holds_slot'] = $holds['holds_slot'];
+					$serialized['competing_applications'] = $holds['competing_applications'];
+					$serialized['cart_holds'] = $holds['cart_holds'];
 					$combinedDates[] = $serialized;
 				}
 			}

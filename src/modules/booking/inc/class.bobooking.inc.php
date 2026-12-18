@@ -1,4 +1,5 @@
 <?php
+use App\modules\booking\helpers\ApplicationHold;
 use App\modules\bookingfrontend\helpers\UserHelper;
 
 phpgw::import_class('booking.bocommon_authorized');
@@ -1613,6 +1614,25 @@ phpgw::import_class('booking.bocommon_authorized');
 			 */
 			$events['results'] = array_merge((array)$events['results'],(array)$allocations['results'],(array)$bookings['results']);
 
+			/**
+			 * Submitted applications and other sessions' cart lines: the holds the citizen's timeslot submit
+			 * refuses on (ApplicationHold). Last, so anything already counted keeps the reason it gives today.
+			 * The resources are read from $resources: the loops above reuse $resource_ids for each event's,
+			 * allocation's and booking's own resources.
+			 */
+			$this->add_application_holds(
+				$events,
+				\App\Database\Db::getInstance(),
+				array_column((array)$resources['results'], 'id'),
+				$_from,
+				ApplicationHold::windowEnd($_to, (array)$resources['results'], (bool)$stop_on_end_date),
+				\App\modules\phpgwapi\security\Sessions::getInstance()->get_session_id() ?: null,
+				static function ()
+				{
+					return (new UserHelper())->ssn ?: null;
+				}
+			);
+
 			$availlableTimeSlots		 = array();
 			$defaultStartHour			 = 8;
 			$defaultStartMinute			 = 0;
@@ -1837,6 +1857,7 @@ phpgw::import_class('booking.bocommon_authorized');
 							$overlap_reason = is_array($overlap_result) ? $overlap_result['reason'] : null;
 							$overlap_type = is_array($overlap_result) ? $overlap_result['type'] : null;
 							$overlap_event = is_array($overlap_result) ? $overlap_result['event'] : null;
+							$overlap_hold = is_array($overlap_result) ? ($overlap_result['hold'] ?? null) : null;
 
 							// Create the base timeslot structure
 							$timeslot = [
@@ -1859,6 +1880,9 @@ phpgw::import_class('booking.bocommon_authorized');
 								}
 								if ($overlap_type) {
 									$timeslot['overlap_type'] = $overlap_type;
+								}
+								if ($overlap_hold) {
+									$timeslot['overlap_hold'] = $overlap_hold;
 								}
 								if ($overlap_event) {
 									$timeslot['overlap_event'] = $overlap_event;
@@ -1951,6 +1975,29 @@ phpgw::import_class('booking.bocommon_authorized');
 			}
 		}
 
+		/**
+		 * Every application holding a slot on the resources in the window (ApplicationHold, the rule the citizen's
+		 * timeslot submit refuses on), as calendar entries without id, status or name. The citizen's own cart lines in
+		 * this session are left out: get_partials adds those. Who is asking is resolved only when a submitted
+		 * application holds something in the window, as only such one can be the citizen's own.
+		 *
+		 * @param object $db a PDO, or the Db wrapper around one
+		 * @param callable $ssn_resolver returns the logged-in citizen's national id number, or null
+		 */
+		private function add_application_holds( &$events, $db, $resource_ids, DateTime $from, DateTime $to, $session_id, callable $ssn_resolver )
+		{
+			$rows = ApplicationHold::fetch($db, (array)$resource_ids, $from->format('Y-m-d H:i'), $to->format('Y-m-d H:i'));
+			if (!$rows)
+			{
+				return;
+			}
+			$ssn = ApplicationHold::needsIdentity($rows) ? $ssn_resolver() : null;
+			foreach (ApplicationHold::calendarEntries($rows, $session_id, $ssn) as $entry)
+			{
+				$events['results'][] = $entry;
+			}
+		}
+
 		function check_if_resurce_is_taken( $resource, $StartTime, $endTime, $events)
 		{
 			$timezone		 = $this->userSettings['preferences']['common']['timezone'];
@@ -1959,6 +2006,7 @@ phpgw::import_class('booking.bocommon_authorized');
 			$overlap_reason = null;
 			$overlap_event = null;
 			$overlap_type = null;
+			$overlap_hold = null;
 
 			$resource_id = $resource['id'];
 			$booking_buffer_deadline = $resource['booking_buffer_deadline'];
@@ -1998,7 +2046,8 @@ phpgw::import_class('booking.bocommon_authorized');
 							'from' => $event_start->format('Y-m-d H:i:s'),
 							'to' => $event_end->format('Y-m-d H:i:s')
 						];
-						$overlap = ($event['type'] == 'block' ||  $event['status'] == 'NEWPARTIAL1') ? 2 : 1;
+						$overlap_hold = ApplicationHold::entryHold($event);
+						$overlap = ApplicationHold::overlapStatus($overlap_hold);
 						break;
 					}
 					// Check for complete containment (existing event is inside the requested time)
@@ -2013,7 +2062,8 @@ phpgw::import_class('booking.bocommon_authorized');
 							'from' => $event_start->format('Y-m-d H:i:s'),
 							'to' => $event_end->format('Y-m-d H:i:s')
 						];
-						$overlap = ($event['type'] == 'block' ||  $event['status'] == 'NEWPARTIAL1') ? 2 : 1;
+						$overlap_hold = ApplicationHold::entryHold($event);
+						$overlap = ApplicationHold::overlapStatus($overlap_hold);
 						break;
 					}
 					// Check for start overlap (existing event starts before/at and ends after start time but before end time)
@@ -2028,7 +2078,8 @@ phpgw::import_class('booking.bocommon_authorized');
 							'from' => $event_start->format('Y-m-d H:i:s'),
 							'to' => $event_end->format('Y-m-d H:i:s')
 						];
-						$overlap = ($event['type'] == 'block' ||  $event['status'] == 'NEWPARTIAL1') ? 2 : 1;
+						$overlap_hold = ApplicationHold::entryHold($event);
+						$overlap = ApplicationHold::overlapStatus($overlap_hold);
 						break;
 					}
 					// Check for end overlap (existing event starts after start time but before end time and ends at/after end time)
@@ -2043,7 +2094,8 @@ phpgw::import_class('booking.bocommon_authorized');
 							'from' => $event_start->format('Y-m-d H:i:s'),
 							'to' => $event_end->format('Y-m-d H:i:s')
 						];
-						$overlap = ($event['type'] == 'block' ||  $event['status'] == 'NEWPARTIAL1') ? 2 : 1;
+						$overlap_hold = ApplicationHold::entryHold($event);
+						$overlap = ApplicationHold::overlapStatus($overlap_hold);
 						break;
 					}
 				}
@@ -2054,6 +2106,7 @@ phpgw::import_class('booking.bocommon_authorized');
 					'status' => $overlap,
 					'reason' => $overlap_reason,
 					'type' => $overlap_type,
+					'hold' => $overlap_hold,
 					'event' => $overlap_event
 				];
 			}

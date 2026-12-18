@@ -208,6 +208,17 @@ function filterSlotsToWeek(
 }
 
 /**
+ * A slot the viewer holds themselves: their own cart line (with its id) or their own submitted application.
+ */
+function isViewersOwnHold(slot: IFreeTimeSlot): boolean {
+	return slot.overlap_hold === 'own_application' || (
+		slot.overlap_event?.type === 'application' &&
+		slot.overlap_event?.status === 'NEWPARTIAL1' &&
+		!!slot.overlap_event?.id
+	);
+}
+
+/**
  * Patch a week's cache in-place with affected_timeslots from a WS room message.
  */
 function patchWeekCache(
@@ -237,11 +248,17 @@ function patchWeekCache(
 				) {
 					continue;
 				}
+				// Nor the viewer's own cart line or application with a hold from a
+				// session-agnostic room_message, which cannot tell it is theirs
+				if (isViewersOwnHold(existing) && ts.overlap && !ts.overlap_event?.id) {
+					continue;
+				}
 				updated[resourceId][idx] = {
 					...existing,
 					overlap: ts.overlap,
 					overlap_reason: ts.overlap_reason,
 					overlap_type: ts.overlap_type,
+					overlap_hold: ts.overlap_hold,
 					overlap_event: ts.overlap_event,
 				};
 			} else {
@@ -249,7 +266,8 @@ function patchWeekCache(
 					when: ts.when, start: ts.start, end: ts.end,
 					start_iso: ts.start_iso, end_iso: ts.end_iso,
 					overlap: ts.overlap, overlap_reason: ts.overlap_reason,
-					overlap_type: ts.overlap_type, resource_id: parseInt(resourceId),
+					overlap_type: ts.overlap_type, overlap_hold: ts.overlap_hold,
+					resource_id: parseInt(resourceId),
 					overlap_event: ts.overlap_event,
 				});
 			}
@@ -1726,6 +1744,21 @@ export function useDeletePartialApplication() {
 
 
 /**
+ * The booking queue's refusal of a timeslot, read over the REST fallback. The WebSocket path shows it as a
+ * server message; over REST it arrives only here, so the caller shows it (key in module bookingfrontend).
+ */
+export class SimpleBookingRefusal extends Error {
+	constructor(
+		message: string,
+		public readonly translationKey: string,
+		public readonly translationParams?: Record<string, string>,
+	) {
+		super(message);
+		this.name = 'SimpleBookingRefusal';
+	}
+}
+
+/**
  * Create a simple application via WebSocket.
  * Returns a promise that resolves with the response or rejects on error/timeout.
  */
@@ -1773,6 +1806,7 @@ function createSimpleApplicationViaWs(
 								overlap: 2,
 								overlap_reason: 'complete_overlap',
 								overlap_type: 'complete',
+								overlap_hold: 'own_cart',
 								overlap_event: {
 									id: appId,
 									type: 'application',
@@ -1874,6 +1908,14 @@ export function useCreateSimpleApplication() {
 				if (statusData.status === 'pending') continue;
 
 				if (statusData.error) {
+					// The refusal's translation, which the WebSocket path sends as a server message
+					if (statusData.translationKey) {
+						throw new SimpleBookingRefusal(
+							statusData.message || 'Booking failed',
+							statusData.translationKey,
+							statusData.translationParams ?? undefined,
+						);
+					}
 					throw new Error(statusData.message || 'Booking failed');
 				}
 

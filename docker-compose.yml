@@ -13,6 +13,20 @@ x-common-variables: &common-variables
     REDIS_HOST: ${REDIS_HOST:-portico_redis}
     WEBSOCKET_HOST: ${WEBSOCKET_HOST:-portico_websocket}
     REDIS_PORT: 6379
+    # Banedagboka matches in the citizen calendar (part of GH issue 1583): write a value here or in the root .env.
+    # Never the NIF secret: this file is tracked in git, so NIF_CLIENT_SECRET stays ${NIF_CLIENT_SECRET:-} here
+    # and its value goes in the root .env or in an untracked override file.
+    # Only the nextjs service reads them, at run time: keep them out of build args. Every service that
+    # merges this block (slim, websocket, nextjs) gets them in its environment.
+    # Empty means the built-in default. See doc/banedagboka-oppsett.md.
+    BANEDAGBOKA_SOURCE: ${BANEDAGBOKA_SOURCE:-}
+    EXTERNAL_MATCHES_DISABLED: ${EXTERNAL_MATCHES_DISABLED:-}
+    NIF_CLIENT_ID: ${NIF_CLIENT_ID:-}
+    NIF_CLIENT_SECRET: ${NIF_CLIENT_SECRET:-}
+    NIF_SCOPE: ${NIF_SCOPE:-}
+    NIF_DATA_BASE_URL: ${NIF_DATA_BASE_URL:-}
+    NIF_VENUE_MATCHES_PATH: ${NIF_VENUE_MATCHES_PATH:-}
+    NIF_CACHE_TTL_S: ${NIF_CACHE_TTL_S:-}
 
 volumes:
     logs:

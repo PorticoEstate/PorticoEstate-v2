@@ -21,8 +21,11 @@ This module provides a high-performance, configurable rendering system for calen
 
 - `time`: Renders the event time (start-end)
   - Props: `timeText`, `maxWidth`, `maxHeight`
+  - Shows the start time instead of the range on a narrow tile, and whenever the range is wider than the width the
+    time may draw in (`maxWidth`, or 35px in horizontal mode), so a wide `minimal` tile shows «15:00» rather than a
+    cut-off «15:…»; only a start time that does not fit either is cut off (`timeLine.ts`)
 - `title`: Renders the event title with truncation
-  - Props: `title`, `displayTime`, `maxHeight`
+  - Props: `title`, `displayTime`, `maxHeight`, `circlesWidth` (horizontal layouts only)
 - `organizer`: Renders the event organizer 
   - Props: `eventData`, `maxHeight`
 - `resourceCircles`: Renders resource indicators as colored circles with overflow counter
@@ -32,6 +35,9 @@ This module provides a high-performance, configurable rendering system for calen
   - Uses translation for "more" text from `tInstance('bookingfrontend.more')`
 - `customBadge`: Example custom component showing a colored badge with text
   - Props: `text`, `color`, `backgroundColor`, `borderRadius`, `padding`
+- `matchLabel`: The source label of a Banedagboka match («Kamp (Banedagboka)»), in the subtle text colour
+  - Props: `text`, `maxHeight`
+  - Fills the `organizer` slot for `external_match` events (see below)
 
 ## Using the System
 
@@ -107,6 +113,38 @@ export const LAYOUT_RULES: LayoutRule[] = [
   }
 ];
 ```
+
+### Per-Event-Type Slot Components
+
+The layout rules are shared by every event type: each rule's `components` name the *slots* a tile shows at that
+height. An event type that has its own data for a slot fills the slot with its own component, set in
+`eventTypeComponents.ts`. The component then appears from the same height on, in the same place, and gets the
+`componentProps` the layout rule gives the slot.
+
+A rule can be limited to named layouts. A Banedagboka match (`external_match`) has two:
+- it has no organizer, so `matchLabel` fills its `organizer` slot in every layout;
+- in the `minimal` and `short` layouts, `title` (the teams) fills its `time` slot: the shortest tiles show who plays,
+  and the tile's place on the grid gives the time.
+
+Every other event type renders exactly the components the rule names.
+
+In a horizontal layout the `title` component may use the whole line: the teams come first and are never truncated
+to make room for the resource circles. Afterwards it advances X past its text when all the circles fit in what is
+left of the line (`circlesWidth`, from `resourceCirclesWidth` in `resourceCircleMetrics.ts`, which also holds the
+circles' own geometry), and to the end of the line otherwise, so the circles are left out (`horizontalTitle.ts`).
+On a horizontal line, a component with no room left is not drawn.
+
+### Fitted Rows
+
+A vertical layout gives each text row 24px and the resources' row (the last) what is left, and every tier starts
+lower than its rows need: a tile at the bottom of its tier would draw its resource circles, or the list's «+N» line,
+past the canvas bottom. So the rows are fitted (`rowFit.ts`): when they do not fit, every text row that has
+something to draw gets the same share of the height the resources' row leaves, passed to it as `maxHeight`. Every
+row is still drawn, in the same order, for every event type. A tile whose rows fit is drawn exactly as before.
+
+A renderer that can have nothing to draw says so with `hasContent(props)` (the organizer of a booking or of an event
+without one, a match without its label, an event without resources); such a component takes no row, so it is not
+counted when the rows are fitted.
 
 ## Layout Configuration
 

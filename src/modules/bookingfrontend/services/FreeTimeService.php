@@ -3,6 +3,8 @@
 namespace App\modules\bookingfrontend\services;
 
 use App\Database\Db;
+use App\modules\booking\helpers\ApplicationHold;
+use App\modules\bookingfrontend\helpers\UserHelper;
 use App\modules\phpgwapi\security\Sessions;
 use App\modules\phpgwapi\services\Settings;
 
@@ -272,6 +274,19 @@ class FreeTimeService
 			(array)($bookings['results'] ?? [])
 		);
 
+		// Submitted applications and other sessions' cart lines: the holds the citizen's timeslot submit refuses on.
+		// Last, so anything already counted keeps the reason it gives today.
+		$this->tick('application_holds_start');
+		$this->addApplicationHolds(
+			$events,
+			$resourceIds,
+			$_from,
+			ApplicationHold::windowEnd($_to, $resources, $stopOnEndDate),
+			Sessions::getInstance()->get_session_id() ?: null,
+			static fn(): ?string => (new UserHelper())->ssn ?: null
+		);
+		$this->tick('application_holds_done');
+
 		// Generate timeslots
 		$this->tick('generate_slots_start');
 		$result = $this->generateTimeSlots($resources, $events, $buildingId, $_to, $stopOnEndDate, $detailedOverlap);
@@ -433,6 +448,26 @@ class FreeTimeService
 		}
 
 		return ['results' => array_values($grouped)];
+	}
+
+	/**
+	 * Every application holding a slot on the resources in the window (ApplicationHold, the rule the citizen's
+	 * timeslot submit refuses on), as calendar entries without id, status or name. The citizen's own cart lines in
+	 * this session are left out: getPartials adds those. Who is asking is resolved only when a submitted application
+	 * holds something in the window, as only such one can be the citizen's own.
+	 *
+	 * @param callable(): ?string $ssnResolver the logged-in citizen's national id number, or null
+	 */
+	private function addApplicationHolds(array &$events, array $resourceIds, \DateTime $from, \DateTime $to, ?string $sessionId, callable $ssnResolver): void
+	{
+		$rows = ApplicationHold::fetch($this->db, $resourceIds, $from->format('Y-m-d H:i'), $to->format('Y-m-d H:i'));
+		if (!$rows) {
+			return;
+		}
+		$ssn = ApplicationHold::needsIdentity($rows) ? $ssnResolver() : null;
+		foreach (ApplicationHold::calendarEntries($rows, $sessionId, $ssn) as $entry) {
+			$events['results'][] = $entry;
+		}
 	}
 
 	/**
@@ -765,7 +800,8 @@ class FreeTimeService
 			$eventStart = new \DateTime($event['from_'], $this->dateTimeZone);
 			$eventEnd = new \DateTime($event['to_'], $this->dateTimeZone);
 
-			$overlapBase = ($event['type'] == 'block' || ($event['status'] ?? null) == 'NEWPARTIAL1') ? 2 : 1;
+			$hold = ApplicationHold::entryHold($event);
+			$overlapBase = ApplicationHold::overlapStatus($hold);
 			$eventInfo = [
 				'id' => $event['id'] ?? null,
 				'type' => $event['type'],
@@ -778,19 +814,19 @@ class FreeTimeService
 			if (($eventStart <= $startTime && $eventEnd >= $endTime)
 				|| ($eventStart->format('Y-m-d H:i:s') === $startTime->format('Y-m-d H:i:s')
 					&& $eventEnd->format('Y-m-d H:i:s') === $endTime->format('Y-m-d H:i:s'))) {
-				return ['status' => $overlapBase, 'reason' => 'complete_overlap', 'type' => 'complete', 'event' => $eventInfo];
+				return ['status' => $overlapBase, 'reason' => 'complete_overlap', 'type' => 'complete', 'hold' => $hold, 'event' => $eventInfo];
 			}
 			// Complete containment
 			if ($eventStart > $startTime && $eventEnd < $endTime) {
-				return ['status' => $overlapBase, 'reason' => 'complete_containment', 'type' => 'complete', 'event' => $eventInfo];
+				return ['status' => $overlapBase, 'reason' => 'complete_containment', 'type' => 'complete', 'hold' => $hold, 'event' => $eventInfo];
 			}
 			// Start overlap
 			if ($eventStart <= $startTime && $eventEnd > $startTime && $eventEnd < $endTime) {
-				return ['status' => $overlapBase, 'reason' => 'start_overlap', 'type' => 'partial', 'event' => $eventInfo];
+				return ['status' => $overlapBase, 'reason' => 'start_overlap', 'type' => 'partial', 'hold' => $hold, 'event' => $eventInfo];
 			}
 			// End overlap
 			if ($eventStart > $startTime && $eventStart < $endTime && $eventEnd >= $endTime) {
-				return ['status' => $overlapBase, 'reason' => 'end_overlap', 'type' => 'partial', 'event' => $eventInfo];
+				return ['status' => $overlapBase, 'reason' => 'end_overlap', 'type' => 'partial', 'hold' => $hold, 'event' => $eventInfo];
 			}
 		}
 
@@ -1000,6 +1036,7 @@ class FreeTimeService
 					$overlapReason = is_array($overlapResult) ? $overlapResult['reason'] : null;
 					$overlapType = is_array($overlapResult) ? $overlapResult['type'] : null;
 					$overlapEvent = is_array($overlapResult) ? $overlapResult['event'] : null;
+					$overlapHold = is_array($overlapResult) ? ($overlapResult['hold'] ?? null) : null;
 
 					$timeslot = [
 						'when' => $startTime->format($datetimeformat) . ' - ' . $endTime->format($datetimeformat),
@@ -1017,6 +1054,9 @@ class FreeTimeService
 						}
 						if ($overlapType) {
 							$timeslot['overlap_type'] = $overlapType;
+						}
+						if ($overlapHold) {
+							$timeslot['overlap_hold'] = $overlapHold;
 						}
 						if ($overlapEvent) {
 							$timeslot['overlap_event'] = $overlapEvent;

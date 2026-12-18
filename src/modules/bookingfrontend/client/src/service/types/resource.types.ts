@@ -33,6 +33,10 @@ export interface IResource {
     cancellation_deadline_value: number | null;
     cancellation_deadline_unit: 'hours' | 'days' | 'weeks' | null;
     deny_application_if_booked: 0 | 1 | null;
+    /** The Banedagbok venue (handball.no venueUnitId) the resource is linked to; absent or null when not linked. */
+    banedagbok_venue_unit_id?: number | null;
+    /** Only the venue's matches on this court (Banedagboka's court name); absent, null or empty for every court. */
+    banedagbok_court_name?: string | null;
     building_id: number | null;
 	description_json?: string;
 	short_description: string | null; // JSON string containing localized descriptions

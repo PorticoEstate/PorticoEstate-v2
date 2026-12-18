@@ -44,6 +44,7 @@ export function registerAllComponents() {
   const { organizerRenderer } = require('./organizerRenderer');
   const { resourceCirclesRenderer } = require('./resourceCirclesRenderer');
   const { resourceListRenderer } = require('./resourceListRenderer');
+  const { matchLabelRenderer } = require('./matchLabelRenderer');
 
   // Import custom components
   try {
@@ -55,6 +56,7 @@ export function registerAllComponents() {
     componentRegistry.register(organizerRenderer);
     componentRegistry.register(resourceCirclesRenderer);
     componentRegistry.register(resourceListRenderer);
+    componentRegistry.register(matchLabelRenderer);
 
     // Register custom components
     componentRegistry.register(customBadgeRenderer);
@@ -75,3 +77,4 @@ export * from './titleRenderer';
 export * from './organizerRenderer';
 export * from './resourceCirclesRenderer';
 export * from './resourceListRenderer';
+export * from './matchLabelRenderer';

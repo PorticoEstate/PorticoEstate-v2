@@ -636,6 +636,7 @@ export class PorticoGateway
           error: true,
           message: err.message,
           translationKey: err.translationKey ?? null,
+          translationParams: err.translationParams ?? null,
         }),
         30,
       );
@@ -745,6 +746,7 @@ export class PorticoGateway
             type: 'error',
             text: isTranslatable ? `bookingfrontend.${err.translationKey}` : err.message,
             translatable: isTranslatable,
+            ...(isTranslatable && err.translationParams && { params: err.translationParams }),
           },
         ],
         timestamp: new Date().toISOString(),
@@ -865,6 +867,9 @@ export class PorticoGateway
         session?.sessionId || null,
         detailedOverlap ?? false,
         stopOnEndDate ?? false,
+        // Resolved server-side from the socket's own cookie (handleUpdateSession), never from the payload:
+        // marks the citizen's own submitted applications as theirs.
+        session?.userInfo?.ssn ?? null,
       );
 
       client.emit('message', {

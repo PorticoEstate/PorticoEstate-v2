@@ -9,6 +9,7 @@ import {
 	FCallBackgroundEvent,
 	FCallBaseEvent,
 	FCallEvent,
+	FCallExternalMatchEvent,
 	FCallTempEvent, FCEventClickArg,
 	FCEventContentArg,
 	HighlightEntity
@@ -39,6 +40,9 @@ import { useToast } from "@/components/toast/toast-context";
 import {isApplicationDeactivated} from "@/service/utils/deactivation-utils";
 import {closingAxisLabel, SLOT_LABEL_FORMAT} from "@/components/building-calendar/util/closing-axis-label";
 import {findSelectionOverlap} from "@/components/building-calendar/util/selection-overlap";
+import {FCallExternalMatchConverter, isExternalMatchEvent, isExternalMatchVisible} from "@/components/building-calendar/util/external-match-converter";
+import EventContentExternalMatch from "@/components/building-calendar/modules/event/content/event-content-external-match";
+import type {IExternalMatch} from "@/service/external-matches/external-match.types";
 
 interface FullCalendarViewProps {
 	calendarRef: React.MutableRefObject<FullCalendar | null>,
@@ -46,6 +50,8 @@ interface FullCalendarViewProps {
 	setViewMode: (viewMode: string) => void,
 	selectEvent: (event: FCallEvent | FCallTempEvent, storedTempEvents: FCallTempEvent[], targetEl?: HTMLElement) => void,
 	events?: IEvent[],
+	/** Read-only Banedagboka matches (GH issue 1583): drawn, but never part of `events` or any overlap check. */
+	externalMatches?: IExternalMatch[],
 	setCurrentDate: (value: (((prevState: DateTime) => DateTime) | DateTime)) => void,
 	currentDate: DateTime,
 	seasons?: Season[],
@@ -62,6 +68,7 @@ const FullCalendarView: FC<FullCalendarViewProps> = (props) => {
 		setViewMode,
 		selectEvent,
 		events,
+		externalMatches,
 		setCurrentDate,
 		currentDate,
 		seasons: rawSeasons,
@@ -170,6 +177,11 @@ const FullCalendarView: FC<FullCalendarViewProps> = (props) => {
 	// Memoize the results to prevent FullCalendar from receiving new object references on every render
 	const businessHours = useMemo(() => generateBusinessHours(), [generateBusinessHours]);
 
+	const visibleExternalMatches = useMemo(
+		() => (externalMatches ?? []).filter(match => isExternalMatchVisible(match, enabledResources)),
+		[externalMatches, enabledResources]
+	);
+
 	const eventConstraint = useMemo(() => ({
 		businessHours: businessHours,
 		startTime: slotMinTime,
@@ -226,6 +238,16 @@ const FullCalendarView: FC<FullCalendarViewProps> = (props) => {
 			if (eventStartTime < minTime) minTime = eventStartTime;
 			if (eventEndTime > maxTime) maxTime = eventEndTime;
 		});
+		// A late match widens the grid so it stays visible; one that ends after midnight keeps the day open to 24:00
+		visibleExternalMatches.forEach(match => {
+			const start = DateTime.fromISO(match.from_);
+			const end = DateTime.fromISO(match.to_);
+			const startTime = start.toFormat('HH:mm:ss');
+			const endTime = start.hasSame(end, 'day') ? end.toFormat('HH:mm:ss') : '24:00:00';
+
+			if (startTime < minTime) minTime = startTime;
+			if (endTime > maxTime) maxTime = endTime;
+		});
 
 		// If seasons is not set and isOrg is true, set default times for organizations
 		if (!seasons && isOrg) {
@@ -249,7 +271,7 @@ const FullCalendarView: FC<FullCalendarViewProps> = (props) => {
 				? '24:00:00'          // Allow until midnight
 				: maxTime             // Otherwise respect the boundary
 		);
-	}, [seasons, events, isOrg, viewStart, viewEnd, enabledResources]);
+	}, [seasons, events, visibleExternalMatches, isOrg, viewStart, viewEnd, enabledResources]);
 
 	useEffect(() => {
 		calculateAbsoluteMinMaxTimes();
@@ -463,14 +485,20 @@ const FullCalendarView: FC<FullCalendarViewProps> = (props) => {
 			.map((e) => FCallEventConverter(e, enabledResources, user))
 			.filter(e => e.mainEvent || e.backgroundEvent);
 
+		// Appended after the schedule events, which prioritizeEvents has already filtered: matches never go through it.
+		const externalMatchEvents = (externalMatches ?? [])
+			.map(match => FCallExternalMatchConverter(match, enabledResources))
+			.filter((item): item is FCallExternalMatchEvent => item !== null);
+
 		const allEvents: FCallBaseEvent[] = [
 			...convertedEvents.map(e => e.mainEvent).filter<FCallEvent>((item): item is FCallEvent => item !== null),
 			...convertedEvents.map(e => e.backgroundEvent).filter<FCallBackgroundEvent>((item): item is FCallBackgroundEvent => item !== null),
+			...externalMatchEvents,
 			...renderBackgroundEvents()
 		];
 
 		setCalendarEvents(allEvents);
-	}, [events, enabledResources, renderBackgroundEvents, user]);
+	}, [events, externalMatches, enabledResources, renderBackgroundEvents, user]);
 
 	useEffect(() => {
 		if (isMobile) {
@@ -498,6 +526,12 @@ const FullCalendarView: FC<FullCalendarViewProps> = (props) => {
 		}
 
 		const viewType = calendarRef.current?.getApi().view.type;
+		if (type === 'external_match') {
+			return <EventContentExternalMatch
+				eventInfo={eventInfo as FCEventContentArg<FCallExternalMatchEvent>}
+				list={viewType === 'listWeek' || viewType === 'listDay'}
+			/>;
+		}
 		if (viewType === 'listWeek' || viewType === 'listDay') {
 			return <EventContentList
 				eventInfo={eventInfo as FCEventContentArg<FCallEvent>}
@@ -545,6 +579,10 @@ const FullCalendarView: FC<FullCalendarViewProps> = (props) => {
 		// Check if the clicked event is a background event
 		if ('display' in clickInfo.event && clickInfo.event.display === 'background') {
 			// Do not open popper for background events
+			return;
+		}
+		// A Banedagboka match is read-only: no popper, nothing to open
+		if (isExternalMatchEvent(clickInfo.event)) {
 			return;
 		}
 
@@ -993,7 +1031,7 @@ const FullCalendarView: FC<FullCalendarViewProps> = (props) => {
 				setViewStart(DateTime.fromJSDate(dateInfo.start));
 				setViewEnd(DateTime.fromJSDate(dateInfo.end));
 			}}
-			eventContent={(eventInfo: FCEventContentArg<FCallEvent | FCallTempEvent>) => renderEventContent(eventInfo)}
+			eventContent={(eventInfo: FCEventContentArg<FCallEvent | FCallTempEvent | FCallExternalMatchEvent>) => renderEventContent(eventInfo)}
 			views={{
 				timeGrid: {
 					slotLabelFormat: SLOT_LABEL_FORMAT

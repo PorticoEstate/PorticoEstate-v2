@@ -45,6 +45,8 @@ class booking_soresource extends booking_socommon
 				'cancellation_deadline_value' => array('type' => 'int', 'required' => false),
 				'cancellation_deadline_unit' => array('type' => 'string', 'required' => false),
 				'deny_application_if_booked' => array('type' => 'int', 'required' => false),
+				'banedagbok_venue_unit_id' => array('type' => 'int', 'required' => false),
+				'banedagbok_court_name' => array('type' => 'string', 'required' => false),
 				'building_id' => array(
 					'type' => 'int',
 					'query' => true,
@@ -210,6 +212,26 @@ class booking_soresource extends booking_socommon
 		{
 			$entity['simple_booking_end_date'] = phpgwapi_datetime::date_to_timestamp($entity['simple_booking_end_date']);
 		}
+		if (array_key_exists('banedagbok_venue_unit_id', $entity) && is_string($entity['banedagbok_venue_unit_id']))
+		{
+			// An empty field unlinks the resource: store NULL, never 0.
+			$entity['banedagbok_venue_unit_id'] = trim($entity['banedagbok_venue_unit_id']);
+			if ($entity['banedagbok_venue_unit_id'] === '')
+			{
+				$entity['banedagbok_venue_unit_id'] = null;
+			}
+		}
+		if (array_key_exists('banedagbok_court_name', $entity) && is_string($entity['banedagbok_court_name']))
+		{
+			/**
+			 * The Banedagbok court name (part of GH issue 1583) is compared with Banedagboka's own text, so it is
+			 * stored as plain text: the form's string sanitising turns «(», «;», «&» and quotes into entities, which
+			 * are decoded here. Whitespace is collapsed and trimmed; an empty field means every court: NULL.
+			 */
+			$court = html_entity_decode($entity['banedagbok_court_name'], ENT_QUOTES | ENT_HTML5, 'UTF-8');
+			$court = trim(preg_replace('/\s+/u', ' ', $court) ?? '');
+			$entity['banedagbok_court_name'] = $court === '' ? null : $court;
+		}
 	}
 
 	function doValidate($entity, booking_errorstack $errors)
@@ -228,6 +250,56 @@ class booking_soresource extends booking_socommon
 		{
 			$errors['direct_booking'] = $refusal;
 		}
+
+		/**
+		 * The Banedagbok venue unit id (part of GH issue 1583) is a positive integer or NULL.
+		 * It is validated on its raw text, because the int marshalling would turn «abc» into 0;
+		 * the CHECK constraint on bb_resource is the second guard.
+		 */
+		$venueUnitId = $entity['banedagbok_venue_unit_id'] ?? null;
+		if ($venueUnitId !== null && !self::is_positive_int4($venueUnitId))
+		{
+			$errors['banedagbok_venue_unit_id'] = lang('banedagbok_venue_unit_id_invalid');
+		}
+
+		/** The Banedagbok court name fits bb_resource.banedagbok_court_name, varchar(200). */
+		$courtName = $entity['banedagbok_court_name'] ?? null;
+		if ($courtName !== null && (!is_string($courtName) || mb_strlen($courtName, 'UTF-8') > 200))
+		{
+			$errors['banedagbok_court_name'] = lang('banedagbok_court_name_invalid');
+		}
+	}
+
+	/**
+	 * An empty Banedagbok court name is stored as NULL (every court). socommon::update() turns every value into a
+	 * trimmed string before it is marshalled, so the NULL preValidate sets would otherwise be written as '', which
+	 * bb_resource_banedagbok_court_name_check refuses: every save of a resource without a court would fail.
+	 * Every other field is marshalled as before.
+	 */
+	public function marshal_field_value($field, $value)
+	{
+		if ($field === 'banedagbok_court_name' && ($value === null || (is_string($value) && trim($value) === '')))
+		{
+			return $this->db_null;
+		}
+		return parent::marshal_field_value($field, $value);
+	}
+
+	/**
+	 * True for a positive integer, or its decimal text without sign or leading zero,
+	 * that fits a PostgreSQL int4.
+	 */
+	private static function is_positive_int4($value): bool
+	{
+		if (is_int($value))
+		{
+			return $value > 0 && $value <= 2147483647;
+		}
+		if (!is_string($value) || !preg_match('/^[1-9][0-9]{0,9}$/', $value))
+		{
+			return false;
+		}
+		return (int)$value <= 2147483647;
 	}
 
 	function _get_conditions($query, $filters)

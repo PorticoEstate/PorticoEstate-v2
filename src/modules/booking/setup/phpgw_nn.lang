@@ -1424,6 +1424,23 @@ allocations generated from season %1 (%2 - %3)	booking	nn	Tildelingar generert f
 application generated from season %1 by %2	booking	nn	Søknad generert frå sesong %1 av %2
 total including hospitality (incl. vat)	booking	nn	Totalt inkludert servering (inkl. mva.)
 unable to calculate hospitality cost	booking	nn	Kan ikkje berekne kostnaden for servering.
+infoscreen	booking	nn	Infoskjerm
+banedagbok_venue_unit_id	booking	nn	Banedagbok bane-ID (venueUnitId)
+banedagbok_venue_unit_id_help	booking	nn	Talet etter venueUnitId= i Banedagbok-lenkja. Tomt felt tyder ikkje kopla.
+banedagbok_venue_unit_id_invalid	booking	nn	Banedagbok bane-ID må vere eit positivt heiltal
+slot_free_one_other_application	booking	nn	Ledig (1 anna søknad på same tid)
+slot_free_other_applications	booking	nn	Ledig (%1 andre søknader på same tid)
+slot_free_in_cart	booking	nn	Ledig (under bestilling i ei handlekorg)
+slot_held_by	booking	nn	Blir også halde av:
+slot_in_cart	booking	nn	Under bestilling i ei handlekorg (ikkje sendt inn enno)
+slot_holds_time	booking	nn	Held tidspunktet
+slot_held_by_this_application	booking	nn	Held tidspunktet: så lenge søknaden ikkje er avslått eller kansellert, får andre som vel same tid i kalenderen beskjed om at ressursen allereie er reservert.
+banedagbok_court_name	booking	nn	Banedagbok banenamn (valfritt)
+banedagbok_court_name_help	booking	nn	Vis berre kampane på denne bana. Skriv heile banenamnet nøyaktig slik Banedagboka viser det, med ein eventuell del etter « - »; store og små bokstavar spelar inga rolle. Tomt felt viser kampane på alle baner under bane-ID-en.
+banedagbok_court_name_invalid	booking	nn	Banenamnet kan vere på høgst 200 teikn
+banedagbok_court_name_all	booking	nn	Alle baner
+banedagbok_court_names_known	booking	nn	Baner Banedagboka har vist for dette anlegget nyleg:
+banedagbok_court_names_none	booking	nn	Ingen banenamn er henta for dette anlegget enno. Dei blir henta når nokon opnar kalenderen til bygget og blir viste her etterpå.
 unable to load articles	booking	nn	Kan ikkje laste inn artiklar.
 invalid reservation type	booking	nn	Ugyldig reservasjonstype.
 invalid purchase order line	booking	nn	Ugyldig ordrelinje.
@@ -1433,6 +1450,5 @@ missing purchase order lines. reload the page and try again.	booking	nn	Ordrelin
 invalid tax code	booking	nn	Ugyldig mva-kode.
 purchase order amount is too large	booking	nn	Ordrebeløpet er for stort.
 this reservation has already been exported.	booking	nn	Denne reservasjonen er allereie eksportert.
-infoscreen	booking	nn	Infoskjerm
 series_template_not_saved	booking	nn	Tildelingane vart oppretta, men vekemalen for sesong %1 vart ikkje lagra: %2
 Could not save week template	booking	nn	Kunne ikkje lagre vekemalen

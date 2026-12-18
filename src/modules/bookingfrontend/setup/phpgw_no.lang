@@ -1347,3 +1347,13 @@ application_deactivated_in_cart	bookingfrontend	no	Handlekurven inneholder en re
 tips while waiting text	bookingfrontend	no	Tekst i «Tips mens du venter»
 tips while waiting text note	bookingfrontend	no	Vises på en søknad i Min side mens den venter på behandling. Fyll ut alle språk; er bokmål eller nynorsk tom, brukes den andre. La alle stå tomme for å vise standardteksten.
 tips_while_waiting_text_incomplete	bookingfrontend	no	«Tips mens du venter» er ikke lagret: et språk mangler tekst. Fyll ut alle språk (bokmål og nynorsk kan bruke hverandres tekst), eller la alle stå tomme for å bruke standardteksten.
+external_match_label	bookingfrontend	no	Kamp (Banedagboka)
+external_match_source	bookingfrontend	no	Kilde: Banedagboka
+slot_applied	bookingfrontend	no	Søkt om
+slot_applied_reason	bookingfrontend	no	Venter på behandling
+slot_own_application_reason	bookingfrontend	no	Du har allerede søkt om dette tidspunktet
+slot_in_progress	bookingfrontend	no	Under bestilling
+resource_already_booked_applied	bookingfrontend	no	{{resource}} er ikke ledig {{from}}–{{to}}: noen har allerede søkt om dette tidspunktet, og søknaden venter på behandling.
+resource_already_booked_taken	bookingfrontend	no	{{resource}} er ikke ledig {{from}}–{{to}}: tidspunktet er allerede tildelt eller booket.
+resource_already_booked_in_progress	bookingfrontend	no	{{resource}} er ikke ledig {{from}}–{{to}}: noen andre er i ferd med å bestille dette tidspunktet.
+resource_already_booked_own	bookingfrontend	no	Du har allerede søkt om {{resource}} {{from}}–{{to}}.

@@ -1,0 +1,67 @@
+{
+	"_comment": "One fixture set for every check in run.mts: the Postgres predicate comparison, the three citizen free-time lanes and the case officer's date rows. Resource 1 takes timeslot bookings, resource 2 is another resource. Dates are far in the future so no slot is ever in the past.",
+	"window": {"from": "2099-01-01 00:00:00", "to": "2099-01-31 23:59:00"},
+	"resources": [1, 2],
+	"applications": [
+		{"id": 101, "status": "NEW", "active": 1, "session_id": null, "customer_ssn": "ssn-other", "contact_name": "Ola Testperson", "customer_organization_name": "", "customer_identifier_type": "ssn", "resource_id": 1, "from_": "2099-01-02 15:00:00", "to_": "2099-01-03 12:00:00"},
+		{"id": 114, "status": "NEW", "active": 1, "session_id": null, "customer_ssn": null, "contact_name": "Kontakt i laget", "customer_organization_name": "Testlaget", "customer_identifier_type": "organization_number", "resource_id": 1, "from_": "2099-01-02 15:00:00", "to_": "2099-01-03 12:00:00"},
+		{"id": 115, "status": "NEWPARTIAL1", "active": 1, "session_id": "sess-other", "customer_ssn": null, "contact_name": "dummy", "customer_organization_name": "", "customer_identifier_type": "organization_number", "resource_id": 1, "from_": "2099-01-02 15:00:00", "to_": "2099-01-03 12:00:00"},
+		{"id": 116, "status": "REJECTED", "active": 1, "session_id": null, "customer_ssn": "ssn-other", "contact_name": "Avslått Søker", "customer_organization_name": "", "customer_identifier_type": "ssn", "resource_id": 1, "from_": "2099-01-02 15:00:00", "to_": "2099-01-03 12:00:00"},
+		{"id": 102, "status": "PENDING", "active": 1, "session_id": null, "customer_ssn": "ssn-other", "contact_name": "Per Testperson", "customer_organization_name": "", "customer_identifier_type": "ssn", "resource_id": 1, "from_": "2099-01-04 10:00:00", "to_": "2099-01-04 12:00:00"},
+		{"id": 103, "status": "ACCEPTED", "active": 1, "session_id": null, "customer_ssn": "ssn-other", "contact_name": "Kari Testperson", "customer_organization_name": "", "customer_identifier_type": "ssn", "resource_id": 1, "from_": "2099-01-04 13:00:00", "to_": "2099-01-04 15:00:00"},
+		{"id": 104, "status": "NEWPARTIAL1", "active": 1, "session_id": "sess-other", "customer_ssn": null, "contact_name": "dummy", "customer_organization_name": "", "customer_identifier_type": "organization_number", "resource_id": 1, "from_": "2099-01-05 10:00:00", "to_": "2099-01-05 12:00:00"},
+		{"id": 105, "status": "NEWPARTIAL1", "active": 1, "session_id": "sess-viewer", "customer_ssn": null, "contact_name": "dummy", "customer_organization_name": "", "customer_identifier_type": "organization_number", "resource_id": 1, "from_": "2099-01-05 13:00:00", "to_": "2099-01-05 15:00:00"},
+		{"id": 106, "status": "NEW", "active": 1, "session_id": null, "customer_ssn": "ssn-viewer", "contact_name": "Viewer Selv", "customer_organization_name": "", "customer_identifier_type": "ssn", "resource_id": 1, "from_": "2099-01-06 10:00:00", "to_": "2099-01-06 12:00:00"},
+		{"id": 107, "status": "REJECTED", "active": 1, "session_id": null, "customer_ssn": "ssn-other", "contact_name": "Avslått Søker", "customer_organization_name": "", "customer_identifier_type": "ssn", "resource_id": 1, "from_": "2099-01-07 10:00:00", "to_": "2099-01-07 12:00:00"},
+		{"id": 108, "status": "CANCELLED", "active": 1, "session_id": null, "customer_ssn": "ssn-other", "contact_name": "Kansellert Søker", "customer_organization_name": "", "customer_identifier_type": "ssn", "resource_id": 1, "from_": "2099-01-07 13:00:00", "to_": "2099-01-07 15:00:00"},
+		{"id": 109, "status": "NEW", "active": 0, "session_id": null, "customer_ssn": "ssn-other", "contact_name": "Inaktiv Søker", "customer_organization_name": "", "customer_identifier_type": "ssn", "resource_id": 1, "from_": "2099-01-08 10:00:00", "to_": "2099-01-08 12:00:00"},
+		{"id": 110, "status": "NEW", "active": 1, "session_id": null, "customer_ssn": "ssn-other", "contact_name": "Annen Ressurs", "customer_organization_name": "", "customer_identifier_type": "ssn", "resource_id": 2, "from_": "2099-01-08 13:00:00", "to_": "2099-01-08 15:00:00"},
+		{"id": 111, "status": "NEW", "active": 1, "session_id": null, "customer_ssn": "ssn-other", "contact_name": "Korrupt Slutt", "customer_organization_name": "", "customer_identifier_type": "ssn", "resource_id": 2, "from_": "2099-01-12 10:00:00", "to_": "57145-01-01 00:00:00"},
+		{"id": 112, "status": "NEW", "active": 1, "session_id": null, "customer_ssn": "ssn-other", "contact_name": "Korrupt Start", "customer_organization_name": "", "customer_identifier_type": "ssn", "resource_id": 1, "from_": "57145-01-01 00:00:00", "to_": "57145-01-02 00:00:00"},
+		{"id": 113, "status": "NEW", "active": 1, "session_id": "sess-viewer", "customer_ssn": null, "contact_name": "Viewer Sesjon", "customer_organization_name": "", "customer_identifier_type": "ssn", "resource_id": 1, "from_": "2099-01-10 10:00:00", "to_": "2099-01-10 12:00:00"}
+	],
+	"viewers": {
+		"citizen": {"session_id": "sess-viewer", "ssn": "ssn-viewer"},
+		"anonymous": {"session_id": null, "ssn": null}
+	},
+	"slots": [
+		{"name": "NEW application, exact slot", "resource": 1, "from": "2099-01-02 15:00:00", "to": "2099-01-03 12:00:00", "expect": {"citizen": [2, "applied"], "anonymous": [2, "applied"]}},
+		{"name": "NEW application, slot ends inside it", "resource": 1, "from": "2099-01-02 11:00:00", "to": "2099-01-02 16:00:00", "expect": {"citizen": [2, "applied"], "anonymous": [2, "applied"]}},
+		{"name": "PENDING application", "resource": 1, "from": "2099-01-04 10:00:00", "to": "2099-01-04 12:00:00", "expect": {"citizen": [2, "applied"], "anonymous": [2, "applied"]}},
+		{"name": "ACCEPTED application", "resource": 1, "from": "2099-01-04 13:00:00", "to": "2099-01-04 15:00:00", "expect": {"citizen": [1, "accepted"], "anonymous": [1, "accepted"]}},
+		{"name": "slot touching two applications", "resource": 1, "from": "2099-01-04 12:00:00", "to": "2099-01-04 13:00:00", "expect": {"citizen": [false, null], "anonymous": [false, null]}},
+		{"name": "another session's cart line", "resource": 1, "from": "2099-01-05 10:00:00", "to": "2099-01-05 12:00:00", "expect": {"citizen": [2, "in_progress"], "anonymous": [2, "in_progress"]}},
+		{"name": "the viewer's own cart line (added by the own-cart query, not here)", "resource": 1, "from": "2099-01-05 13:00:00", "to": "2099-01-05 15:00:00", "expect": {"citizen": [false, null], "anonymous": [2, "in_progress"]}},
+		{"name": "the viewer's own application, by national id number", "resource": 1, "from": "2099-01-06 10:00:00", "to": "2099-01-06 12:00:00", "expect": {"citizen": [2, "own_application"], "anonymous": [2, "applied"]}},
+		{"name": "REJECTED application", "resource": 1, "from": "2099-01-07 10:00:00", "to": "2099-01-07 12:00:00", "expect": {"citizen": [false, null], "anonymous": [false, null]}},
+		{"name": "CANCELLED application", "resource": 1, "from": "2099-01-07 13:00:00", "to": "2099-01-07 15:00:00", "expect": {"citizen": [false, null], "anonymous": [false, null]}},
+		{"name": "inactive NEW application", "resource": 1, "from": "2099-01-08 10:00:00", "to": "2099-01-08 12:00:00", "expect": {"citizen": [false, null], "anonymous": [false, null]}},
+		{"name": "NEW application on another resource", "resource": 1, "from": "2099-01-08 13:00:00", "to": "2099-01-08 15:00:00", "expect": {"citizen": [false, null], "anonymous": [false, null]}},
+		{"name": "NEW application on this resource", "resource": 2, "from": "2099-01-08 13:00:00", "to": "2099-01-08 15:00:00", "expect": {"citizen": [2, "applied"], "anonymous": [2, "applied"]}},
+		{"name": "the viewer's own application, by session", "resource": 1, "from": "2099-01-10 10:00:00", "to": "2099-01-10 12:00:00", "expect": {"citizen": [2, "own_application"], "anonymous": [2, "applied"]}},
+		{"name": "application whose end is a corrupt far-future date", "resource": 2, "from": "2099-01-20 10:00:00", "to": "2099-01-20 12:00:00", "pg_only": "PHP DateTime reads the year 57145 as 2005, so the PHP lanes cannot place such an end; the SQL copies are compared on it, the lanes are not", "expect": {"citizen": [2, "applied"], "anonymous": [2, "applied"]}},
+		{"name": "free slot", "resource": 1, "from": "2099-01-21 10:00:00", "to": "2099-01-21 12:00:00", "expect": {"citizen": [false, null], "anonymous": [false, null]}}
+	],
+	"window_end": [
+		{"name": "stop on end date: the requested end plus the longest timeslot", "to": "2099-01-07 23:59:59", "stop_on_end_date": true,
+			"resources": [{"to": "2099-03-31 23:59:59", "booking_day_default_lenght": 1}, {"to": "2099-02-28 23:59:59", "booking_day_default_lenght": -1}], "expect": "2099-01-09 23:59:59"},
+		{"name": "no stop: the latest resource end plus the longest timeslot", "to": "2099-01-07 23:59:59", "stop_on_end_date": false,
+			"resources": [{"to": "2099-03-31 23:59:59", "booking_day_default_lenght": 1}, {"to": "2099-02-28 23:59:59", "booking_day_default_lenght": 3}], "expect": "2099-04-04 23:59:59"},
+		{"name": "same-day timeslots only: one day past the requested end", "to": "2099-01-07 23:59:59", "stop_on_end_date": true,
+			"resources": [{"to": "2099-01-07 23:59:59", "booking_day_default_lenght": -1}], "expect": "2099-01-08 23:59:59"}
+	],
+	"officer": [
+		{"name": "NEW application: other applications and a cart on its time, not itself, not a rejected one", "app": {"id": 101, "status": "NEW", "active": 1}, "simple_booking": 1, "from": "2099-01-02 15:00:00", "to": "2099-01-03 12:00:00",
+			"expect": {"holds_slot": true, "competing": [[114, "NEW", "Testlaget"]], "carts": 1}},
+		{"name": "the organisation's application sees the person's", "app": {"id": 114, "status": "NEW", "active": 1}, "simple_booking": 1, "from": "2099-01-02 15:00:00", "to": "2099-01-03 12:00:00",
+			"expect": {"holds_slot": true, "competing": [[101, "NEW", "Ola Testperson"]], "carts": 1}},
+		{"name": "a rejected application holds nothing", "app": {"id": 116, "status": "REJECTED", "active": 1}, "simple_booking": 1, "from": "2099-01-02 15:00:00", "to": "2099-01-03 12:00:00",
+			"expect": {"holds_slot": false, "competing": [[101, "NEW", "Ola Testperson"], [114, "NEW", "Testlaget"]], "carts": 1}},
+		{"name": "an inactive application holds nothing", "app": {"id": 109, "status": "NEW", "active": 0}, "simple_booking": 1, "from": "2099-01-08 10:00:00", "to": "2099-01-08 12:00:00",
+			"expect": {"holds_slot": false, "competing": [], "carts": 0}},
+		{"name": "no timeslot bookings on the resource: nothing to hold against", "app": {"id": 101, "status": "NEW", "active": 1}, "simple_booking": 0, "from": "2099-01-02 15:00:00", "to": "2099-01-03 12:00:00",
+			"expect": {"holds_slot": false, "competing": [[114, "NEW", "Testlaget"]], "carts": 1}},
+		{"name": "nothing else on the time", "app": {"id": 102, "status": "PENDING", "active": 1}, "simple_booking": 1, "from": "2099-01-04 10:00:00", "to": "2099-01-04 12:00:00",
+			"expect": {"holds_slot": true, "competing": [], "carts": 0}}
+	]
+}

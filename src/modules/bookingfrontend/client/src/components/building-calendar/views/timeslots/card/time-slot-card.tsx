@@ -1,12 +1,18 @@
 import React, { FC } from 'react';
 import { DateTime } from 'luxon';
 import styles from './time-slot-card.module.scss';
-import {IFreeTimeSlot} from "@/service/pecalendar.types";
+import {IFreeTimeSlot, TSlotHold} from "@/service/pecalendar.types";
 import {useTrans} from "@/app/i18n/ClientTranslationProvider";
-import {Button, Spinner} from "@digdir/designsystemet-react";
+import {Button, Paragraph, Spinner} from "@digdir/designsystemet-react";
 import ColourCircle from "@/components/building-calendar/modules/colour-circle/colour-circle";
 import {ColourIndex} from "@/service/hooks/Colours";
 import { usePartialApplications } from '@/service/hooks/api-hooks';
+
+/** The reason shown for a slot an application holds, by why it is held (IFreeTimeSlot.overlap_hold). */
+const HOLD_REASON_KEYS: Partial<Record<TSlotHold, string>> = {
+	applied: 'bookingfrontend.slot_applied_reason',
+	own_application: 'bookingfrontend.slot_own_application_reason',
+};
 
 interface TimeSlotCardProps {
 	slot: IFreeTimeSlot;
@@ -24,8 +30,29 @@ const TimeSlotCard: FC<TimeSlotCardProps> = ({ slot, resourceId, onSelect, isPro
 	const { data: partialApplications } = usePartialApplications();
 	const sameDay = startDateTime.hasSame(endDateTime, 'day');
 
+	const hasRemovableOverlap = slot.overlap &&
+		slot.overlap_reason === 'complete_overlap' &&
+		slot.overlap_type === 'complete' &&
+		slot.overlap_event?.type === 'application' &&
+		slot.overlap_event?.status === 'NEWPARTIAL1' &&
+		slot.overlap_event?.id !== undefined &&
+		partialApplications?.list.some(app => app.id === slot.overlap_event?.id);
+
 	const getStatusText = (slot: IFreeTimeSlot) => {
 		const { overlap, overlap_reason, overlap_type } = slot;
+
+		// The viewer's own cart line reads as it always has
+		if (!hasRemovableOverlap) {
+			switch (slot.overlap_hold) {
+				case 'applied':
+				case 'own_application':
+					return t('bookingfrontend.slot_applied');
+				case 'in_progress':
+					return t('bookingfrontend.slot_in_progress');
+				case 'accepted':
+					return t('bookingfrontend.reserved');
+			}
+		}
 
 		switch (overlap) {
 			case false:
@@ -56,15 +83,8 @@ const TimeSlotCard: FC<TimeSlotCardProps> = ({ slot, resourceId, onSelect, isPro
 		return date.toFormat("d'.' LLL").toLowerCase();
 	};
 
-	const hasRemovableOverlap = slot.overlap &&
-		slot.overlap_reason === 'complete_overlap' &&
-		slot.overlap_type === 'complete' &&
-		slot.overlap_event?.type === 'application' &&
-		slot.overlap_event?.status === 'NEWPARTIAL1' &&
-		slot.overlap_event?.id !== undefined &&
-		partialApplications?.list.some(app => app.id === slot.overlap_event?.id);
-
-
+	// Why an application holds the slot, where «Velg» would be: no name, organisation or application id
+	const holdReasonKey = !hasRemovableOverlap && slot.overlap_hold ? HOLD_REASON_KEYS[slot.overlap_hold] : undefined;
 
 	return (
 		<div className={styles.card}>
@@ -111,6 +131,11 @@ const TimeSlotCard: FC<TimeSlotCardProps> = ({ slot, resourceId, onSelect, isPro
 					>
 						{t('booking.select')}
 					</Button>
+				)}
+				{!isProcessing && holdReasonKey && (
+					<Paragraph data-size={'xs'} className={styles.holdReason}>
+						{t(holdReasonKey)}
+					</Paragraph>
 				)}
 				{!isProcessing && hasRemovableOverlap && (
 					<Button

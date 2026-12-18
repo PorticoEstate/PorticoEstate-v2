@@ -1346,3 +1346,13 @@ application_deactivated_in_cart	bookingfrontend	en	The cart contains a resource 
 tips while waiting text	bookingfrontend	en	Text in «Tips while you wait»
 tips while waiting text note	bookingfrontend	en	Shown on an application in My page while it awaits processing. Fill in every language; if Bokmål or Nynorsk is empty, the other is used. Leave all empty to show the standard text.
 tips_while_waiting_text_incomplete	bookingfrontend	en	«Tips while you wait» was not saved: a language has no text. Fill in every language (Bokmål and Nynorsk can use each other's text), or leave all empty to use the standard text.
+external_match_label	bookingfrontend	en	Match (Banedagboka)
+external_match_source	bookingfrontend	en	Source: Banedagboka
+slot_applied	bookingfrontend	en	Applied for
+slot_applied_reason	bookingfrontend	en	Awaiting processing
+slot_own_application_reason	bookingfrontend	en	You have already applied for this time
+slot_in_progress	bookingfrontend	en	Being booked
+resource_already_booked_applied	bookingfrontend	en	{{resource}} is not available {{from}}–{{to}}: someone has already applied for this time, and the application is awaiting processing.
+resource_already_booked_taken	bookingfrontend	en	{{resource}} is not available {{from}}–{{to}}: the time has already been allocated or booked.
+resource_already_booked_in_progress	bookingfrontend	en	{{resource}} is not available {{from}}–{{to}}: someone else is booking this time right now.
+resource_already_booked_own	bookingfrontend	en	You have already applied for {{resource}} {{from}}–{{to}}.

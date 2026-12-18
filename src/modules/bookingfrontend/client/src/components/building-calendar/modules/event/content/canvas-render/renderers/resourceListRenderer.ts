@@ -6,6 +6,7 @@ import { drawTruncatedText, drawDebugOutline, DEBUG_CANVAS_DIMENSIONS, DEBUG_CAN
  */
 export const resourceListRenderer: CanvasComponentRenderer = {
   name: 'resourceList',
+  hasContent: (props) => !!props?.resources?.length,
   render: (
     context: CanvasDrawContext,
     props: {

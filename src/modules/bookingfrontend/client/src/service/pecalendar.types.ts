@@ -145,6 +145,8 @@ export interface IEventDate {
 }
 
 
+export type TSlotHold = 'booked' | 'accepted' | 'applied' | 'in_progress' | 'own_application' | 'own_cart';
+
 export interface IFreeTimeSlot {
 	when: string
 	start: string
@@ -155,6 +157,13 @@ export interface IFreeTimeSlot {
 	overlap_reason?: 'time_in_past' | 'complete_overlap' | 'complete_containment' |
 		'start_overlap' | 'end_overlap';
 	overlap_type?: 'disabled' | 'complete' | 'partial';
+	/**
+	 * Why the slot is not free (sent with overlap_reason, except for time_in_past). Never names anyone:
+	 * booked = an event, allocation or booking; accepted = someone's accepted application;
+	 * applied = someone's application waiting to be processed; in_progress = someone else's cart or selection;
+	 * own_application = the viewer's own submitted application; own_cart = the viewer's own cart line.
+	 */
+	overlap_hold?: TSlotHold;
 	resource_id?: number;
 	overlap_event?: {
 		id?: number;

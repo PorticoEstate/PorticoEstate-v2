@@ -2,6 +2,7 @@ import {IEvent, IShortResource} from "@/service/pecalendar.types";
 import {EventClickArg, EventContentArg} from "@fullcalendar/core";
 import {EventImpl} from "@fullcalendar/core/internal";
 import {IApplication} from "@/service/types/api/application.types";
+import type {IExternalMatch} from "@/service/external-matches/external-match.types";
 
 
 export type ValidCalendarType = IEvent['type'] | 'temporary' | 'background'
@@ -22,7 +23,7 @@ export interface FCEventClickArg<T = EventImpl> extends Omit<EventClickArg, 'eve
 }
 
 
-export type FCallBaseEvent = FCallEvent | FCallTempEvent | FCallBackgroundEvent
+export type FCallBaseEvent = FCallEvent | FCallTempEvent | FCallBackgroundEvent | FCallExternalMatchEvent
 
 export interface FCallEvent {
     id: number;
@@ -76,4 +77,22 @@ export interface FCallBackgroundEvent {
 		source?: string;
 		debug?: any;
     }
+}
+
+/**
+ * A Banedagboka match (part of GH issue 1583). Read-only: not clickable, not editable, and kept out of
+ * every overlap check, which consider only event/booking/allocation and closed time.
+ */
+export interface FCallExternalMatchEvent {
+    id: string;
+    title: string;
+    start: Date;
+    end: Date;
+    allDay: false;
+    editable: false;
+    className: string[] | string;
+    extendedProps: {
+        type: 'external_match';
+        source: IExternalMatch;
+    };
 }

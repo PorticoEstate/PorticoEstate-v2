@@ -6,7 +6,7 @@ Veiledningen har fem deler: innstillingene (1), serveren (2, teknisk drift), Akt
 
 ## 1. Innstillingene
 
-Dette er miljøvariabler for `nextjs`-containeren **mens den kjører**. De leses ikke ved bygging: legg dem aldri inn som build-args, for da havner de i image-et. `docker-compose.yml` i repoet sender dem inn fra `.env` i rotmappa. Bruker instansen en egen compose-fil eller en annen orkestrering, gjelder de samme navnene: sett dem i miljøet til Next-containeren.
+Dette er miljøvariabler for `nextjs`-containeren **mens den kjører**. De leses ikke ved bygging: legg dem aldri inn som build-args, for da havner de i image-et. I `docker-compose.yml` i repoet står de i blokka `x-common-variables`, med verdien skrevet rett inn eller hentet fra `.env` i rotmappa (se 2.2). Bruker instansen en egen compose-fil eller en annen orkestrering, gjelder de samme navnene: sett dem i miljøet til Next-containeren.
 
 Tom verdi betyr standardverdien.
 
@@ -31,9 +31,24 @@ Next-serveren leser innstillingene fra sitt eget miljø, og det settes når cont
 
 Klient-ID og klienthemmelighet utstedes av NIF (Norges idrettsforbund). Spør den som forvalter NIF-avtalen for Aktiv kommune om verdiene. Send aldri hemmeligheten i e-post, chat eller saker. Kilden `handball` trenger ingen nøkkel.
 
-### 2.2 Legg verdiene i `.env` i rotmappa
+### 2.2 Sett verdiene: i `x-common-variables` eller i `.env`
 
-Rotmappa er mappa med `docker-compose.yml`. Alle navnene står i `.env.example`.
+De åtte navnene står i blokka `x-common-variables` øverst i `docker-compose.yml`, hver som `NAVN: ${NAVN:-}`. Verdien kan settes på to måter, med de samme navnene:
+
+**A. Rett inn i `x-common-variables`.** Bytt ut `${NAVN:-}` med verdien:
+
+```
+x-common-variables: &common-variables
+    ...
+    BANEDAGBOKA_SOURCE: nif
+    NIF_CLIENT_ID: <klient-ID>
+    NIF_CLIENT_SECRET: <hemmelighet>
+```
+
+- Skriv hvert `$` i en verdi her som `$$`. Docker Compose leser `$` som starten på en variabel også i compose-fila, og anførselstegn hjelper ikke der: både `ab$cd` og `'ab$cd'` blir `ab`.
+- En verdi skrevet inn her gjelder; `.env` brukes da ikke for det navnet.
+
+**B. I `.env` i rotmappa.** Rotmappa er mappa med `docker-compose.yml`. Alle navnene står i `.env.example`. Blokka henter verdien derfra så lenge den har `${NAVN:-}`.
 
 ```
 BANEDAGBOKA_SOURCE=nif
@@ -41,8 +56,13 @@ NIF_CLIENT_ID=<klient-ID>
 NIF_CLIENT_SECRET=<hemmelighet>
 ```
 
-- **Aldri** i `src/modules/bookingfrontend/client/.env`: den fila ligger i git.
 - Skriv hemmeligheten uten anførselstegn. Inneholder den tegnet `$`, må den stå i enkle anførselstegn (`'...'`). Ellers leser Docker Compose `$` som starten på en variabel og kutter hemmeligheten.
+
+For begge måtene:
+
+- **Aldri** i `src/modules/bookingfrontend/client/.env`: den fila ligger i git.
+- Ikke sett de samme navnene under `nextjs`-tjenesten i tillegg. En verdi der overstyrer blokka, også en tom `${NAVN:-}`.
+- Blokka brukes av `slim` (PHP), `websocket` og `nextjs`, så verdiene havner i miljøet til alle tre, også hemmeligheten. Bare Next-serveren leser dem. Admin-sida «php konfigurasjon» (phpinfo, `menuaction=admin.uiconfig.phpinfo`) viser hele miljøet til `slim`: alle som kan åpne den sida, kan lese hemmeligheten der.
 
 ### 2.3 Last inn verdiene
 
@@ -50,7 +70,7 @@ NIF_CLIENT_SECRET=<hemmelighet>
 docker compose up -d nextjs
 ```
 
-`docker restart` og `docker compose restart` leser **ikke** nye verdier: miljøet settes når containeren lages, og `up -d` lager den på nytt når innstillingene er endret. Kontroll (vis aldri hemmeligheten på denne måten):
+Det lager Next-containeren på nytt, og det er den som bruker verdiene. `slim` og `websocket` får dem først neste gang de lages på nytt, for eksempel ved `docker compose up -d` (alle tjenestene). `docker restart` og `docker compose restart` leser **ikke** nye verdier: miljøet settes når containeren lages, og `up -d` lager den på nytt når innstillingene er endret. Kontroll (vis aldri hemmeligheten på denne måten):
 
 ```
 docker compose exec -T nextjs printenv BANEDAGBOKA_SOURCE      # nif
@@ -58,7 +78,7 @@ docker compose exec -T nextjs printenv BANEDAGBOKA_SOURCE      # nif
 
 ### 2.4 Av og på
 
-Slå av: sett `EXTERNAL_MATCHES_DISABLED=1` i `.env` og kjør `docker compose up -d nextjs`. Kalenderen viser da ingen kamper. Slå på igjen: fjern linja eller la den stå tom, og kjør `up -d` på nytt.
+Slå av: sett `EXTERNAL_MATCHES_DISABLED=1` i `x-common-variables` eller i `.env` (2.2) og kjør `docker compose up -d nextjs`. Kalenderen viser da ingen kamper. Slå på igjen: fjern linja eller la den stå tom, og kjør `up -d` på nytt.
 
 Én enkelt ressurs slås av i Aktiv kommune (del 3).
 
@@ -125,7 +145,7 @@ Bane-ID og banenavn vises også på ressursens visningsside.
    Migreringene legger til kolonnene `bb_resource.banedagbok_venue_unit_id` og `bb_resource.banedagbok_court_name`. Koden leser dem hver gang en ressurs hentes, så uten migreringene feiler alle oppslag av ressurser. Merk: `run` kjører **alle** ventende booking-migreringer, ikke bare disse to. Se `status` først.
 2. **Ny kode:** PHP-koden og et nytt `nextjs`-image.
 3. **Språkene:** logg inn i Setup (`https://<vert>/setup`), velg «Manage Languages» og installer en, no og nn på nytt. Ellers vises feltnavnene som rå nøkler, for eksempel `banedagbok_venue_unit_id`.
-4. **Innstillingene:** `.env` og `docker compose up -d nextjs` (del 2).
+4. **Innstillingene:** `x-common-variables` eller `.env`, og `docker compose up -d nextjs` (del 2).
 
 ## 5. Feilsøking: ingen kamper vises
 
@@ -134,6 +154,6 @@ Bane-ID og banenavn vises også på ressursens visningsside.
 - **Banenavnet?** Prøv med tomt banenavn. Treffer navnet ingen kamper, står dette i loggen, med banene anlegget faktisk har: `[external-matches] court filter «<navn>» matched none of <antall> at venue <ID>; courts there: …`
 - **Er kilden oppe?** `unavailable`, eller `result=error reason=…` i loggen, betyr at kilden ikke svarte eller at NIF avviste klienten. Etter en feil venter serveren fra 30 sekunder og lenger for hver ny feil før den prøver samme anlegg igjen.
 - **Feil i oppsettet?** `nif cannot run: <VARIABEL> …` i loggen: variabelen mangler eller har ugyldig verdi. `BANEDAGBOKA_SOURCE is neither handball nor nif` betyr skrivefeil i kilden.
-- **`.env` endret, men ingen effekt?** Kjørte du `docker compose up -d nextjs`? Kontroller med `docker compose exec -T nextjs printenv BANEDAGBOKA_SOURCE`.
+- **`x-common-variables` eller `.env` endret, men ingen effekt?** Kjørte du `docker compose up -d nextjs`? Setter `nextjs`-tjenesten de samme navnene selv? En verdi der overstyrer blokka (2.2). Kontroller med `docker compose exec -T nextjs printenv BANEDAGBOKA_SOURCE`.
 - **Tidligere uker er tomme med `nif`?** NIF viser bare kommende kamper.
 - **Uka er tom?** En uke uten kamper i Banedagboka gir `ok` med tom liste.

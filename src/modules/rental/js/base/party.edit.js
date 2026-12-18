@@ -169,13 +169,13 @@ removeDocument = function (oArgs, parameters)
 
 function filterDataContract(param, value)
 {
-	oTable0.dataTableSettings[0]['ajax']['data'][param] = value;
+	paramsTable0[param] = value;
 	oTable0.api().draw();
 }
 
 function filterDataDocument(param, value)
 {
-	oTable1.dataTableSettings[1]['ajax']['data'][param] = value;
+	paramsTable1[param] = value;
 	oTable1.api().draw();
 }
 

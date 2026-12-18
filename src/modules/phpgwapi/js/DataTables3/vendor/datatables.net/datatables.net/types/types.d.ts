@@ -1,4 +1,4 @@
-/*! DataTables 3.1.3
+/*! DataTables 3.1.6
  * Copyright (c) SpryMedia Ltd - datatables.net/license
  */
 
@@ -1150,6 +1150,12 @@ interface SearchOptions {
      */
     smart: boolean;
 }
+interface SearchConfig extends SearchOptions {
+    /**
+     * Applied search term
+     */
+    search: SearchInput;
+}
 /**
  * Internal object
  */
@@ -1236,7 +1242,7 @@ type LayoutNumber = '' | '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9';
 type LayoutSide = 'top' | 'bottom';
 type LayoutEdge = 'Start' | 'End';
 type LayoutKeys = `${LayoutSide}${LayoutNumber}${LayoutEdge}` | `${LayoutSide}${LayoutNumber}`;
-type LayoutFeatures = keyof Feature | Feature | Array<keyof Feature> | Feature[];
+type LayoutFeatures = keyof Feature | Feature | Array<keyof Feature | Feature> | Feature[];
 type LayoutElement = {
     /** Class to apply to the CELL in the layout grid */
     className?: string;
@@ -1451,7 +1457,10 @@ interface Defaults$1 {
      * Render (process) the data for use in the table.
      */
     render: ColumnRender;
-    search: SearchOptions | null;
+    /**
+     * Column search configuration
+     */
+    search: SearchConfig | null;
     /**
      * Enable or disable filtering on the data in this column.
      */
@@ -1480,7 +1489,7 @@ interface Defaults$1 {
      */
     widthCalc: 'display' | 'all';
 }
-interface Options$1 extends Partial<Defaults$1> {
+interface Options$1 extends DeepPartial<Defaults$1> {
 }
 
 interface Defaults {
@@ -1585,7 +1594,7 @@ interface Defaults {
     /**
      * Language configuration object
      */
-    language: ConfigLanguage;
+    language: Language;
     /**
      * Table and control layout. This replaces the legacy `dom` option.
      */
@@ -1709,11 +1718,11 @@ interface Defaults {
     /**
      * Set an initial filter in DataTables and / or filtering options.
      */
-    search: Partial<SearchOptions>;
+    search: Partial<SearchConfig>;
     /**
      * Define an initial search for individual columns.
      */
-    searchCols: Partial<SearchOptions>[];
+    searchCols: Partial<SearchConfig>[];
     /**
      * Set a throttle frequency for searching.
      */
@@ -1780,7 +1789,7 @@ interface Defaults {
 type LanguageOption = string | {
     [key: string | number]: LanguageOption;
 };
-interface ConfigLanguage {
+interface Language {
     [key: string]: LanguageOption | any;
     /**
      * Remote language loading
@@ -1904,6 +1913,8 @@ interface ConfigLanguage {
      * Table empty as a result of filtering string.
      */
     zeroRecords: string;
+}
+interface OptionsLanguage extends DeepPartial<Language> {
 }
 interface Options extends DeepPartial<Omit<Defaults, 'columns'>> {
     columns?: Array<Options$1 | null>;
@@ -2257,7 +2268,7 @@ interface Context {
     /** JSON returned from the server in the last Ajax request */
     json: JSON$1;
     /** Language information for the table. */
-    language: ConfigLanguage;
+    language: Language;
     /** Last applied sort */
     lastOrder: any[];
     layout: Layout;
@@ -5391,4 +5402,4 @@ interface DataTable extends DataTablesStatic {}
 declare const DataTable: typeof DataTable$1;
 
 export { Api, Settings as ColumnContext, DataTable, Dom, DataTable as default, _default as util };
-export type { AjaxCallback, AjaxData, AjaxDataColumn, AjaxDataColumnSearch, AjaxDataOrder, AjaxDataSearch, AjaxFunction$1 as AjaxFunction, AjaxMethods, AjaxOptions, AjaxResponse, ApiAjax, ApiCaption, ApiCell, ApiCellMethods, ApiCells, ApiCellsMethods, ApiColumn, ApiColumnMethods, ApiColumnSearch, ApiColumns, ApiColumnsMethods, ApiColumnsSearch, ApiConstructor, ApiOrder, ApiPage, ApiPageInfo, ApiRow, ApiRowChildMethods, ApiRowMethods, ApiRows, ApiRowsMethods, ApiScopeable, ApiSearch, ApiSelector, ApiState, ApiStatic, ApiStaticRegisterFn, ApiTableFooterMethods, ApiTableHeaderMethods, ApiTableMethods, ApiTablesMethods, CellIdx, CellIdxWithVisible, CellMeta, CellSelector, ColumnData, ColumnDataFunction, ColumnDataObject, Defaults$1 as ColumnDefaults, ColumnIdx, Options$1 as ColumnOptions, ColumnRender, ColumnRenderFunction, ColumnRenderObject, ColumnSelector, Options$1 as ColumnsConfig, Options as Config, Context, DataTableEvent, DataTablesStatic, DataTablesStaticExtButtons, DataTablesStaticRender, DataType, DataTypeDetect, Defaults, DomSelector, Ext, ExtButtons, ExtTypeSettings, HeaderStructure, IColumnControlContent, InstSelector, ConfigLanguage as Language, Options, Order, OrderArray, OrderColumn, OrderCombined, RowChildMethods, Row as RowContext, RowIdx, RowSelector, SelectorModifier, Context as Settings, State, StateLoad, TableSelector };
+export type { AjaxCallback, AjaxData, AjaxDataColumn, AjaxDataColumnSearch, AjaxDataOrder, AjaxDataSearch, AjaxFunction$1 as AjaxFunction, AjaxMethods, AjaxOptions, AjaxResponse, ApiAjax, ApiCaption, ApiCell, ApiCellMethods, ApiCells, ApiCellsMethods, ApiColumn, ApiColumnMethods, ApiColumnSearch, ApiColumns, ApiColumnsMethods, ApiColumnsSearch, ApiConstructor, ApiOrder, ApiPage, ApiPageInfo, ApiRow, ApiRowChildMethods, ApiRowMethods, ApiRows, ApiRowsMethods, ApiScopeable, ApiSearch, ApiSelector, ApiState, ApiStatic, ApiStaticRegisterFn, ApiTableFooterMethods, ApiTableHeaderMethods, ApiTableMethods, ApiTablesMethods, CellIdx, CellIdxWithVisible, CellMeta, CellSelector, ColumnData, ColumnDataFunction, ColumnDataObject, Defaults$1 as ColumnDefaults, ColumnIdx, Options$1 as ColumnOptions, ColumnRender, ColumnRenderFunction, ColumnRenderObject, ColumnSelector, Options$1 as ColumnsConfig, Options as Config, OptionsLanguage as ConfigLanguage, Context, DataTableEvent, DataTablesStatic, DataTablesStaticExtButtons, DataTablesStaticRender, DataType, DataTypeDetect, Defaults, DomSelector, Ext, ExtButtons, ExtTypeSettings, Feature, HeaderStructure, IColumnControlContent, InstSelector, Language, Options, OptionsLanguage, Order, OrderArray, OrderColumn, OrderCombined, RowChildMethods, Row as RowContext, RowIdx, RowSelector, SelectorModifier, Context as Settings, State, StateLoad, TableSelector };

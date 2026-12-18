@@ -2,8 +2,15 @@
 %1 already rejected	booking	en	%1 already rejected
 %1 archived as accepted	booking	en	%1 archived as accepted
 %1 archived as rejected	booking	en	%1 archived as rejected
+%1 applications updated	booking	en	%1 applications updated
+series_template_not_saved	booking	en	The allocations were created, but the week template for season %1 was not saved: %2
+Could not save week template	booking	en	Could not save week template
 %1 e-mails were not sent successfully	booking	en	%1 e-mails were not sent successfully
 %1 e-mails were sent successfully	booking	en	%1 e-mails were sent successfully
+bulk update assigned	booking	en	Bulk reassignment
+Only selected applications are updated; status is unchanged	booking	en	Only selected applications are updated; status is unchanged.
+Please select applications and a different case officer	booking	en	Please select applications and a different case officer.
+The applications could not be updated. Please reload and try again.	booking	en	The applications could not be updated. Please reload and try again.
 - Actions -	booking	en	- actions -
 - Created -	booking	en	- created -
 -- select a building --	booking	en	-- select a building --
@@ -964,6 +971,7 @@ There is a cost of %1 assosiated with the allocation you are useing	booking	en	T
 There is set a cost, but no invoice data is filled inn	booking	en	There is set a cost, but no invoice data is filled inn
 This allocation is outside season boundaries	booking	en	This allocation is outside season boundaries
 This allocation overlaps another allocation	booking	en	This allocation overlaps another allocation
+This allocation is not within the selected season	booking	en	This allocation is not within the selected season
 This application is not within the selected season	booking	en	This application is not within the selected season
 This booking is not connected to a season	booking	en	This booking is not connected to a season
 This booking is not within the selected season	booking	en	This booking is not within the selected season
@@ -1458,3 +1466,12 @@ banedagbok_court_name_invalid	booking	en	The court name can be at most 200 chara
 banedagbok_court_name_all	booking	en	Every court
 banedagbok_court_names_known	booking	en	Courts Banedagboka has listed for this venue recently:
 banedagbok_court_names_none	booking	en	No court names have been fetched for this venue yet. They are fetched when someone opens the building's calendar and are listed here after that.
+unable to load articles	booking	en	Unable to load articles.
+invalid reservation type	booking	en	Invalid reservation type.
+invalid purchase order line	booking	en	Invalid purchase order line.
+the quantity of a resource article cannot be changed.	booking	en	The quantity of a resource article cannot be changed.
+the purchase order has changed. reload the page and try again.	booking	en	The purchase order has changed. Reload the page and try again.
+missing purchase order lines. reload the page and try again.	booking	en	Missing purchase order lines. Reload the page and try again.
+invalid tax code	booking	en	Invalid tax code.
+purchase order amount is too large	booking	en	Purchase order amount is too large.
+this reservation has already been exported.	booking	en	This reservation has already been exported.

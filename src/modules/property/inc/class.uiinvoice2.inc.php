@@ -606,6 +606,7 @@ class property_uiinvoice2 extends phpgwapi_uicommon_jquery
 
 		phpgwapi_css::getInstance()->add_external_file('phpgwapi/js/tinybox2/style.css');
 
+		self::add_jquery_translation($data);
 		phpgwapi_xslttemplates::getInstance()->add_file(array('invoice2', 'datatable_inline'));
 		phpgwapi_xslttemplates::getInstance()->set_var('phpgw', array('data' => $data));
 	}

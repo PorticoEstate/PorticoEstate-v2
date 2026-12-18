@@ -16,7 +16,7 @@
 							</p>
 						<!--</legend>-->
 					</div>
-					<xsl:if test="config/activate_application_articles !=''">
+					<xsl:if test="config/activate_application_articles != '' and config/activate_application_articles != '0'">
 						<div id="dates-container">
 							<input class="datetime" id="from_" name="from_" type="hidden">
 								<xsl:attribute name="value">
@@ -34,18 +34,12 @@
 							<label for="articles_container">
 								<xsl:value-of select="php:function('lang', 'Articles')" />
 							</label>
-							<div id="articles_container" class="pure-custom" style="display:inline-block;"></div>
+							<div id="articles_container" class="pure-custom" style="max-width:100%; overflow-x:auto;"></div>
 						</div>
 						<div class="pure-control-group">
 							<div id="participant_container"/>
 						</div>
 					</xsl:if>
-					<div class="pure-control-group">
-						<label for="hospitality_orders_container">
-							<xsl:value-of select="php:function('lang', 'hospitality_orders')" />
-						</label>
-						<div id="hospitality_orders_container" class="pure-custom" style="display:inline-block;"></div>
-					</div>
 					<div class="pure-g">
 						<div class="pure-u-1 pure-u-sm-1-2 pure-u-md-1-3 pure-u-lg-1-4">
 							<div class="pure-control-group">
@@ -166,7 +160,9 @@
 			</div>
 		</div>
 		<div class="form-buttons">
-			<input type="submit" value="{php:function('lang', 'Save')}" class="pure-button pure-button-primary"/>
+			<input type="submit" value="{php:function('lang', 'Save')}" class="pure-button pure-button-primary">
+				<xsl:if test="config/activate_application_articles != '' and config/activate_application_articles != '0'"><xsl:attribute name="disabled">disabled</xsl:attribute></xsl:if>
+			</input>
 			<a class="cancel pure-button pure-button-primary" href="{reservation/cancel_link}">
 				<xsl:value-of select="php:function('lang', 'Cancel')"/>
 			</a>
@@ -178,10 +174,11 @@
 		var tax_code_list = <xsl:value-of select="tax_code_list"/>;
 		var reservation_type = '<xsl:value-of select="reservation/reservation_type"/>';
 		var reservation_id = '<xsl:value-of select="reservation/reservation_id"/>';
+		<xsl:if test="config/activate_application_articles != '' and config/activate_application_articles != '0'">var completed_reservation_id = <xsl:value-of select="reservation/id"/>;</xsl:if>
 		var application_id = <xsl:value-of select="reservation/application_id"/>;
 		var initialSelection = <xsl:value-of select="reservation/resources_json"/>;
 
-		var lang = <xsl:value-of select="php:function('js_lang','Name', 'phone', 'email', 'Resource Type', 'quantity', 'from', 'to', 'send sms', 'article', 'Select', 'price', 'unit', 'tax', 'unit cost', 'quantity', 'Selected', 'Delete', 'Sum', 'tax code', 'percent', 'Unable to calculate hospitality cost')"/>;
+		var lang = <xsl:value-of select="php:function('js_lang','Name', 'phone', 'email', 'Resource Type', 'quantity', 'from', 'to', 'send sms', 'article', 'Select', 'price', 'unit', 'tax', 'unit cost', 'quantity', 'Selected', 'Delete', 'Sum', 'tax code', 'percent', 'Unable to load articles')"/>;
 
 	</script>
 

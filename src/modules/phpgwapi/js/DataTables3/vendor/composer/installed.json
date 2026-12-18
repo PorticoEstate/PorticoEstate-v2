@@ -2,20 +2,21 @@
     "packages": [
         {
             "name": "datatables.net/datatables.net",
-            "version": "3.1.4",
-            "version_normalized": "3.1.4.0",
+            "version": "3.1.6",
+            "version_normalized": "3.1.6.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/DataTables/Dist-DataTables.git",
-                "reference": "d1e0d83340f5cf4ded143e09713897faffc89471"
+                "reference": "bff2ff623309693e9105c779ed2f259aa7d2c57d"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/DataTables/Dist-DataTables/zipball/d1e0d83340f5cf4ded143e09713897faffc89471",
-                "reference": "d1e0d83340f5cf4ded143e09713897faffc89471",
+                "url": "https://api.github.com/repos/DataTables/Dist-DataTables/zipball/bff2ff623309693e9105c779ed2f259aa7d2c57d",
+                "reference": "bff2ff623309693e9105c779ed2f259aa7d2c57d",
                 "shasum": ""
             },
-            "time": "2026-10-12T21:05:20+00:00",
+            "time": "2026-11-23T13:45:42+00:00",
+            "published-time": "2026-11-23T13:45:48+00:00",
             "type": "library",
             "installation-source": "dist",
             "notification-url": "https://packagist.org/downloads/",
@@ -43,23 +44,24 @@
         },
         {
             "name": "datatables.net/datatables.net-autofill",
-            "version": "3.1.3",
-            "version_normalized": "3.1.3.0",
+            "version": "3.1.4",
+            "version_normalized": "3.1.4.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/DataTables/Dist-DataTables-AutoFill.git",
-                "reference": "9509000f90aab2b0e96f75e39340c924ff65ed01"
+                "reference": "3d36ce8b1e9e9d200a8dbb82187d5f1c1270fd75"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/DataTables/Dist-DataTables-AutoFill/zipball/9509000f90aab2b0e96f75e39340c924ff65ed01",
-                "reference": "9509000f90aab2b0e96f75e39340c924ff65ed01",
+                "url": "https://api.github.com/repos/DataTables/Dist-DataTables-AutoFill/zipball/3d36ce8b1e9e9d200a8dbb82187d5f1c1270fd75",
+                "reference": "3d36ce8b1e9e9d200a8dbb82187d5f1c1270fd75",
                 "shasum": ""
             },
             "require": {
                 "datatables.net/datatables.net": "^3.1"
             },
-            "time": "2026-10-30T14:45:49+00:00",
+            "time": "2026-12-09T12:15:26+00:00",
+            "published-time": "2026-12-09T12:15:33+00:00",
             "type": "library",
             "installation-source": "dist",
             "notification-url": "https://packagist.org/downloads/",
@@ -89,24 +91,25 @@
         },
         {
             "name": "datatables.net/datatables.net-autofill-dt",
-            "version": "3.1.3",
-            "version_normalized": "3.1.3.0",
+            "version": "3.1.4",
+            "version_normalized": "3.1.4.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/DataTables/Dist-DataTables-AutoFill-DataTables.git",
-                "reference": "22c650cde5f802d227dec9f0a3ccc38fa7b926b4"
+                "reference": "790e0e742489701380cee7e60f543eb1e1f9178d"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/DataTables/Dist-DataTables-AutoFill-DataTables/zipball/22c650cde5f802d227dec9f0a3ccc38fa7b926b4",
-                "reference": "22c650cde5f802d227dec9f0a3ccc38fa7b926b4",
+                "url": "https://api.github.com/repos/DataTables/Dist-DataTables-AutoFill-DataTables/zipball/790e0e742489701380cee7e60f543eb1e1f9178d",
+                "reference": "790e0e742489701380cee7e60f543eb1e1f9178d",
                 "shasum": ""
             },
             "require": {
-                "datatables.net/datatables.net-autofill": "3.1.3",
+                "datatables.net/datatables.net-autofill": "3.1.4",
                 "datatables.net/datatables.net-dt": "^3.1"
             },
-            "time": "2026-10-30T14:46:12+00:00",
+            "time": "2026-12-09T12:15:55+00:00",
+            "published-time": "2026-12-09T12:16:01+00:00",
             "type": "library",
             "installation-source": "dist",
             "notification-url": "https://packagist.org/downloads/",
@@ -136,23 +139,24 @@
         },
         {
             "name": "datatables.net/datatables.net-buttons",
-            "version": "4.1.3",
-            "version_normalized": "4.1.3.0",
+            "version": "4.1.4",
+            "version_normalized": "4.1.4.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/DataTables/Dist-DataTables-Buttons.git",
-                "reference": "699a19b43caa1cc35fff2de97f6db942e858ecb3"
+                "reference": "183112a39224f08ce40bcd2216a7ca41fb055abe"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/DataTables/Dist-DataTables-Buttons/zipball/699a19b43caa1cc35fff2de97f6db942e858ecb3",
-                "reference": "699a19b43caa1cc35fff2de97f6db942e858ecb3",
+                "url": "https://api.github.com/repos/DataTables/Dist-DataTables-Buttons/zipball/183112a39224f08ce40bcd2216a7ca41fb055abe",
+                "reference": "183112a39224f08ce40bcd2216a7ca41fb055abe",
                 "shasum": ""
             },
             "require": {
                 "datatables.net/datatables.net": "^3.1"
             },
-            "time": "2026-10-30T09:40:31+00:00",
+            "time": "2026-11-23T13:40:31+00:00",
+            "published-time": "2026-11-23T13:40:37+00:00",
             "type": "library",
             "installation-source": "dist",
             "notification-url": "https://packagist.org/downloads/",
@@ -186,24 +190,25 @@
         },
         {
             "name": "datatables.net/datatables.net-buttons-dt",
-            "version": "4.1.3",
-            "version_normalized": "4.1.3.0",
+            "version": "4.1.4",
+            "version_normalized": "4.1.4.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/DataTables/Dist-DataTables-Buttons-DataTables.git",
-                "reference": "70ddb4dfdd0f908c685d5928d52f43a6e070b538"
+                "reference": "89486c2d9a322f6f50aec24ce5bbcc7044e42eae"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/DataTables/Dist-DataTables-Buttons-DataTables/zipball/70ddb4dfdd0f908c685d5928d52f43a6e070b538",
-                "reference": "70ddb4dfdd0f908c685d5928d52f43a6e070b538",
+                "url": "https://api.github.com/repos/DataTables/Dist-DataTables-Buttons-DataTables/zipball/89486c2d9a322f6f50aec24ce5bbcc7044e42eae",
+                "reference": "89486c2d9a322f6f50aec24ce5bbcc7044e42eae",
                 "shasum": ""
             },
             "require": {
-                "datatables.net/datatables.net-buttons": "4.1.3",
-                "datatables.net/datatables.net-dt": "^3.1"
+                "datatables.net/datatables.net-buttons": "4.1.4",
+                "datatables.net/datatables.net-dt": "^3"
             },
-            "time": "2026-10-30T09:41:00+00:00",
+            "time": "2026-11-23T13:41:03+00:00",
+            "published-time": "2026-11-23T13:41:09+00:00",
             "type": "library",
             "installation-source": "dist",
             "notification-url": "https://packagist.org/downloads/",
@@ -237,23 +242,24 @@
         },
         {
             "name": "datatables.net/datatables.net-colreorder",
-            "version": "3.1.2",
-            "version_normalized": "3.1.2.0",
+            "version": "3.1.3",
+            "version_normalized": "3.1.3.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/DataTables/Dist-DataTables-ColReorder.git",
-                "reference": "3af2fe8663434090e509b825323cfffc29d34857"
+                "reference": "e2839e336cb68438b858e7249b4e74038c79f8fe"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/DataTables/Dist-DataTables-ColReorder/zipball/3af2fe8663434090e509b825323cfffc29d34857",
-                "reference": "3af2fe8663434090e509b825323cfffc29d34857",
+                "url": "https://api.github.com/repos/DataTables/Dist-DataTables-ColReorder/zipball/e2839e336cb68438b858e7249b4e74038c79f8fe",
+                "reference": "e2839e336cb68438b858e7249b4e74038c79f8fe",
                 "shasum": ""
             },
             "require": {
                 "datatables.net/datatables.net": "^3.1"
             },
-            "time": "2026-09-25T11:10:26+00:00",
+            "time": "2026-12-04T16:25:25+00:00",
+            "published-time": "2026-12-04T16:25:34+00:00",
             "type": "library",
             "installation-source": "dist",
             "notification-url": "https://packagist.org/downloads/",
@@ -283,24 +289,25 @@
         },
         {
             "name": "datatables.net/datatables.net-colreorder-dt",
-            "version": "3.1.2",
-            "version_normalized": "3.1.2.0",
+            "version": "3.1.3",
+            "version_normalized": "3.1.3.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/DataTables/Dist-DataTables-ColReorder-DataTables.git",
-                "reference": "45a56062b2e91e44f7cebc03ad919db10a1c3f02"
+                "reference": "49eaf5cac90f000bd318f97857aa5ef106a60504"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/DataTables/Dist-DataTables-ColReorder-DataTables/zipball/45a56062b2e91e44f7cebc03ad919db10a1c3f02",
-                "reference": "45a56062b2e91e44f7cebc03ad919db10a1c3f02",
+                "url": "https://api.github.com/repos/DataTables/Dist-DataTables-ColReorder-DataTables/zipball/49eaf5cac90f000bd318f97857aa5ef106a60504",
+                "reference": "49eaf5cac90f000bd318f97857aa5ef106a60504",
                 "shasum": ""
             },
             "require": {
-                "datatables.net/datatables.net-colreorder": "3.1.2",
+                "datatables.net/datatables.net-colreorder": "3.1.3",
                 "datatables.net/datatables.net-dt": "^3.1"
             },
-            "time": "2026-09-25T11:10:51+00:00",
+            "time": "2026-12-04T16:25:54+00:00",
+            "published-time": "2026-12-04T16:26:03+00:00",
             "type": "library",
             "installation-source": "dist",
             "notification-url": "https://packagist.org/downloads/",
@@ -330,20 +337,21 @@
         },
         {
             "name": "datatables.net/datatables.net-datetime",
-            "version": "2.1.3",
-            "version_normalized": "2.1.3.0",
+            "version": "2.2.0",
+            "version_normalized": "2.2.0.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/DataTables/DateTime.git",
-                "reference": "3b99ab816ed308d38375855a9266c81f06c943d4"
+                "reference": "6b1a77cd84fa6bb16fde4edb7a8c362348a4d9f3"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/DataTables/DateTime/zipball/3b99ab816ed308d38375855a9266c81f06c943d4",
-                "reference": "3b99ab816ed308d38375855a9266c81f06c943d4",
+                "url": "https://api.github.com/repos/DataTables/DateTime/zipball/6b1a77cd84fa6bb16fde4edb7a8c362348a4d9f3",
+                "reference": "6b1a77cd84fa6bb16fde4edb7a8c362348a4d9f3",
                 "shasum": ""
             },
-            "time": "2026-10-30T10:03:51+00:00",
+            "time": "2026-11-23T12:23:03+00:00",
+            "published-time": "2026-11-23T12:24:05+00:00",
             "type": "library",
             "installation-source": "dist",
             "notification-url": "https://packagist.org/downloads/",
@@ -372,23 +380,24 @@
         },
         {
             "name": "datatables.net/datatables.net-dt",
-            "version": "3.1.5",
-            "version_normalized": "3.1.5.0",
+            "version": "3.1.7",
+            "version_normalized": "3.1.7.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/DataTables/Dist-DataTables-DataTables.git",
-                "reference": "b6896a75b216b35b2c1532eb0fa9717059d120d4"
+                "reference": "d9654f9480820ee76d39c5bd00b7e2d8f6f8dddc"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/DataTables/Dist-DataTables-DataTables/zipball/b6896a75b216b35b2c1532eb0fa9717059d120d4",
-                "reference": "b6896a75b216b35b2c1532eb0fa9717059d120d4",
+                "url": "https://api.github.com/repos/DataTables/Dist-DataTables-DataTables/zipball/d9654f9480820ee76d39c5bd00b7e2d8f6f8dddc",
+                "reference": "d9654f9480820ee76d39c5bd00b7e2d8f6f8dddc",
                 "shasum": ""
             },
             "require": {
-                "datatables.net/datatables.net": "3.1.4"
+                "datatables.net/datatables.net": "3.1.6"
             },
-            "time": "2026-10-30T09:20:45+00:00",
+            "time": "2026-12-09T12:00:46+00:00",
+            "published-time": "2026-12-09T12:06:12+00:00",
             "type": "library",
             "installation-source": "dist",
             "notification-url": "https://packagist.org/downloads/",

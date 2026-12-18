@@ -402,6 +402,11 @@
 				{
 					continue;
 				}
+				if (!empty($member['completed']))
+				{
+					$skipped[$member_id] = 'skipped_completed';
+					continue;
+				}
 
 				$member_cost = $cost;
 
@@ -443,6 +448,16 @@
 
 			foreach ($this->bo->so->get_locked_group_member_ids($allocation_group_id, $source_id, $from_) as $member_id)
 			{
+				$member = $this->bo->read_single($member_id);
+				if (!$member)
+				{
+					continue;
+				}
+				if (!empty($member['completed']))
+				{
+					$skipped[$member_id] = 'skipped_completed';
+					continue;
+				}
 				$member_cost = $cost;
 
 				if ($carry_order)
@@ -500,6 +515,7 @@
 				'skipped_billed'	 => 'allerede fakturert',
 				'skipped_exported'	 => 'allerede eksportert',
 				'skipped_no_order'	 => 'mangler ordre',
+				'skipped_completed' => 'allerede behandlet for betaling',
 			);
 
 			$parts = array();
@@ -969,6 +985,7 @@
 					$interval = $_POST['field_interval'] * 60 * 60 * 24 * 7; // weeks in seconds
 					$i = 0;
 					$last_successful_id = null;
+					$template_allocations = array();
 					
 					// calculating valid and invalid dates from the first booking's to-date to the repeat_until date is reached
 					// the form from step 1 should validate and if we encounter any errors they are caused by double bookings.
@@ -1079,6 +1096,11 @@
 											}
 										}
 									}
+
+									if (!isset($template_allocations[$occurrence['season_id']]))
+									{
+										$template_allocations[$occurrence['season_id']] = array_merge($allocation, array('season_id' => $occurrence['season_id']));
+									}
 								}
 								catch (booking_unauthorized_exception $e)
 								{
@@ -1091,6 +1113,7 @@
 					
 					if ($step == 3)
 					{
+						$this->save_series_templates($template_allocations);
 						
 						// Check if this came from recurring application and redirect back to application
 						$recurring_app_id = Sanitizer::get_var('recurring_application_id', 'int', 'GET');
@@ -1272,6 +1295,79 @@
 			}
 		}
 
+		/**
+		 * Keep one weekly slot per season receiving a successfully saved occurrence.
+		 * Dates and recurrence intervals are deliberately not part of a week template.
+		 * Template failures must not undo the allocations already saved by the wizard.
+		 */
+		protected function save_series_templates(array $allocations)
+		{
+			foreach ($allocations as $allocation)
+			{
+				$template = array(
+					'id' => null,
+					'season_id' => $allocation['season_id'],
+					'organization_id' => $allocation['organization_id'],
+					'cost' => $allocation['cost'],
+					'resources' => $allocation['resources'],
+					'wday' => (int)date('N', strtotime($allocation['from_'])),
+					'from_' => date('H:i:s', strtotime($allocation['from_'])),
+					'to_' => date('H:i:s', strtotime($allocation['to_'])),
+				);
+
+				$order = $this->sopurchase_order->get_purchase_order(0, 'allocation', $allocation['id']);
+				$articles = array();
+				foreach ($order['lines'] ?? array() as $line)
+				{
+					$articles[] = implode('_', array(
+						$line['article_mapping_id'], $line['quantity'], $line['tax_code'],
+						$line['overridden_unit_price'], $line['parent_mapping_id']
+					));
+				}
+				$template['articles'] = $articles ? json_encode($articles, JSON_THROW_ON_ERROR) : null;
+
+				$db = $this->season_bo->so_wtemplate_alloc->get_db();
+				$exception_on_error = $db->Exception_On_Error;
+				$db->Exception_On_Error = true;
+				try
+				{
+					$this->season_bo->authorize_write($template['season_id']);
+					$errors = $this->season_bo->validate_wtemplate_alloc($template);
+					if (!$errors)
+					{
+						$this->season_bo->add_wtemplate_alloc($template);
+					}
+				}
+				catch (booking_unauthorized_exception $e)
+				{
+					$errors = array(array(lang('Could not add object due to insufficient permissions')));
+				}
+				catch (PDOException $e)
+				{
+					$db->transaction_abort();
+					error_log('Could not save allocation series week template: ' . $e->getMessage());
+					$errors = array(array(lang('Could not save week template')));
+				}
+				finally
+				{
+					$db->Exception_On_Error = $exception_on_error;
+				}
+
+				if ($errors)
+				{
+					$messages = array();
+					foreach ($errors as $field_errors)
+					{
+						foreach ((array)$field_errors as $message)
+						{
+							$messages[] = $message;
+						}
+					}
+					Cache::message_set(lang('series_template_not_saved', $allocation['season_id'], implode(', ', $messages)), 'error');
+				}
+			}
+		}
+
 		private function compile_purchase_order($temp_id, $ret = false)
 		{
 			/**
@@ -1383,6 +1479,24 @@
 			// even is.
 			$config = CreateObject('phpgwapi.config', 'booking')->read();
 			$articles_active = !empty($config['activate_application_articles']);
+			$completed_order_summary = $articles_active && !empty($allocation['completed']);
+			$order_resources = $allocation['resources'];
+			$order_application_id = (int)($allocation['application_id'] ?? 0);
+			$completed_reservation = null;
+			$can_edit_completed_order = false;
+			$completed_order_edit_requested = $_SERVER['REQUEST_METHOD'] === 'POST'
+				? (int)Sanitizer::get_var('completed_reservation_id', 'int', 'POST') : 0;
+			if ($completed_order_summary)
+			{
+				$completed_bo = createObject('booking.bocompleted_reservation');
+				$completed_reservation = $completed_bo->so->find_for_order_edit('allocation', $id);
+				if ($completed_reservation)
+				{
+					$building_role = $completed_bo->accessable_buildings($this->userSettings['id']);
+					$can_edit_completed_order = isset($this->userSettings['apps']['admin'])
+						|| in_array($completed_reservation['building_id'], $building_role);
+				}
+			}
 
 			if ($_SERVER['REQUEST_METHOD'] == 'POST')
 			{
@@ -1391,101 +1505,154 @@
 				$_POST['to_'] = ($_POST['to_']) ? date("Y-m-d H:i:s", phpgwapi_datetime::date_to_timestamp($_POST['to_'])) : $_POST['to_'];
 				array_set_default($_POST, 'resources', array());
 				$allocation = array_merge($allocation, extract_values($_POST, $this->fields));
+				if ($completed_order_summary && !$completed_order_edit_requested)
+				{
+					$allocation['cost'] = $stored_cost;
+				}
 				$organization = $this->organization_bo->read_single(intval(Sanitizer::get_var('organization_id', 'int', 'POST')));
 
 				$errors = $this->bo->validate($allocation);
+				if ($completed_order_edit_requested && (!$completed_order_summary || !$can_edit_completed_order
+					|| $completed_order_edit_requested !== (int)($completed_reservation['id'] ?? 0)))
+				{
+					$errors['global'] = lang('Could not update object due to insufficient permissions');
+				}
 				if (!$errors)
 				{
 					try
 					{
-						/**
-						 * Start dealing with the purchase_order..
-						 */
-						$purchase_order = $this->compile_purchase_order(0, true);
-						$purchase_order['application_id'] = !empty($allocation['application_id']) ? $allocation['application_id'] : -1;
-						$purchase_order['reservation_type'] = 'allocation';
-						$purchase_order['reservation_id'] = $id;
-
-						// The total the machine derived from the article lines, and whether
-						// it wrote its own history row for it.
-						$purchase_order_sum = null;
-						$purchase_order_logged = false;
-
-						if(!empty($purchase_order['lines']))
+						if ($completed_order_summary)
 						{
-							$purchase_order_id = $this->sopurchase_order->add_purchase_order($purchase_order);
-							$purchase_order_result =  $this->sopurchase_order->get_single_purchase_order($purchase_order_id);
-							if($purchase_order_result['sum'])
+							if ($completed_order_edit_requested)
 							{
-								$purchase_order_sum = (float)$purchase_order_result['sum'];
+								$db = \App\Database\Db::getInstance();
+								try
+								{
+									$db->transaction_begin();
+									$completed_so = $completed_bo->so;
+									$locked = $completed_so->lock_for_order_update($completed_order_edit_requested, 'allocation', $id);
+									$total = $completed_so->update_order_lines(
+										$order_application_id, 'allocation', $id, $order_resources,
+										(array)Sanitizer::get_var('selected_articles'), Sanitizer::get_var('order_snapshot', 'string', 'POST')
+									);
+									if ($total !== null)
+									{
+										$allocation['cost'] = $total;
+									}
+									$completed_so->update_order_cost($completed_order_edit_requested, $allocation['cost']);
+									if ($allocation['cost'] != $stored_cost)
+									{
+										$this->add_cost_history($allocation, Sanitizer::get_var('cost_comment'), $allocation['cost']);
+									}
+									$receipt = $this->bo->update($allocation);
+									$completed_so->refresh_export_totals($locked['exported']);
+									if (!$db->transaction_commit())
+									{
+										throw new RuntimeException('Transaction failed.');
+									}
+								}
+								catch (Throwable $e)
+								{
+									$db->transaction_abort();
+									throw $e;
+								}
 							}
-							if($purchase_order_result['sum'] && $purchase_order_result['sum'] != $allocation['cost'])
+							else
 							{
-								$this->add_cost_history($allocation, lang('cost is set'), $purchase_order_result['sum']);
-								$allocation['cost'] = $purchase_order_result['sum'];
-								$purchase_order_logged = true;
+								$receipt = $this->bo->update($allocation);
 							}
 						}
-
-						/** END purchase order */
-
-						// What the price actually became this request. With articles on,
-						// the cost field is readonly and purchase_order_edit.js is what
-						// fills it, so the posted figure is the browser echoing itself and
-						// the only trustworthy number is the one the purchase order just
-						// derived - no lines, no derivation, no price change. With
-						// articles off that script is never loaded (:955, :1177), nothing
-						// else writes the field, and the posted cost is the officer's own.
-						$effective_cost = $articles_active
-							? $purchase_order_sum
-							: (isset($allocation['cost']) ? (float)$allocation['cost'] : null);
-
-						// cost is numeric(10,2); comparing at the column's own scale keeps
-						// a float artefact from reading as a price change. A stored NULL is
-						// no baseline at all, so any derived price counts as a change.
-						$price_changed = ($effective_cost !== null)
-							&& ($stored_cost === null || round($effective_cost, 2) !== round($stored_cost, 2));
-
-						if ($price_changed && !$purchase_order_logged)
+						else
 						{
-							$this->add_cost_history($allocation, Sanitizer::get_var('cost_comment'), $effective_cost);
-						}
+							/**
+							 * Start dealing with the purchase_order..
+							 */
+							$purchase_order = $this->compile_purchase_order(0, true);
+							$purchase_order['application_id'] = !empty($allocation['application_id']) ? $allocation['application_id'] : -1;
+							$purchase_order['reservation_type'] = 'allocation';
+							$purchase_order['reservation_id'] = $id;
 
-						// The officer set this occurrence's price by hand this request, so record it: a later
-						// "update all" from ANOTHER occurrence must be able to count it and warn. Only the SOURCE
-						// of a change is marked here; members that merely RECEIVE the cascade are written by
-						// cascade_group_price(), which never sets this flag. On a save with no price change,
-						// price_locked keeps the value read from the DB row - a bare save marks nothing.
-						if ($price_changed)
-						{
-							$allocation['price_locked'] = 1;
-						}
+							// The total the machine derived from the article lines, and whether
+							// it wrote its own history row for it.
+							$purchase_order_sum = null;
+							$purchase_order_logged = false;
 
-						$receipt = $this->bo->update($allocation);
+							if(!empty($purchase_order['lines']))
+							{
+								$purchase_order_id = $this->sopurchase_order->add_purchase_order($purchase_order);
+								$purchase_order_result =  $this->sopurchase_order->get_single_purchase_order($purchase_order_id);
+								if($purchase_order_result['sum'])
+								{
+									$purchase_order_sum = (float)$purchase_order_result['sum'];
+								}
+								if($purchase_order_result['sum'] && $purchase_order_result['sum'] != $allocation['cost'])
+								{
+									$this->add_cost_history($allocation, lang('cost is set'), $purchase_order_result['sum']);
+									$allocation['cost'] = $purchase_order_result['sum'];
+									$purchase_order_logged = true;
+								}
+							}
 
-						// The price the officer set reaches the rest of the recurrence,
-						// but only after his own allocation has actually been persisted.
-						//
-						// How far it reaches is what the scope dialog asked him, and an
-						// ABSENT answer is not "do nothing": a form posted without these
-						// fields - a script-less browser, a direct POST, anything written
-						// against this endpoint before the dialogs existed - gets the
-						// behaviour that shipped before them, which is a cascade to every
-						// unlocked member of the group. Silence keeps the old contract; it
-						// does not invent a new one.
-						$cascade_scope = Sanitizer::get_var('cascade_scope', 'string', 'POST');
+							/** END purchase order */
 
-						if ($price_changed && !empty($allocation['allocation_group_id']) && $cascade_scope !== 'this')
-						{
-							$this->cascade_group_price(
-								$allocation['allocation_group_id'],
-								$allocation['id'],
-								$effective_cost,
-								$cascade_scope === 'future' ? $stored_from : null,
-								(bool)Sanitizer::get_var('cascade_overwrite_locked', 'int', 'POST'),
-								!empty($allocation['application_id']) ? (int)$allocation['application_id'] : 0,
-								$articles_active
-							);
+							// What the price actually became this request. With articles on,
+							// the cost field is readonly and purchase_order_edit.js is what
+							// fills it, so the posted figure is the browser echoing itself and
+							// the only trustworthy number is the one the purchase order just
+							// derived - no lines, no derivation, no price change. With
+							// articles off that script is never loaded (:955, :1177), nothing
+							// else writes the field, and the posted cost is the officer's own.
+							$effective_cost = $articles_active
+								? $purchase_order_sum
+								: (isset($allocation['cost']) ? (float)$allocation['cost'] : null);
+
+							// cost is numeric(10,2); comparing at the column's own scale keeps
+							// a float artefact from reading as a price change. A stored NULL is
+							// no baseline at all, so any derived price counts as a change.
+							$price_changed = ($effective_cost !== null)
+								&& ($stored_cost === null || round($effective_cost, 2) !== round($stored_cost, 2));
+
+							if ($price_changed && !$purchase_order_logged)
+							{
+								$this->add_cost_history($allocation, Sanitizer::get_var('cost_comment'), $effective_cost);
+							}
+
+							// The officer set this occurrence's price by hand this request, so record it: a later
+							// "update all" from ANOTHER occurrence must be able to count it and warn. Only the SOURCE
+							// of a change is marked here; members that merely RECEIVE the cascade are written by
+							// cascade_group_price(), which never sets this flag. On a save with no price change,
+							// price_locked keeps the value read from the DB row - a bare save marks nothing.
+							if ($price_changed)
+							{
+								$allocation['price_locked'] = 1;
+							}
+
+							$receipt = $this->bo->update($allocation);
+
+							// The price the officer set reaches the rest of the recurrence,
+							// but only after his own allocation has actually been persisted.
+							//
+							// How far it reaches is what the scope dialog asked him, and an
+							// ABSENT answer is not "do nothing": a form posted without these
+							// fields - a script-less browser, a direct POST, anything written
+							// against this endpoint before the dialogs existed - gets the
+							// behaviour that shipped before them, which is a cascade to every
+							// unlocked member of the group. Silence keeps the old contract; it
+							// does not invent a new one.
+							$cascade_scope = Sanitizer::get_var('cascade_scope', 'string', 'POST');
+
+							if ($price_changed && !empty($allocation['allocation_group_id']) && $cascade_scope !== 'this')
+							{
+								$this->cascade_group_price(
+									$allocation['allocation_group_id'],
+									$allocation['id'],
+									$effective_cost,
+									$cascade_scope === 'future' ? $stored_from : null,
+									(bool)Sanitizer::get_var('cascade_overwrite_locked', 'int', 'POST'),
+									!empty($allocation['application_id']) ? (int)$allocation['application_id'] : 0,
+									$articles_active
+								);
+							}
 						}
 
 						$this->bo->so->update_id_string($allocation['id']);
@@ -1496,6 +1663,10 @@
 					{
 						$errors['global'] = lang('Could not update object due to insufficient permissions');
 					}
+					catch (InvalidArgumentException $e)
+					{
+						$errors['global'] = lang($e->getMessage());
+					}
 				}
 			}
 
@@ -1504,28 +1675,33 @@
 
 			$this->flash_form_errors($errors);
 			self::add_javascript('booking', 'base', 'allocation.js');
+			self::add_template_file('purchase_order_summary');
 
-			$purchase_order = $this->sopurchase_order->get_purchase_order(0, 'allocation', $allocation['id']);
-
-
-			$completed_reservations = CreateObject('booking.socompleted_reservation')->read(array(
-				'filters'	 => array(
-					'reservation_type'	 => 'allocation',
-					'reservation_id'	 => $allocation['id'],
-					'exported'			 => null),
-				'results'	 => -1));
-
-			if($purchase_order && !empty($config['activate_application_articles']))
+			if ($articles_active)
 			{
-				if(!empty($completed_reservations['results'][0]['exported']))
+				if ($completed_order_summary)
 				{
-					self::add_javascript('bookingfrontend', 'base', 'purchase_order_show.js');
+					$allocation['completed_order_summary'] = 1;
+					if ($can_edit_completed_order && empty($completed_reservation['export_file_id']))
+					{
+						$allocation['completed_order_editable'] = 1;
+						$allocation['completed_reservation_id'] = (int)$completed_reservation['id'];
+						self::add_javascript('phpgwapi', 'dateformatter', 'dateformatter.js');
+						self::add_javascript('booking', 'base', 'purchase_order_edit.js');
+					}
+					else
+					{
+						$this->add_completed_order_summary($allocation);
+					}
 				}
-				else
+				elseif ($this->sopurchase_order->get_purchase_order(0, 'allocation', $allocation['id']))
 				{
 					self::add_javascript('booking', 'base', 'purchase_order_edit.js');
-
 				}
+			}
+			if (empty($allocation['completed']) && !empty($allocation['application_id']))
+			{
+				self::add_javascript('booking', 'base', 'hospitality_order_show.js');
 			}
 
 			phpgwapi_js::getInstance()->validate_file('alertify', 'alertify.min', 'phpgwapi');
@@ -1786,16 +1962,41 @@
 			$allocation['resources_json'] = json_encode(array_map('intval', $allocation['resources']));
 			$allocation['tabs'] = phpgwapi_jquery::tabview_generate($tabs, $active_tab);
 			$config = CreateObject('phpgwapi.config', 'booking')->read();
+			self::add_template_file('purchase_order_summary');
 
 			if (!empty($config['activate_application_articles']))
 			{
-				self::add_javascript('bookingfrontend', 'base', 'purchase_order_show.js');
+				if (!empty($allocation['completed']))
+				{
+					$allocation['completed_order_summary'] = 1;
+					$this->add_completed_order_summary($allocation);
+				}
+				else
+				{
+					self::add_javascript('bookingfrontend', 'base', 'purchase_order_show.js');
+				}
+			}
+			if (empty($allocation['completed']) && !empty($allocation['application_id']))
+			{
+				self::add_javascript('booking', 'base', 'hospitality_order_show.js');
 			}
 
 			self::render_template_xsl('allocation', array(
 				'allocation' => $allocation,
 				'config'	 => $config
 			));
+		}
+
+		private function add_completed_order_summary(&$allocation)
+		{
+			$article_bo = createObject('booking.boarticle_mapping');
+			$purchase_order = $this->sopurchase_order->get_purchase_order(
+				(int)($allocation['application_id'] ?? 0), 'allocation', $allocation['id']
+			);
+			$allocation['articles'] = $article_bo->completed_reservation_articles(
+				$article_bo->get_articles($allocation['resources']), $purchase_order['lines'] ?? array()
+			);
+			$allocation['article_total'] = number_format(array_sum(array_column($allocation['articles'], 'selected_sum')), 2, '.', '');
 		}
 
 		public function info()

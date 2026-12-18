@@ -1,8 +1,8 @@
 
 <xsl:template match="data">
+	<xsl:call-template name="jquery_phpgw_i18n"/>
 	<xsl:apply-templates select="header"/>
 	<xsl:apply-templates select="section"/>
-	<xsl:call-template name="jquery_phpgw_i18n"/>
 </xsl:template>
 
 

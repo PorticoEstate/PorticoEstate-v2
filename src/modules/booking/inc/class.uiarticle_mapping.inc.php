@@ -167,6 +167,32 @@ class booking_uiarticle_mapping extends phpgwapi_uicommon
 		$alloc_template_id	 = Sanitizer::get_var('alloc_template_id', 'int', 'GET');
 		$collection			 = Sanitizer::get_var('collection', 'bool', 'GET');
 		$edit				 = Sanitizer::get_var('edit', 'bool', 'GET');
+		$completed_id		 = Sanitizer::get_var('completed_reservation_id', 'int', 'GET');
+
+		if ($completed_id)
+		{
+			$completed_bo = createObject('booking.bocompleted_reservation');
+			$completed = $completed_bo->read_single($completed_id);
+			$building_role = $completed_bo->accessable_buildings($this->userSettings['id']);
+			if ($this->currentapp !== 'booking' || !$completed
+				|| (!isset($this->userSettings['apps']['admin']) && !in_array($completed['building_id'], $building_role)))
+			{
+				phpgw::no_access('booking', lang('access denied'));
+			}
+			$source = createObject("booking.so{$completed['reservation_type']}")->read_single($completed['reservation_id']);
+			$purchase_order = createObject('booking.sopurchase_order')->get_purchase_order(
+				(int)($source['application_id'] ?? 0), $completed['reservation_type'], $completed['reservation_id']
+			);
+			$lines = $purchase_order['lines'] ?? array();
+			$rows = $this->bo->completed_reservation_articles($this->bo->get_articles($source['resources']), $lines);
+			$snapshot = hash('sha256', json_encode($lines, JSON_THROW_ON_ERROR));
+			foreach ($rows as &$row)
+			{
+				$row['order_snapshot'] = $snapshot;
+			}
+			unset($row);
+			return array('data' => $rows);
+		}
 
 		if ($alloc_template_id)
 		{

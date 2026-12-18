@@ -8,37 +8,17 @@ use App\Database\Db;
 //define('JAVA_BIN', '/usr/bin/java');
 define('JAVA_BIN', 'java');
 
-// path to JasperEngine.class
+// Working directory retained for report-relative assets.
 define('JASPER_BIN', PHPGW_API_INC . '/jasper/bin/');
-
-# path to the Jasper libraries
-# N.B. should always end with a /
-define('JASPER_LIBS', PHPGW_API_INC . '/jasper/lib/');
 
 class phpgwapi_jasper_wrapper
 {
 
-	var $java_classpath, $db_user, $db_pass, $connection_string;
+	var $db_user, $db_pass, $connection_string;
 	public function __construct()
 	{
 		$serverSettings = Settings::getInstance()->get('server');
 		
-		if (stristr(PHP_OS, 'WIN'))
-		{
-			$sep = ';'; // Win 
-		}
-		else
-		{
-			$sep = ':'; // Other
-		}
-
-		$java_classpath = "{$sep}.{$sep}";
-		foreach (glob(JASPER_LIBS . "*.jar") as $filename)
-		{
-			$java_classpath .=  $filename . $sep;
-		}
-		$this->java_classpath = $java_classpath;
-
 		$_key = $serverSettings['setup_mcrypt_key'];
 		$_iv  = $serverSettings['mcrypt_iv'];
 		$crypto = createObject('phpgwapi.crypto', array($_key, $_iv));
@@ -66,12 +46,12 @@ class phpgwapi_jasper_wrapper
 	/**
 	 * create jasper config information used for input for executing the report
 	 *
-	 * @param string $report_source full path to the jrxml-report definition file
+	 * @param string $report_source full path to the JRXML or compiled Jasper report
 	 *
 	 * @return array Array with referense to the config-file and report name
 	 */
 
-	protected static function _create_jasper_info($report_source)
+	protected static function _create_jasper_info($report_source, $template_source = null)
 	{
 		$info				= pathinfo($report_source);
 		$base_name 			= basename($report_source, '.' . $info['extension']);
@@ -83,7 +63,7 @@ class phpgwapi_jasper_wrapper
 		xmlwriter_start_element($memory, 'Reports'); // <Reports>	
 		xmlwriter_start_element($memory, 'Report'); // <Report>			
 		xmlwriter_write_attribute($memory, 'name', $report_name);
-		xmlwriter_write_attribute($memory, 'source', $report_source);
+		xmlwriter_write_attribute($memory, 'source', $template_source ?? $report_source);
 		xmlwriter_end_element($memory); // </Report>
 		xmlwriter_end_element($memory); // </Reports>
 		xmlwriter_end_element($memory); // </JasperConfig>
@@ -115,6 +95,17 @@ class phpgwapi_jasper_wrapper
 
 	public function execute($output_type, $report_source, $parameters = '', $return_content = false)
 	{
+		$v7_dir = PHPGW_API_INC . '/jasper/v7/target';
+		$v7_source = is_string($report_source) ? realpath($report_source) : false;
+		if ($v7_source === false || !is_file($v7_source) || !is_readable($v7_source))
+		{
+			throw new Exception('JasperReports 7 template is missing or unreadable');
+		}
+		if (!is_readable($v7_dir . '/classes/JasperEngine.class') || !is_dir($v7_dir . '/dependency'))
+		{
+			throw new Exception('JasperReports 7 runtime is missing; build the v7 bridge');
+		}
+
 		if (!$parameters)
 		{
 			$parameters = '"DUMMY|1"';
@@ -125,50 +116,49 @@ class phpgwapi_jasper_wrapper
 			throw new Exception('jasper_wrapper::execute ' . lang('Unable to perform chdir'));
 		}
 
-		try
-		{
-			$jasper_info = self::_create_jasper_info($report_source);
-		}
-		catch (Exception $e)
-		{
-			throw $e;
-			return false;
-		}
+		$jasper_info = self::_create_jasper_info($report_source, $v7_source);
 
 		$report_name = $jasper_info['report_name'];
-		$cmd = sprintf(
-			"CLASSPATH=%s %s -D%s JasperEngine -p %s -t %s -n %s -d %s -u %s -P %s %s",
-			$this->java_classpath,
-			JAVA_BIN,
-			'java.awt.headless=true', // To run the environment with a headless implementation (when apache-user can't connect to X11)
-			$parameters,
-			$output_type,
-			$report_name,
-			$this->connection_string,
-			$this->db_user,
-			$this->db_pass,
-			$jasper_info['config']
-		);
-
-		exec($cmd, $cmd_output, $retval);
-		$serverSettings = Settings::getInstance()->get('server');
-
-		$keep_config_file = false;
-		if (
-			!empty($serverSettings['log_levels']['module']['booking'])
-			&& $serverSettings['log_levels']['module']['booking'] == 'D'
-		)
+		if (strlen($parameters) >= 2 && ($parameters[0] === "'" || $parameters[0] === '"')
+			&& substr($parameters, -1) === $parameters[0])
 		{
-			$keep_config_file = true;
-			$jasper_info_config = htmlentities(file_get_contents($jasper_info['config']));
-			echo $cmd . ":retval: " . $retval . " jasper_info:<pre>" . $jasper_info_config . "</pre>";
-			echo "JASPER_BIN: " . JASPER_BIN;
+			$parameters = substr($parameters, 1, -1);
 		}
-		//			_debug_array($parameters);
-		//			_debug_array( $cmd_output);
-		//			exit(0);
-
-		if (!$keep_config_file && is_file($jasper_info['config']))
+		$cmd = [
+			JAVA_BIN, '-Djava.awt.headless=true', '-cp',
+			$v7_dir . '/classes' . PATH_SEPARATOR . $v7_dir . '/dependency/*',
+			'JasperEngine', '-p', $parameters, '-t', $output_type, '-n', $report_name,
+			'-d', $this->connection_string, '-u', $this->db_user, '-P', $this->db_pass,
+			$jasper_info['config']
+		];
+		$stderr = tmpfile();
+		if ($stderr === false)
+		{
+			unlink($jasper_info['config']);
+			throw new Exception('Unable to create JasperReports error stream');
+		}
+		$process = proc_open($cmd, [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => $stderr], $pipes);
+		if (!is_resource($process))
+		{
+			fclose($stderr);
+			unlink($jasper_info['config']);
+			throw new Exception('Unable to start JasperReports 7');
+		}
+		fclose($pipes[0]);
+		$v7_output = stream_get_contents($pipes[1]);
+		fclose($pipes[1]);
+		$retval = proc_close($process);
+		fclose($stderr);
+		if ($retval !== 0)
+		{
+			error_log('JasperReports 7 process failed with exit code ' . $retval);
+		}
+		if ($v7_output === false)
+		{
+			unlink($jasper_info['config']);
+			throw new Exception('Unable to read JasperReports 7 output');
+		}
+		if (is_file($jasper_info['config']))
 		{
 			unlink($jasper_info['config']);
 		}
@@ -252,7 +242,7 @@ class phpgwapi_jasper_wrapper
 				break;
 
 			case 0:
-				$output = join("\n", $cmd_output);
+				$output = $v7_output;
 				if ($output_type == 'PDF')
 				{
 					$mime = 'application/pdf';
@@ -283,6 +273,10 @@ class phpgwapi_jasper_wrapper
 					$mime = 'application/octet-stream';
 					$filename = "{$report_name}.dat";
 				}
+				break;
+
+			default:
+				$error = 'JasperReports process failed (exit code ' . $retval . ')';
 		}
 		if (isset($error) && $error)
 		{

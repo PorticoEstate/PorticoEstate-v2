@@ -138,6 +138,18 @@
 			{
 				$this->db->transaction_begin();
 
+				$export_ids = array_map('intval', array_column($completed_reservation_exports, 'id'));
+				if ($export_ids)
+				{
+					$this->db_query("SELECT id FROM bb_completed_reservation WHERE exported IN ("
+						. implode(',', $export_ids) . ") ORDER BY id FOR UPDATE", __LINE__, __FILE__);
+					foreach ($completed_reservation_exports as &$export)
+					{
+						$export = $this->so_completed_reservation_export->read_single($export['id']);
+					}
+					unset($export);
+				}
+
 				$do_generate_files = false;
 
 				foreach ($export_types as $export_type)
@@ -182,6 +194,7 @@
 
 				if ($do_generate_files === false)
 				{
+					$this->db->transaction_abort();
 					return false;
 				}
 

@@ -2,6 +2,9 @@
 	<xsl:call-template name="msgbox"/>
 	<form action="" method="POST" id='form' class="pure-form pure-form-aligned" name="form">
 		<input type="hidden" name="tab" value=""/>
+		<xsl:if test="allocation/completed_order_editable = 1">
+			<input type="hidden" name="completed_reservation_id" value="{allocation/completed_reservation_id}"/>
+		</xsl:if>
 		<div id="tab-content">
 			<xsl:value-of disable-output-escaping="yes" select="allocation/tabs"/>
 			<div id="allocations_edit" class="booking-container">
@@ -148,7 +151,20 @@
 							<label>
 								<xsl:value-of select="php:function('lang', 'Articles')" />
 							</label>
-							<div id="articles_container" class="pure-custom" style="display:inline-block;"></div>
+							<xsl:choose>
+								<xsl:when test="allocation/completed_order_summary = 1 and not(allocation/completed_order_editable = 1)">
+									<xsl:call-template name="purchase_order_summary">
+										<xsl:with-param name="reservation" select="allocation"/>
+									</xsl:call-template>
+								</xsl:when>
+								<xsl:otherwise><div id="articles_container" class="pure-custom" style="display:inline-block;"></div></xsl:otherwise>
+							</xsl:choose>
+						</div>
+					</xsl:if>
+					<xsl:if test="not(allocation/completed = 1) and allocation/application_id != ''">
+						<div class="pure-control-group">
+							<label><xsl:value-of select="php:function('lang', 'hospitality_orders')"/> (<xsl:value-of select="php:function('lang', 'Application')"/>)</label>
+							<div id="hospitality_orders_container" class="pure-custom" style="display:inline-block;"></div>
 						</div>
 					</xsl:if>
 					<div class="pure-control-group">
@@ -239,6 +255,7 @@
 		</div>
 		<div class="pure-control-group form-buttons">
 			<input type="submit" class="pure-button pure-button-primary">
+				<xsl:if test="allocation/completed_order_editable = 1"><xsl:attribute name="disabled">disabled</xsl:attribute></xsl:if>
 				<xsl:attribute name="value">
 					<xsl:value-of select="php:function('lang', 'Save')"/>
 				</xsl:attribute>
@@ -257,8 +274,12 @@
 		var tax_code_list = <xsl:value-of select="tax_code_list"/>;
 		var reservation_type = 'allocation';
 		var reservation_id = '<xsl:value-of select="allocation/id"/>';
+		var application_id = '<xsl:value-of select="allocation/application_id"/>';
+		<xsl:if test="not(allocation/completed = 1) and allocation/application_id != ''">var hospitality_application_only = true;</xsl:if>
+		<xsl:if test="allocation/completed_order_summary = 1">var completed_order_summary = true;</xsl:if>
+		<xsl:if test="allocation/completed_order_editable = 1">var completed_reservation_id = <xsl:value-of select="allocation/completed_reservation_id"/>;</xsl:if>
 		var season_id = '<xsl:value-of select="allocation/season_id"/>';
 		var initialSelection = <xsl:value-of select="allocation/resources_json"/>;
-		var lang = <xsl:value-of select="php:function('js_lang', 'Name', 'Resource Type', 'article', 'Select', 'price', 'unit', 'tax', 'unit cost', 'quantity', 'Selected', 'Delete', 'Sum', 'tax code', 'percent')"/>;
+		var lang = <xsl:value-of select="php:function('js_lang', 'Name', 'Resource Type', 'article', 'Select', 'price', 'unit', 'tax', 'unit cost', 'quantity', 'Selected', 'Delete', 'Sum', 'tax code', 'percent', 'Unable to load articles', 'Unable to calculate hospitality cost')"/>;
 	</script>
 </xsl:template>

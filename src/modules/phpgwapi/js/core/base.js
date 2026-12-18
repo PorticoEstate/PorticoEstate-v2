@@ -406,7 +406,7 @@ document.addEventListener('DOMContentLoaded', function() {
 (function ()
 {
 	var unscrollableAncestors = '.pure-table-scroll, .dataTables_wrapper, .dt-container, .table-responsive, #submitbox';
-	var tableSelector = 'table.pure-table, table.table-responsive';
+	var tableSelector = 'table.pure-table, table.table-responsive, table.booking-table';
 
 	function wrapScrollableTable(table)
 	{

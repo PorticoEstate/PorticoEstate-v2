@@ -1,5 +1,6 @@
 
 <xsl:template match="data">
+	<xsl:call-template name="jquery_phpgw_i18n" />
 	<xsl:choose>
 		<xsl:when test="datatable_name">
 			<h3>
@@ -11,7 +12,6 @@
 </xsl:template>
 
 <xsl:template match="datatable">
-	<xsl:call-template name="jquery_phpgw_i18n"/>
 	<div id="list_flash">
 		<xsl:call-template name="msgbox"/>
 	</div>
@@ -330,16 +330,11 @@
 											action: function (e, dt, node, config) {
 											var sUrl = '<xsl:value-of select="download"/>';
 											<![CDATA[
-												var oParams = {};
-												oParams.length = -1;
-												oParams.columns = null;
-												oParams.start = null;
-												oParams.draw = null;
-												var addtional_filterdata = oTable.dataTableSettings[0]['ajax']['data'];
-												for (var attrname in addtional_filterdata)
-												{
-													oParams[attrname] = addtional_filterdata[attrname];
-												}
+												var oParams = $.extend({}, dt.ajax.params(), {
+													length: -1,
+													start: 0,
+													draw: null
+												});
 												var iframe = document.createElement('iframe');
 												iframe.style.height = "0px";
 												iframe.style.width = "0px";
@@ -384,7 +379,7 @@
 															}
 
 														}
-														<!--xsl:value-of select="phpgw:conditional(not(position() = last()), ',', '')"/-->
+									<!--xsl:value-of select="phpgw:conditional(not(position() = last()), ',', '')"/-->
 													</xsl:when>
 													<xsl:otherwise>
 														,{
@@ -465,7 +460,7 @@
 																}
 															}
 														}
-														<!--xsl:value-of select="phpgw:conditional(not(position() = last()), ',', '')"/-->
+									<!--xsl:value-of select="phpgw:conditional(not(position() = last()), ',', '')"/-->
 													</xsl:otherwise>
 												</xsl:choose>
 											</xsl:for-each>

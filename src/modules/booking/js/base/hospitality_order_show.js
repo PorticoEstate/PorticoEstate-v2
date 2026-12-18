@@ -126,6 +126,10 @@ $(document).ready(function ()
 
 function update_event_cost()
 {
+	if (typeof hospitality_application_only !== 'undefined' && hospitality_application_only)
+	{
+		return true;
+	}
 	var container = document.getElementById('hospitality_orders_container');
 	var purchaseTotal = document.querySelector('#articles_container table tfoot #sum_price_table');
 	var cost = document.getElementById('field_cost');
@@ -164,7 +168,7 @@ function hospitality_cost_error()
 	return message && message.charAt(0) !== '!' ? message : 'Unable to calculate hospitality cost.';
 }
 
-function calculate_hospitality_orders(orders)
+function calculate_hospitality_orders(orders, unbilledOnly = false)
 {
 	if (!Array.isArray(orders))
 	{
@@ -179,6 +183,11 @@ function calculate_hospitality_orders(orders)
 		{
 			if (!order) return null;
 			continue;
+		}
+		if (unbilledOnly)
+		{
+			if (order.billed === null || order.billed === '' || !Number.isInteger(Number(order.billed))) return null;
+			if (Number(order.billed) !== 0) continue;
 		}
 		if (!Array.isArray(order.lines)) return null;
 		for (var line of order.lines)
@@ -315,7 +324,8 @@ function populateTableHospitality(url, container, colDefs)
 		var tbody = table.querySelector('tbody');
 		tbody.innerHTML = '';
 
-		var result = calculate_hospitality_orders(orders);
+		var result = calculate_hospitality_orders(orders,
+			typeof hospitality_application_only !== 'undefined' && hospitality_application_only);
 		if (!result)
 		{
 			var errorRow = document.createElement('tr');

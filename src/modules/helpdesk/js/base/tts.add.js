@@ -1,4 +1,4 @@
-/* global html_editor, CKEDITOR */
+/* global html_editor, tinymce */
 
 var pendingList = 0;
 var redirect_action;
@@ -94,18 +94,11 @@ ajax_submit_form = function (action)
 	var formdata = false;
 	if (window.FormData)
 	{
-		try
+		if (html_editor === 'tinymce' || html_editor === 'ckeditor')
 		{
-			formdata = new FormData(thisForm[0]);
-			if (html_editor === 'ckeditor')
-			{
-				formdata.new_note = CKEDITOR.instances['new_note'].getData();
-			}
+			tinymce.get('new_note').save();
 		}
-		catch (e)
-		{
-
-		}
+		formdata = new FormData(thisForm[0]);
 	}
 
 	$.ajax({
@@ -350,9 +343,9 @@ $.formUtils.addValidator({
 				v = false;
 			}
 		}
-		else if (html_editor === 'ckeditor')
+		else if (html_editor === 'tinymce' || html_editor === 'ckeditor')
 		{
-			var data = CKEDITOR.instances['new_note'].getData();
+			var data = tinymce.get('new_note').getContent();
 
 			document.getElementById("new_note").value = data;
 
@@ -434,8 +427,7 @@ $(window).on('load', function ()
 	$.fn.insertAtCaret = function (myValue)
 	{
 		myValue = myValue.trim();
-//		CKEDITOR.instances['new_note'].insertText(myValue);
-		CKEDITOR.instances['new_note'].insertHtml(myValue);
+		tinymce.get('new_note').insertContent(myValue);
 	};
 
 	$("#set_on_behalf_of_name").on("autocompleteselect", function (event, ui)
@@ -448,15 +440,10 @@ $(window).on('load', function ()
 			{
 				$('textarea#new_note').summernote('insertText', "Saken gjelder: " + ui.item.label);
 			}
-			else if (html_editor === 'ckeditor')
+			else if (html_editor === 'tinymce' || html_editor === 'ckeditor')
 			{
-				var temp = document.getElementById("new_note").value;
-				if (temp)
-				{
-					temp = temp + "<br/>";
-				}
-				CKEDITOR.instances['new_note'].insertText(temp + "Saken sendes til: " + ui.item.label);
-
+				var editor = tinymce.get('new_note');
+				editor.insertContent(editor.dom.encode("Saken gjelder: " + ui.item.label));
 			}
 			else
 			{
@@ -478,6 +465,7 @@ $(window).on('load', function ()
 		}
 		catch (err)
 		{
+			console.error(err);
 		}
 
 
@@ -508,15 +496,10 @@ $(window).on('load', function ()
 			{
 				$('textarea#new_note').summernote('insertText', "Saken sendes til: " + ui.item.label);
 			}
-			else if (html_editor === 'ckeditor')
+			else if (html_editor === 'tinymce' || html_editor === 'ckeditor')
 			{
-				var temp = document.getElementById("new_note").value;
-				if (temp)
-				{
-					temp = temp + "<br/>";
-				}
-				CKEDITOR.instances['new_note'].insertText(temp + "Saken sendes til: " + ui.item.label);
-
+				var editor = tinymce.get('new_note');
+				editor.insertContent(editor.dom.encode("Saken sendes til: " + ui.item.label));
 			}
 			else
 			{
@@ -530,6 +513,7 @@ $(window).on('load', function ()
 		}
 		catch (err)
 		{
+			console.error(err);
 		}
 
 		if (set_user_alternative_lid)

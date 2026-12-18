@@ -179,17 +179,12 @@
 													sUrl: '<xsl:value-of select="download"/>',
 													action: function (e, dt, node, config) {
 													  var sUrl = config.sUrl;
-													  var addtional_filterdata = oTable<xsl:number value="$num"/>.dataTableSettings[0]['ajax']['data'];
 													<![CDATA[
-														var oParams = {};
-														oParams.length = -1;
-														oParams.columns = null;
-														oParams.start = null;
-														oParams.draw = null;
-														for (var attrname in addtional_filterdata)
-														{
-															oParams[attrname] = addtional_filterdata[attrname];
-														}
+														var oParams = $.extend({}, dt.ajax.params(), {
+															length: -1,
+															start: 0,
+															draw: null
+														});
 														var iframe = document.createElement('iframe');
 														iframe.style.height = "0px";
 														iframe.style.width = "0px";

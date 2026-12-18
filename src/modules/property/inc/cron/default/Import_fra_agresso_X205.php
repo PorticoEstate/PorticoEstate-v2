@@ -40,6 +40,7 @@ use App\Database\Db;
 
 
 use League\Flysystem\Filesystem;
+use League\Flysystem\FilesystemException;
 use League\Flysystem\PhpseclibV3\SftpConnectionProvider;
 use League\Flysystem\PhpseclibV3\SftpAdapter;
 use League\Flysystem\UnixVisibility\PortableVisibilityConverter;
@@ -409,9 +410,9 @@ class Import_fra_agresso_X205 extends property_cron_parent
 								$filesystem->delete("archive/{$file_name}");
 								echo "Deleted duplicate File remote: {$directory_remote}/archive/{$file_name}<br/>";
 							}
-							catch (FilesystemException | UnableToDeleteFile $exception)
+							catch (FilesystemException $exception)
 							{
-								// handle the error
+								$this->receipt['error'][] = array('msg' => $exception->getMessage());
 							}
 						}
 
@@ -420,7 +421,7 @@ class Import_fra_agresso_X205 extends property_cron_parent
 							$filesystem->move($file_remote, "archive/{$file_name}");
 							echo "File remote: {$file_remote} was moved to remote: {$directory_remote}/archive/{$file_name}<br/>";
 						}
-						catch (FilesystemException | UnableToDeleteFile $exception)
+						catch (FilesystemException $exception)
 						{
 							// handle the error
 							echo "ERROR! File remote: {$file_remote} failed to move to remote: {$directory_remote}/archive/{$file_name}<br/>";

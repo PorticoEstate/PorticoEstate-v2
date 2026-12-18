@@ -101,7 +101,7 @@
 		<![CDATA[
 			function filterData(param, value)
 			{
-				oTable0.dataTableSettings[0]['ajax']['data'][param] = value;
+				paramsTable0[param] = value;
 				oTable0.api().draw();
 			}
 		]]>

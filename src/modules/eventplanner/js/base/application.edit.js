@@ -67,16 +67,9 @@ validate_submit = function ()
 	var id = $("#application_id").val();
 
 
-	// In case ckeditor is used
-
-	try
+	if (window.tinymce && tinymce.get('summary'))
 	{
-		document.getElementById('summary').value = CKEDITOR.instances['summary'].getData();
-
-	}
-	catch (e)
-	{
-
+		tinymce.get('summary').save();
 	}
 
 	if (id > 0)

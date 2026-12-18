@@ -123,4 +123,59 @@
 			return booking_soarticle_mapping::get_instance()->get_articles($resources);
 		}
 
+		public function completed_reservation_articles(array $articles, array $lines)
+		{
+			$mapped = array();
+			foreach ($articles as $article)
+			{
+				$mapped[(int)$article['id'] . '_' . (int)($article['parent_mapping_id'] ?? 0)] = $article;
+			}
+			$rows = array();
+			$hospitality = array();
+			foreach ($lines as $line)
+			{
+				$key = (int)$line['article_mapping_id'] . '_' . (int)$line['parent_mapping_id'];
+				$article = $mapped[$key] ?? array(
+					'id' => $line['article_mapping_id'],
+					'parent_mapping_id' => 'hospitality',
+					'name' => '- ' . $line['name'],
+					'unit' => $line['unit']
+				);
+				$article['line_id'] = $line['line_id'];
+				$article['order_id'] = $line['order_id'];
+				$article['parent_mapping_id'] = $line['parent_mapping_id'];
+				$article['selected_quantity'] = $line['quantity'];
+				$article['selected_sum'] = number_format($line['amount'] + $line['tax'], 2, '.', '');
+				$article['unit_price'] = number_format($line['unit_price'], 2, '.', '');
+				$article['ex_tax_price'] = $article['unit_price'];
+				$article['tax_code'] = $line['tax_code'];
+				$article['tax_percent'] = $line['tax_percent'];
+				$article['tax'] = number_format($line['unit_price'] * $line['tax_percent'] / 100, 2, '.', '');
+				$article['price'] = number_format($line['unit_price'] + (float)$article['tax'], 2, '.', '');
+				$article['lang_unit'] = lang($article['unit']);
+				$article['mandatory'] = isset($article['resource_id']) ? 1 : '';
+				$article['selected_article_quantity'] = "{$line['article_mapping_id']}_{$line['quantity']}_{$line['tax_code']}_{$article['unit_price']}_{$line['parent_mapping_id']}_{$line['line_id']}";
+				if (isset($mapped[$key]))
+				{
+					$rows[] = $article;
+				}
+				else
+				{
+					$hospitality[] = $article;
+				}
+			}
+			if ($hospitality)
+			{
+				$rows[] = array(
+					'id' => 'hospitality', 'name' => lang('hospitality'), 'line_id' => '',
+					'parent_mapping_id' => '', 'unit' => '', 'lang_unit' => '',
+					'tax_code' => '', 'tax_percent' => '', 'ex_tax_price' => '', 'tax' => '',
+					'selected_quantity' => '', 'selected_sum' => '', 'selected_article_quantity' => '',
+					'mandatory' => '', 'order_parent_mapping_id' => ''
+				);
+				$rows = array_merge($rows, $hospitality);
+			}
+			return $rows;
+		}
+
 	}

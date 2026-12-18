@@ -120,7 +120,7 @@ class booking_sobooking extends booking_socommon
 					'manytomany' => array(
 						'table' => 'bb_booking_cost',
 						'key' => 'booking_id',
-						'column' => array('time' => array('type' => 'timestamp', 'read_callback' => 'modify_by_timezone'), 'author', 'comment', 'cost'),
+						'column' => array('time' => array('type' => 'timestamp', 'read_callback' => 'modify_by_timezone'), 'author', 'comment', 'cost' => array('type' => 'decimal')),
 						'order' => array('sort' => 'time', 'dir' => 'ASC')
 					)
 				),

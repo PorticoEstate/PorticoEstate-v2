@@ -58,6 +58,7 @@ services:
             <<: *common-variables
             docker: "true"
             ENABLE_ASYNC_CRON: "1"
+            JASPER_MAVEN_SETTINGS: ${JASPER_MAVEN_SETTINGS:-}
             SCIM_TENANT_ID: ${SCIM_TENANT_ID:-}
             SCIM_BEARER_TOKEN: ${SCIM_BEARER_TOKEN:-}
             SCIM_PUBLIC_BASE_URL: ${SCIM_PUBLIC_BASE_URL:-}

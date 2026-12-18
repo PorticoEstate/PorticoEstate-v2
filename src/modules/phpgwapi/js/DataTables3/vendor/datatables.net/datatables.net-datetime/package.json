@@ -1,11 +1,21 @@
 {
 	"name": "datatables.net-datetime",
-	"version": "2.1.3",
+	"version": "2.2.0",
 	"description": "DateTime picker for DataTables.net",
 	"main": "./dist/dataTables.dateTime.js",
 	"module": "./dist/dataTables.dateTime.mjs",
 	"style": "./dist/dataTables.dateTime.css",
-	"types": "./dist/dataTables.dateTime.d.ts",
+	"types": "./dist/types.d.ts",
+	"typesVersions": {
+		"*": {
+		"css": ["./dist/css.d.ts"],
+		"css/*": ["./dist/css.d.ts"]
+		}
+	},
+	"type": "commonjs",
+	"engines": {
+		"node": ">=12"
+	},
     "files": [
         "dist"
     ],
@@ -39,11 +49,17 @@
 	"sideEffects": true,
 	"exports": {
 		".": {
-			"types": "./dist/dataTables.dateTime.d.ts",
 			"style": "./dist/dataTables.dateTime.css",
-			"import": "./dist/dataTables.dateTime.mjs",
-			"require": "./dist/dataTables.dateTime.js",
-			"default": "./dist/dataTables.dataTables.mjs"
+			"import": {
+				"types": "./dist/types.d.mts",
+				"default": "./dist/dataTables.dateTime.mjs"
+			},
+			"require": {
+				"types": "./dist/types.d.ts",
+				"default": "./dist/dataTables.dateTime.js"
+			},
+			"types": "./dist/types.d.ts",
+			"default": "./dist/dataTables.dateTime.js"
 		},
 		"./js/*": "./dist/*.js",
         "./css": {

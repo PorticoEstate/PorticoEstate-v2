@@ -331,7 +331,8 @@ $(window).on('load', function ()
 {
 	$('#form').on('submit', function (event)
 	{
-		if (allocationCascadeAnswered || event.isDefaultPrevented())
+		if (allocationCascadeAnswered || event.isDefaultPrevented()
+			|| (typeof completed_order_summary !== 'undefined' && completed_order_summary))
 		{
 			return;
 		}

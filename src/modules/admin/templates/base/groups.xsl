@@ -1,5 +1,6 @@
 <!-- $Id$ -->
 <xsl:template match="data">
+	<xsl:call-template name="jquery_phpgw_i18n"/>
 	<xsl:choose>
 		<xsl:when test="group_edit">
 			<xsl:apply-templates select="group_edit"/>
@@ -8,7 +9,6 @@
 			<xsl:apply-templates select="group_list"/>
 		</xsl:when>
 	</xsl:choose>
-	<xsl:call-template name="jquery_phpgw_i18n"/>
 </xsl:template>
 
 

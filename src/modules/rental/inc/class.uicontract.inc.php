@@ -3415,13 +3415,13 @@ JS;
 	public function get_pdf_templates()
 	{
 		$get_template_config = true;
-		$files = scandir('rental/templates/base/pdf/');
+		$files = scandir(PHPGW_SERVER_ROOT . '/rental/templates/base/pdf/');
 		foreach ($files as $file)
 		{
 			$ending = substr($file, -3, 3);
 			if ($ending == 'php')
 			{
-				include 'rental/templates/base/pdf/' . $file;
+				include PHPGW_SERVER_ROOT . '/rental/templates/base/pdf/' . $file;
 				$template_files = array($template_name, $file);
 				$this->pdf_templates[] = $template_files;
 			}

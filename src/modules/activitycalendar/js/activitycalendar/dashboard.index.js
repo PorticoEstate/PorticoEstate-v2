@@ -36,7 +36,7 @@ function sendMail(oArgs, parameters)
 
 function filterDataActivities(param, value)
 {
-	oTable1.dataTableSettings[1]['ajax']['data'][param] = value;
+	paramsTable1[param] = value;
 	oTable1.api().draw();
 }
 

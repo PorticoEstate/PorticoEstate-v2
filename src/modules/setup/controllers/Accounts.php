@@ -139,7 +139,7 @@ class Accounts
 				'currency'		=> '$',
 				'show_help'		=> 0,
 				'account_display' => 'lastname',
-				'rteditor'		=> 'ckeditor',
+				'rteditor'		=> 'tinymce',
 				'export_format'		=> 'excel',
 			),
 

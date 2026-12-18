@@ -43,6 +43,102 @@ The API will be available at [http://localhost:8088/](http://localhost:8088/)
 
 **Note:** Ensure the `xdebug.client_port` is set to `9003`.
 
+### Build JasperReports 7
+
+After rebuilding the `slim` image, `portico_api` checks for the JasperReports 7
+runtime on startup and builds it with Maven if missing or if a previous build
+failed. All reports use this v7 runtime. The build runs as the owner of the v7
+directory, so that user must be able to write it. If the build fails, startup
+continues with an error in the container logs; restart to retry. Existing
+builds are not checked for source or dependency changes: rebuild manually
+after an upgrade. Never rebuild while v7 reports are in use.
+
+To install the updated image and start it:
+
+```bash
+docker compose build slim
+docker compose up -d --force-recreate slim
+```
+
+For startup builds, HTTP proxy environment variables available inside the
+container are detected and translated to temporary Maven proxy settings. In
+this Compose setup, lowercase `http_proxy` and `https_proxy` can be supplied
+as image build arguments before building `slim`. The proxy must be reachable
+from the container. `no_proxy`/`NO_PROXY` supports hostnames, leading-dot
+domains and wildcards; unsupported entries require an explicit settings file.
+
+For custom Maven settings, including other proxy configurations, mount a
+`settings.xml` read-only via a local Compose override:
+
+```yaml
+services:
+  slim:
+    environment:
+      JASPER_MAVEN_SETTINGS: /run/secrets/jasper-maven-settings.xml
+    volumes:
+      - /absolute/path/to/settings.xml:/run/secrets/jasper-maven-settings.xml:ro
+```
+
+The checkout owner must be able to read the file. An explicit settings file
+takes precedence over proxy environment detection. See the
+[Maven proxy guide](https://maven.apache.org/guides/mini/guide-proxies.html).
+Keep credentials out of the repository and avoid embedding them in image
+build arguments.
+
+To build manually without installing Java or Maven on the host, run one of
+these commands from the repository root on Linux or WSL, with Docker running:
+
+**Without a proxy:**
+
+```bash
+docker run --rm \
+  --user "$(id -u):$(id -g)" \
+  --env HOME=/tmp \
+  --entrypoint mvn \
+  --mount "type=bind,source=$(pwd),target=/workspace" \
+  --workdir /workspace/src/modules/phpgwapi/inc/jasper/v7 \
+  maven:3.9-eclipse-temurin-17 \
+  -B -Duser.home=/tmp -Dmaven.repo.local=/tmp/m2 clean package
+```
+
+**With a proxy configured in `$HOME/.m2/settings.xml`:**
+
+```bash
+docker run --rm \
+  --user "$(id -u):$(id -g)" \
+  --env HOME=/tmp \
+  --entrypoint mvn \
+  --env http_proxy \
+  --env https_proxy \
+  --env HTTP_PROXY \
+  --env HTTPS_PROXY \
+  --mount "type=bind,source=$(pwd),target=/workspace" \
+  --mount "type=bind,source=$HOME/.m2/settings.xml,target=/tmp/maven-settings.xml,readonly" \
+  --workdir /workspace/src/modules/phpgwapi/inc/jasper/v7 \
+  maven:3.9-eclipse-temurin-17 \
+  -s /tmp/maven-settings.xml -B -Duser.home=/tmp -Dmaven.repo.local=/tmp/m2 clean package
+```
+
+Docker downloads the Maven image if needed; Maven downloads the dependencies.
+`$(pwd)` must resolve to the repository root, not `/tmp` or another directory.
+The build writes `src/modules/phpgwapi/inc/jasper/v7/target` to the checkout.
+The Compose bind mount makes it available to `portico_api`, but the runtime is
+not committed to Git. Build while v7 reports are not in use, and ensure the
+build user can write the directory and `www-data` in `portico_api` can read it.
+The Docker daemon must be able to access the checkout path.
+
+See the [JasperReports 7 guide](src/modules/phpgwapi/inc/jasper/v7/README.md)
+for testing, deployment, template requirements and upgrade details.
+
+For the proxy command, standard host proxy environment variables are passed
+through and Maven uses the host settings file. Configure the proxy there as
+described in the [Maven proxy guide](https://maven.apache.org/guides/mini/guide-proxies.html);
+passing `http_proxy`/`https_proxy` alone is not enough for Maven. The settings
+file must exist, and its proxy host must be reachable from the container (a
+`localhost` proxy on the host is not the container's `localhost`). Keep proxy
+credentials out of the repository. Both commands require Maven Central to be
+reachable from the container, directly or through the configured proxy.
+
 ### Building behind a VPN or proxy in WSL
 
 The `slim` build reads the lowercase `http_proxy` and `https_proxy` environment

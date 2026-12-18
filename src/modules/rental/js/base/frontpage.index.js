@@ -25,7 +25,7 @@ $(function ()
 
 		if (setData_executive_officer === 0)
 		{
-			oTable1.dataTableSettings[1]['oFeatures']['bServerSide'] = true;
+			oTable1.settings()[0].features.serverSide = true;
 			JqueryPortico.updateinlineTableHelper(oTable1, sUrl);
 
 			setData_executive_officer = 1;
@@ -38,7 +38,7 @@ $(function ()
 
 		if (setData_contracts_under_dismissal === 0)
 		{
-			oTable2.dataTableSettings[2]['oFeatures']['bServerSide'] = true;
+			oTable2.settings()[0].features.serverSide = true;
 			JqueryPortico.updateinlineTableHelper(oTable2, sUrl);
 
 			setData_contracts_under_dismissal = 1;
@@ -51,7 +51,7 @@ $(function ()
 
 		if (setData_contracts_closing_due_date === 0)
 		{
-			oTable3.dataTableSettings[3]['oFeatures']['bServerSide'] = true;
+			oTable3.settings()[0].features.serverSide = true;
 			JqueryPortico.updateinlineTableHelper(oTable3, sUrl);
 
 			setData_contracts_closing_due_date = 1;
@@ -64,7 +64,7 @@ $(function ()
 
 		if (setData_terminated_contracts === 0)
 		{
-			oTable4.dataTableSettings[4]['oFeatures']['bServerSide'] = true;
+			oTable4.settings()[0].features.serverSide = true;
 			JqueryPortico.updateinlineTableHelper(oTable4, sUrl);
 
 			setData_terminated_contracts = 1;
@@ -77,7 +77,7 @@ $(function ()
 
 		if (setData_notifications === 0)
 		{
-			oTable5.dataTableSettings[5]['oFeatures']['bServerSide'] = true;
+			oTable5.settings()[0].features.serverSide = true;
 			JqueryPortico.updateinlineTableHelper(oTable5, sUrl);
 
 			setData_notifications = 1;

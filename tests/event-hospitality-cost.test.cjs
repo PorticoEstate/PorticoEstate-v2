@@ -125,3 +125,20 @@ test('hospitality rows expose article-compatible VAT columns and inclusive sums'
 	assert.equal(water.selected_sum, '30.00');
 	assert.equal(result.inclusiveTotal, 48000);
 });
+
+test('allocation hospitality remains application-owned and excludes already billed orders', () =>
+{
+	const { context, container, cost, setPurchase } = fixture();
+	context.hospitality_application_only = true;
+	const result = context.calculate_hospitality_orders([
+		{ status: 'pending', billed: 0, lines: [{ amount: '160.00', unit_price: '160.00', tax_percent: 25 }] },
+		{ status: 'confirmed', billed: '1', lines: [{ amount: '360.00', unit_price: '180.00', tax_percent: 25 }] }
+	], true);
+	assert.equal(result.lines.length, 1);
+	assert.equal(result.inclusiveTotal, 20000);
+	container.dataset.inclusiveTotal = String(result.inclusiveTotal);
+	setPurchase({ textContent: '8937.50' });
+	assert.equal(context.update_event_cost(), true);
+	assert.equal(cost.value, '8937.50');
+	assert.equal(context.calculate_hospitality_orders([{ status: 'pending', lines: [] }], true), null);
+});

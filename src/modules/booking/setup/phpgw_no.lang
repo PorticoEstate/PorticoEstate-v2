@@ -2,6 +2,11 @@
 %1 already rejected	booking	no	%1 allerede avslått
 %1 archived as accepted	booking	no	%1 arkivert som godkjent
 %1 archived as rejected	booking	no	%1 arkivert som avslått
+%1 applications updated	booking	no	%1 søknader oppdatert
+bulk update assigned	booking	no	Masseoppdatering av saksbehandler
+Only selected applications are updated; status is unchanged	booking	no	Bare valgte søknader oppdateres; status endres ikke.
+Please select applications and a different case officer	booking	no	Velg søknader og en annen saksbehandler.
+The applications could not be updated. Please reload and try again.	booking	no	Søknadene kunne ikke oppdateres. Last siden på nytt og prøv igjen.
 %1 e-mails were not sent successfully	booking	no	%1 e-poster kunne ikke sendes (ugyldig adresse)
 %1 e-mails were sent successfully	booking	no	%1 e-poster ble sendt
 %1 resources mapped as articles	booking	no	%1 ressurser er mappet opp som artikler i varekatalogen
@@ -1052,6 +1057,7 @@ There is set a cost, but no invoice data is filled inn	booking	no	Det er satt en
 This allocation is outside season boundaries	booking	no	Denne tildelingen ligger utenfor sesongrammetiden
 This allocation overlaps another allocation	booking	no	Denne tildelingen overlapper med en annen tildeling
 This application is not within the selected season	booking	no	Denne søknaden ligger utenfor angitt sesong
+This allocation is not within the selected season	booking	no	Denne tildelingen ligger utenfor angitt sesong
 This booking is not connected to a season	booking	no	Denne bookingen er ikke koblet mot en sesong
 This booking is not within the selected season	booking	no	Denne interntildelingen ligger utenfor angitt sesong
 This booking is outside the organization's allocated time	booking	no	Denne interntildelingen ligger utenfor organisasjonens tildelte tid
@@ -1442,8 +1448,16 @@ allocations generated from season %1 (%2 - %3)	booking	no	Tildelinger generert f
 application generated from season %1 by %2	booking	no	Søknad generert fra sesong %1 av %2
 total including hospitality (incl. vat)	booking	no	Totalt inkludert bevertning (inkl. mva.)
 unable to calculate hospitality cost	booking	no	Kan ikke beregne kostnaden for bevertning.
+unable to load articles	booking	no	Kan ikke laste inn artikler.
+invalid reservation type	booking	no	Ugyldig reservasjonstype.
+invalid purchase order line	booking	no	Ugyldig ordrelinje.
+the quantity of a resource article cannot be changed.	booking	no	Mengden for en ressursartikkel kan ikke endres.
+the purchase order has changed. reload the page and try again.	booking	no	Ordren er endret. Last siden på nytt og prøv igjen.
+missing purchase order lines. reload the page and try again.	booking	no	Ordrelinjer mangler. Last siden på nytt og prøv igjen.
+invalid tax code	booking	no	Ugyldig mva-kode.
+purchase order amount is too large	booking	no	Ordrebeløpet er for stort.
+this reservation has already been exported.	booking	no	Denne reservasjonen er allerede eksportert.
 infoscreen	booking	no	Infoskjerm
-
 banedagbok_venue_unit_id	booking	no	Banedagbok bane-ID (venueUnitId)
 banedagbok_venue_unit_id_help	booking	no	Tallet etter venueUnitId= i Banedagbok-lenken. Tomt felt betyr ikke koblet.
 banedagbok_venue_unit_id_invalid	booking	no	Banedagbok bane-ID må være et positivt heltall
@@ -1460,3 +1474,5 @@ banedagbok_court_name_invalid	booking	no	Banenavnet kan være på høyst 200 teg
 banedagbok_court_name_all	booking	no	Alle baner
 banedagbok_court_names_known	booking	no	Baner Banedagboka har vist for dette anlegget nylig:
 banedagbok_court_names_none	booking	no	Ingen banenavn er hentet for dette anlegget ennå. De hentes når noen åpner kalenderen til bygget og vises her etterpå.
+series_template_not_saved	booking	no	Tildelingene ble opprettet, men ukemalen for sesong %1 ble ikke lagret: %2
+Could not save week template	booking	no	Kunne ikke lagre ukemalen

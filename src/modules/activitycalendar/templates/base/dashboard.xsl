@@ -1,12 +1,12 @@
 
 <!-- $Id: dashboard.xsl 12604 2015-11-23 17:06:11Z nelson224 $ -->
 <xsl:template match="data">
+	<xsl:call-template name="jquery_phpgw_i18n"/>
 	<xsl:choose>
 		<xsl:when test="edit">
 			<xsl:apply-templates select="edit"/>
 		</xsl:when>
 	</xsl:choose>
-	<xsl:call-template name="jquery_phpgw_i18n"/>
 </xsl:template>
 
 

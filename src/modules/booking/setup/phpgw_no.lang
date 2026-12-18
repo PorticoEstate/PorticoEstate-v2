@@ -1476,3 +1476,5 @@ banedagbok_court_names_known	booking	no	Baner Banedagboka har vist for dette anl
 banedagbok_court_names_none	booking	no	Ingen banenavn er hentet for dette anlegget ennå. De hentes når noen åpner kalenderen til bygget og vises her etterpå.
 series_template_not_saved	booking	no	Tildelingene ble opprettet, men ukemalen for sesong %1 ble ikke lagret: %2
 Could not save week template	booking	no	Kunne ikke lagre ukemalen
+
+e_lock_system_instruction	booking	no	Instruksjoner for e-lås (vises i godkjenningsmail)

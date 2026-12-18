@@ -1475,3 +1475,5 @@ missing purchase order lines. reload the page and try again.	booking	en	Missing 
 invalid tax code	booking	en	Invalid tax code.
 purchase order amount is too large	booking	en	Purchase order amount is too large.
 this reservation has already been exported.	booking	en	This reservation has already been exported.
+
+e_lock_system_instruction	booking	en	E-lock instructions (shown in the approval e-mail)

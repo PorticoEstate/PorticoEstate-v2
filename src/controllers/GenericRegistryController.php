@@ -1581,12 +1581,13 @@ class GenericRegistryController
 		$registry = $registryClass::forType($type);
 		$this->resolveUserFields($data, $registry->getInstanceFieldMap());
 
-		// Build CSV headers from fields
+		// Build CSV headers from fields. The header is written untranslated, so a field
+		// whose descr is a lang key sets export_descr to a readable header instead.
 		$fields = $config['fields'] ?? [];
 		$csvColumns = [['name' => 'id', 'descr' => 'ID']];
 		foreach ($fields as $field)
 		{
-			$csvColumns[] = ['name' => $field['name'], 'descr' => $field['descr'] ?? $field['name']];
+			$csvColumns[] = ['name' => $field['name'], 'descr' => $field['export_descr'] ?? $field['descr'] ?? $field['name']];
 		}
 
 		$registryName = $config['name'] ?? $type;

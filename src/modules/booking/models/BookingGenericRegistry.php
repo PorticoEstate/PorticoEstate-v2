@@ -230,7 +230,8 @@ class BookingGenericRegistry extends GenericRegistry
 					],
 					[
 						'name' => 'instruction',
-						'descr' => 'Receipt',
+						'descr' => 'e_lock_system_instruction',
+						'export_descr' => 'E-lock instructions',
 						'type' => 'html',
 						'nullable' => true
 					],

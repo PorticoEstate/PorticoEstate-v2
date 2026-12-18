@@ -258,6 +258,7 @@ $config = YourModuleGenericRegistry::getRegistryConfig('category');
 |----------|------|-------------|---------|
 | `name` | string | Database column name | `'category_id'` |
 | `descr` | string | Human-readable description | `'Category'` |
+| `export_descr` | string | Column header in the CSV download, written untranslated; set it when `descr` is a lang key (defaults to `descr`) | `'E-lock instructions'` |
 | `type` | string | Field type | `'varchar'` |
 | `required` | bool | Is field required? | `true` |
 | `nullable` | bool | Can field be null? | `false` |

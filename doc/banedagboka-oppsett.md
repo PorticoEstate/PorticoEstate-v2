@@ -12,24 +12,36 @@ Tom verdi betyr standardverdien.
 
 | Variabel | Standard | Betydning |
 |---|---|---|
-| `BANEDAGBOKA_SOURCE` | `handball` | Kilden: `handball` (handball.no, trenger ingen nøkkel) eller `nif` (NIFs offisielle API, krever klient-ID og hemmelighet). Andre verdier henter ingenting og gir en advarsel i loggen. |
+| `BANEDAGBOKA_SOURCE` | ingen: ingenting hentes | Kilden. Bare `nif` (NIFs offisielle API, krever klient-ID og hemmelighet) henter kamper. Uten verdi er det ingen kilde: ingenting hentes, og ruta svarer `disabled` som med `EXTERNAL_MATCHES_DISABLED=1`. `handball` (handball.no) er slått av i koden (se 1.1): den henter ingenting og gir en advarsel i loggen, som alle andre verdier. |
 | `EXTERNAL_MATCHES_DISABLED` | av | `1` slår av all henting. Bare `1` virker; `true` eller `ja` gjør ingenting. |
 | `NIF_CLIENT_ID` | – | Klient-ID fra NIF. Kreves for `nif`. |
 | `NIF_CLIENT_SECRET` | – | Klienthemmelighet fra NIF. Kreves for `nif`. Hemmelig. |
 | `NIF_SCOPE` | `data_venuematch_read` | Tilgangen tokenet ber om. La stå tom. |
 | `NIF_DATA_BASE_URL` | `https://data.nif.no` | NIFs datavert. Bare `https://data.nif.no` (produksjon) eller `https://datadst.nif.no` (NIFs testmiljø, krever en egen testklient) godtas. |
 | `NIF_VENUE_MATCHES_PATH` | `/api/v1/venues/ScheduledMatches` | API-stien. Bare denne eller `/api/v1/venues/shceduledmatches/ByVenue` godtas. La stå tom. |
-| `NIF_CACHE_TTL_S` | `900` | Sekunder et svar fra NIF gjenbrukes, fra 300 til 21600. NIF begrenser antall kall per år; høyere verdi gir færre kall. (handball.no-svar gjenbrukes alltid i 300 s.) |
+| `NIF_CACHE_TTL_S` | `900` | Sekunder et svar fra NIF gjenbrukes, fra 300 til 21600. NIF begrenser antall kall per år; høyere verdi gir færre kall. |
 
 `EXTERNAL_MATCHES_TEST_UPSTREAM_ORIGIN` skal **aldri** settes på en server. Den er en innretning for utviklernes tester; et produksjonsbygg ignorerer den, men den hører ikke hjemme der, og `docker-compose.yml` sender den ikke inn.
 
 Next-serveren leser innstillingene fra sitt eget miljø, og det settes når containeren lages. En endring krever derfor at containeren lages på nytt (se 2.3).
 
+### 1.1 Kilden handball.no er slått av med vilje
+
+Koden har også en klient for det åpne endepunktet til Banedagboka på handball.no (`banedagboka.ts`), men ingen innstilling når den. Endepunktet er ikke dekket av noen dataavtale: avtalen om kampdataene er med NIF. Før var handball.no standardkilden, så en instans som ikke satte noe, hentet derfra. Nå gir `BANEDAGBOKA_SOURCE=handball` ingen kilde: ingenting hentes, ruta svarer `disabled`, og loggen får én advarsel om at kilden er slått av med vilje. Det finnes med vilje ingen verdi eller bryter som slår den på igjen: det krever en kodeendring og gjennomgang av den.
+
+**Slå den på igjen bare med en avtale eller tillatelse som dekker handball.no.** Da må en utvikler, i `src/modules/bookingfrontend/client/src/service/external-matches/`:
+
+1. `external-matches-source.ts`, funksjonen `selectBanedagbokaSource()`: legge `'handball'` til typen `BanedagbokaSource` og returnere den for verdien `handball`, aldri for en tom verdi.
+2. `route-upstream.ts`, funksjonen `selectUpstream()`: gi kilden klienten sin igjen, foran `nif`-grenen, med `createBanedagbokaClient` og `resolveUpstreamOrigin` importert fra `./banedagboka`. Koden står i kommentaren øverst i `external-matches-source.ts`.
+3. Fjerne `handball`-linja i `noSourceLogLine()` og oppdatere testene (`external-matches-source.test.mjs`) og denne veiledningen (1, 2.5 og 5).
+
+Testene til handball.no-klienten (`banedagboka.test.mjs`) kjører fortsatt: de laster modulen direkte.
+
 ## 2. Serveren (teknisk drift)
 
-### 2.1 Skaff NIF-klienten (bare for `nif`)
+### 2.1 Skaff NIF-klienten
 
-Klient-ID og klienthemmelighet utstedes av NIF (Norges idrettsforbund). Spør den som forvalter NIF-avtalen for Aktiv kommune om verdiene. Send aldri hemmeligheten i e-post, chat eller saker. Kilden `handball` trenger ingen nøkkel.
+Klient-ID og klienthemmelighet utstedes av NIF (Norges idrettsforbund). Spør den som forvalter NIF-avtalen for Aktiv kommune om verdiene. Send aldri hemmeligheten i e-post, chat eller saker. `nif` er den eneste kilden, så uten klienten vises ingen kamper.
 
 ### 2.2 Sett verdiene: i `x-common-variables`, i `.env` eller i en override-fil
 
@@ -112,8 +124,8 @@ curl -sg "https://<vert>/bookingfrontend/client/api/external-matches?building_id
 | `ok` | Kilden svarte. Merk: et bygg uten koblede ressurser svarer også `ok`, med tomme uker. |
 | `stale` | Kilden svarer ikke nå; siste gode svar vises (opptil 24 timer gammelt). |
 | `partial` | Noen uker mangler svar. |
-| `unavailable` | Ingen svar fra kilden, eller kilden er ikke satt opp riktig (se loggen). |
-| `disabled` | `EXTERNAL_MATCHES_DISABLED=1` er satt. |
+| `unavailable` | Ingen svar fra kilden, eller `nif` er ikke satt opp riktig (se loggen). |
+| `disabled` | `EXTERNAL_MATCHES_DISABLED=1` er satt, eller det er ingen kilde: `BANEDAGBOKA_SOURCE` er ikke `nif` (tom, `handball` eller en annen verdi). Ingenting hentes. |
 
 **Loggen viser kilden, aldri hemmeligheten.**
 
@@ -122,14 +134,17 @@ docker compose logs nextjs | grep '\[external-matches\]' | tail
 ```
 
 - `nif`: `[external-matches] nif token result=ok expires_in_s=3600` og `[external-matches] nif venue=<ID> result=ok upcoming=<antall> …`
-- `handball`: `[external-matches] upstream venue=<ID> week=<mandag> result=ok matches=<antall> …`
 - Feil oppsett: `[external-matches] BANEDAGBOKA_SOURCE=nif cannot run: NIF_CLIENT_SECRET is missing or not usable; nothing is fetched`. Linja nevner variabelen, aldri verdien.
+- Ingen kilde (svaret er `disabled`), én linje per oppstart, ved første kall til ruta. Ingen av dem gjentar verdien:
+  - tom: `[external-matches] BANEDAGBOKA_SOURCE is not set: no source, nothing is fetched (nif is the only source)`
+  - `handball`: `[external-matches] BANEDAGBOKA_SOURCE=handball is turned off on purpose (handball.no is not covered by a data agreement): nothing is fetched; …` (se 1.1)
+  - en annen verdi: `[external-matches] BANEDAGBOKA_SOURCE is not nif, the only source: nothing is fetched`
 
-En linje skrives bare når kilden faktisk kalles: ved første visning etter oppstart, deretter høyst én gang per anlegg hvert 15. minutt (`nif`, eller etter `NIF_CACHE_TTL_S`) eller per anlegg og uke hvert 5. minutt (`handball`). Det gjelder kall som lykkes.
+En linje fra `nif` skrives bare når kilden faktisk kalles: ved første visning etter oppstart, deretter høyst én gang per anlegg hvert 15. minutt (eller etter `NIF_CACHE_TTL_S`). Det gjelder kall som lykkes.
 
-Feiler et kall, skrives en linje med `result=error`, og anlegget får en pause før kilden spørres igjen: 30 sekunder etter første feil, deretter dobbelt så lang pause for hver ny feil på rad (60, 120, 240 …), opp til 15 minutter (`nif`, eller `NIF_CACHE_TTL_S`) eller 5 minutter (`handball`). Pausen står i linja som `cooldown_s=<sekunder>`. For `nif` får også hentingen av tilgangsnøkkelen (token) egne feillinjer: `[external-matches] nif token result=error …`.
+Feiler et kall, skrives en linje med `result=error`, og anlegget får en pause før kilden spørres igjen: 30 sekunder etter første feil, deretter dobbelt så lang pause for hver ny feil på rad (60, 120, 240 …), opp til 15 minutter (eller `NIF_CACHE_TTL_S`). Pausen står i linja som `cooldown_s=<sekunder>`. Hentingen av tilgangsnøkkelen (token) får egne feillinjer: `[external-matches] nif token result=error …`.
 
-**Lekkasjesjekk (bare for `nif`).** Hemmeligheten skal ikke stå i loggen. Skriv den aldri på kommandolinja, der havner den i shell-historikken og i `ps`. Les den heller fra containeren til en midlertidig fil:
+**Lekkasjesjekk.** Hemmeligheten skal ikke stå i loggen. Skriv den aldri på kommandolinja, der havner den i shell-historikken og i `ps`. Les den heller fra containeren til en midlertidig fil:
 
 ```
 f=$(mktemp)
@@ -162,15 +177,15 @@ Bane-ID og banenavn vises også på ressursens visningsside.
    Migreringene legger til kolonnene `bb_resource.banedagbok_venue_unit_id` og `bb_resource.banedagbok_court_name`. Koden leser dem hver gang en ressurs hentes, så uten migreringene feiler alle oppslag av ressurser. Merk: `run` kjører **alle** ventende booking-migreringer, ikke bare disse to. Se `status` først.
 2. **Ny kode:** PHP-koden og et nytt `nextjs`-image.
 3. **Språkene:** logg inn i Setup (`https://<vert>/setup`), velg «Manage Languages» og installer en, no og nn på nytt. Ellers vises feltnavnene som rå nøkler, for eksempel `banedagbok_venue_unit_id`.
-4. **Innstillingene:** `x-common-variables`, `.env` eller override-fila, hemmeligheten bare i `.env` eller override-fila, og `docker compose up -d nextjs` (del 2).
+4. **Innstillingene:** `x-common-variables`, `.env` eller override-fila, hemmeligheten bare i `.env` eller override-fila, og `docker compose up -d nextjs` (del 2). Uten `BANEDAGBOKA_SOURCE=nif` hentes ingenting: en instans som før brukte standardkilden handball.no, viser ingen kamper før `nif` er satt opp (1.1).
 
 ## 5. Feilsøking: ingen kamper vises
 
-- **Avslått?** Svaret er `disabled`: fjern `EXTERNAL_MATCHES_DISABLED=1` og kjør `up -d`.
+- **Avslått, eller ingen kilde?** Svaret er `disabled`. Er `EXTERNAL_MATCHES_DISABLED=1` satt, fjern den. Ellers er `BANEDAGBOKA_SOURCE` ikke `nif`: sett den til `nif`, med NIF-klienten (2.1). Står den på `handball`, er det kilden som er slått av med vilje (1.1). Loggen sier hvilken (2.5). Kjør `up -d` etterpå.
 - **Riktig bane-ID?** Sammenlign tallet med `venueUnitId=` i Banedagbok-lenken.
 - **Banenavnet?** Prøv med tomt banenavn. Treffer navnet ingen kamper, står dette i loggen, med banene anlegget faktisk har: `[external-matches] court filter «<navn>» matched none of <antall> at venue <ID>; courts there: …`
 - **Er kilden oppe?** `unavailable`, eller `result=error reason=…` i loggen, betyr at kilden ikke svarte eller at NIF avviste klienten. Etter en feil venter serveren fra 30 sekunder og lenger for hver ny feil før den prøver samme anlegg igjen.
-- **Feil i oppsettet?** `nif cannot run: <VARIABEL> …` i loggen: variabelen mangler eller har ugyldig verdi. `BANEDAGBOKA_SOURCE is neither handball nor nif` betyr skrivefeil i kilden.
+- **Feil i oppsettet?** `nif cannot run: <VARIABEL> …` i loggen: variabelen mangler eller har ugyldig verdi, og svaret er `unavailable`. `BANEDAGBOKA_SOURCE is not nif, the only source` betyr skrivefeil i kilden.
 - **`x-common-variables`, `.env` eller override-fila endret, men ingen effekt?** Kjørte du `docker compose up -d nextjs`? Setter `nextjs`-tjenesten i `docker-compose.yml` de samme navnene selv? En verdi der overstyrer blokka (2.2). Kjøres kommandoene med `-f`: er override-fila med (2.2 C)? Kontroller med `docker compose exec -T nextjs printenv BANEDAGBOKA_SOURCE`.
 - **Tidligere uker er tomme med `nif`?** NIF viser bare kommende kamper.
 - **Uka er tom?** En uke uten kamper i Banedagboka gir `ok` med tom liste.

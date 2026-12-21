@@ -2,7 +2,7 @@
 // Run: yarn test:unit  (node --test; Node >= 22.18 strips the TypeScript types itself)
 import {test, describe} from 'node:test';
 import assert from 'node:assert/strict';
-import {answerExternalMatches, courtKey, distinctCourts, resourcesForMatch, COURT_FILTER_STATES_MAX} from './external-matches-handler.ts';
+import {answerExternalMatchCourts, answerExternalMatches, courtKey, distinctCourts, resourcesForMatch, COURT_FILTER_STATES_MAX} from './external-matches-handler.ts';
 import {createBanedagbokaClient} from './banedagboka.ts';
 
 const ORIGIN = 'http://stub.invalid';
@@ -290,5 +290,59 @@ describe('the full team names', () => {
 		assert.equal(first.home_team_full, 'Gøy HK 7 - KSr 7');
 		assert.equal(first.away_team_full, 'Vadmyra - KSr 1');
 		assert.deepEqual(Object.keys(second).sort(), ['away_team', 'from_', 'home_team', 'id', 'place_name', 'resource_ids', 'to_', 'tournament']);
+	});
+});
+
+describe('answerExternalMatchCourts (the courts route)', () => {
+	/** Dependencies that count every call. */
+	function courtsDeps(overrides = {}) {
+		const calls = {linkedVenue: 0, upstreamOrigin: 0, knownCourts: []};
+		return {
+			calls,
+			deps: {
+				disabled: false,
+				resourceId: 638,
+				linkedVenue: async () => (calls.linkedVenue++, 33848),
+				upstreamOrigin: () => (calls.upstreamOrigin++, ORIGIN),
+				client: {knownCourts: (origin, venueId) => (calls.knownCourts.push([origin, venueId]), ['Mini 2', 'mini  2', 'Eidsvåghallen', ''])},
+				...overrides,
+			},
+		};
+	}
+
+	test('disabled: nothing is read, even for an invalid id', async () => {
+		for (const resourceId of [638, null]) {
+			const {calls, deps: d} = courtsDeps({disabled: true, resourceId});
+			assert.deepEqual(await answerExternalMatchCourts(d), {httpStatus: 200, body: {status: 'disabled', courts: []}});
+			assert.deepEqual(calls, {linkedVenue: 0, upstreamOrigin: 0, knownCourts: []});
+		}
+	});
+
+	test('an invalid id is a 400, and nothing is read', async () => {
+		const {calls, deps: d} = courtsDeps({resourceId: null});
+		assert.deepEqual(await answerExternalMatchCourts(d), {httpStatus: 400, body: {error: 'resource_id must be a positive integer'}});
+		assert.deepEqual(calls, {linkedVenue: 0, upstreamOrigin: 0, knownCourts: []});
+	});
+
+	test('an unreadable resource is unavailable; an unlinked one is unlinked; neither asks the client', async () => {
+		const {calls, deps: d} = courtsDeps({linkedVenue: async () => { throw new Error('404'); }});
+		assert.deepEqual(await answerExternalMatchCourts(d), {httpStatus: 200, body: {status: 'unavailable', courts: []}});
+		for (const venue of [null, undefined, 0, -1, 1.5, '33848', 2 ** 53]) {
+			const {deps: unlinked} = courtsDeps({linkedVenue: async () => venue});
+			assert.deepEqual(await answerExternalMatchCourts(unlinked), {httpStatus: 200, body: {status: 'unlinked', courts: []}}, String(venue));
+		}
+		assert.deepEqual(calls.knownCourts, []);
+	});
+
+	test('linked: the distinct non-empty courts held for that venue, from memory', async () => {
+		const {calls, deps: d} = courtsDeps();
+		assert.deepEqual(await answerExternalMatchCourts(d), {httpStatus: 200, body: {status: 'ok', courts: ['Eidsvåghallen', 'Mini 2']}});
+		assert.deepEqual(calls.knownCourts, [[ORIGIN, 33848]]);
+	});
+
+	test('a misconfigured test seam: ok with no names, and the client is not asked', async () => {
+		const {calls, deps: d} = courtsDeps({upstreamOrigin: () => null});
+		assert.deepEqual(await answerExternalMatchCourts(d), {httpStatus: 200, body: {status: 'ok', courts: []}});
+		assert.deepEqual(calls.knownCourts, []);
 	});
 });

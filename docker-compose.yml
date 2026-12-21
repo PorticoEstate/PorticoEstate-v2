@@ -18,7 +18,8 @@ x-common-variables: &common-variables
     # and its value goes in the root .env or in an untracked override file.
     # Only the nextjs service reads them, at run time: keep them out of build args. Every service that
     # merges this block (slim, websocket, nextjs) gets them in its environment.
-    # Empty means the built-in default. See doc/banedagboka-oppsett.md.
+    # Empty means the built-in default. For BANEDAGBOKA_SOURCE that is no source: nothing is fetched until it
+    # is nif, the only source (handball is turned off on purpose). See doc/banedagboka-oppsett.md.
     BANEDAGBOKA_SOURCE: ${BANEDAGBOKA_SOURCE:-}
     EXTERNAL_MATCHES_DISABLED: ${EXTERNAL_MATCHES_DISABLED:-}
     NIF_CLIENT_ID: ${NIF_CLIENT_ID:-}

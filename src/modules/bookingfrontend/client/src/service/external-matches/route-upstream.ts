@@ -10,52 +10,59 @@
  * the two routes, compiled separately, share them. In production the module is loaded once, so this is the same
  * single instance.
  */
-import {createBanedagbokaClient, resolveUpstreamOrigin} from './banedagboka';
 import type {BanedagbokaClient} from './banedagboka';
 import type {CourtFilterStates} from './external-matches-handler';
-import {selectBanedagbokaSource, unavailableClient} from './external-matches-source';
+import {noSourceLogLine, selectBanedagbokaSource, unavailableClient} from './external-matches-source';
+import type {BanedagbokaSource} from './external-matches-source';
 import {createNifClientFromConfig, resolveNifConfig} from './nif-venue-matches';
 
 export interface Upstream {
+	/**
+	 * The source BANEDAGBOKA_SOURCE selects; null when it selects none, and both routes then answer `disabled`
+	 * (externalMatchesDisabled).
+	 */
+	source: BanedagbokaSource | null;
 	client: Pick<BanedagbokaClient, 'getWeek' | 'knownCourts'>;
 	/** The origin to call, or null when the test seam is misconfigured. */
 	origin: () => string | null;
 }
 
 const holder = globalThis as typeof globalThis & {
-	__banedagbokaClient?: BanedagbokaClient;
 	__externalMatchesUpstream?: Upstream;
 	__externalMatchesCourtFilterStates?: CourtFilterStates;
 };
 
 /**
  * The upstream BANEDAGBOKA_SOURCE chooses, made once per Next instance (the env does not change while it runs), so
- * a source that cannot run is logged once, not per request. `handball` is the same client, with the origin resolved
- * per request.
+ * no source, or a source that cannot run, is logged once, not per request.
  *
- * Both sources get NODE_ENV as the literal `process.env.NODE_ENV`, which Next replaces with the build's value: the
- * test seam is decided by how the route was BUILT, never by what the launcher exported (see resolveNifConfig).
+ * - `nif` with a usable config: the NIF client.
+ * - `nif` that cannot run (a variable missing or not usable): one warning; every linked venue answers
+ *   `unavailable` and nothing is fetched.
+ * - No source (unset, empty, `handball` or anything else; see external-matches-source.ts): one line from
+ *   noSourceLogLine; both routes answer `disabled` and call nothing. The handball.no client is not imported here,
+ *   on purpose: external-matches-source.ts says why, and what turning it back on takes.
+ *
+ * NIF gets NODE_ENV as the literal `process.env.NODE_ENV`, which Next replaces with the build's value: the test seam
+ * is decided by how the route was BUILT, never by what the launcher exported (see resolveNifConfig).
  */
 function selectUpstream(): Upstream {
-	const source = selectBanedagbokaSource(process.env.BANEDAGBOKA_SOURCE);
-	if (source === 'handball') {
-		return {
-			client: holder.__banedagbokaClient ??= createBanedagbokaClient(),
-			origin: () => resolveUpstreamOrigin(process.env.NODE_ENV, process.env.EXTERNAL_MATCHES_TEST_UPSTREAM_ORIGIN),
-		};
-	}
+	const raw = process.env.BANEDAGBOKA_SOURCE;
+	const source = selectBanedagbokaSource(raw);
+	// unavailableClient never uses the origin; it only has to be non-null to reach the client.
+	const nothing = {client: unavailableClient, origin: () => 'unconfigured:'};
 	if (source === 'nif') {
 		const resolved = resolveNifConfig(process.env, process.env.NODE_ENV);
 		if ('config' in resolved) {
 			const {config} = resolved;
-			return {client: createNifClientFromConfig(config), origin: () => config.dataOrigin};
+			return {source, client: createNifClientFromConfig(config), origin: () => config.dataOrigin};
 		}
 		console.warn(`[external-matches] BANEDAGBOKA_SOURCE=nif cannot run: ${resolved.error}; nothing is fetched`);
-	} else {
-		console.warn('[external-matches] BANEDAGBOKA_SOURCE is neither handball nor nif; nothing is fetched');
+		return {source, ...nothing};
 	}
-	// unavailableClient never uses the origin; it only has to be non-null to reach the client.
-	return {client: unavailableClient, origin: () => 'unconfigured:'};
+	const {level, line} = noSourceLogLine(raw);
+	console[level](line);
+	return {source: null, ...nothing};
 }
 
 export function externalMatchesUpstream(): Upstream {

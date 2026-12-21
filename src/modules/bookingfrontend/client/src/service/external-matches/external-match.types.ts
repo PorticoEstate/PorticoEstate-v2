@@ -13,7 +13,8 @@
  *   the upstream failed or the venue is cooling down after a failure; `stale_age_s` says how old
  * - partial: some venue × week has neither a fresh nor a last good answer; its matches are missing
  * - unavailable: no venue × week has an answer, or the building's resources could not be read
- * - disabled: the installation's kill switch (EXTERNAL_MATCHES_DISABLED=1) is on; nothing was fetched
+ * - disabled: the installation's kill switch (EXTERNAL_MATCHES_DISABLED=1) is on, or BANEDAGBOKA_SOURCE selects no
+ *   source (external-matches-source.ts); nothing was fetched
  *
  * The calendar renders ok, stale and partial matches alike; the status is for the client's refetch timing
  * and for us, never shown to citizens.
@@ -67,7 +68,7 @@ export interface IExternalMatch {
  * - ok: `courts` lists what is held, possibly nothing yet
  * - unlinked: the resource is not linked to a venue
  * - unavailable: the resource could not be read
- * - disabled: the installation's kill switch is on
+ * - disabled: the installation's kill switch is on, or no source is selected
  */
 export interface IExternalMatchCourtsResponse {
 	status: 'ok' | 'unlinked' | 'unavailable' | 'disabled';

@@ -60,44 +60,6 @@ class DebugController
     }
     
     /**
-     * Test Redis connection and channels
-     *
-     * @param Request $request
-     * @param Response $response
-     * @return Response
-     */
-    public function testRedis(Request $request, Response $response): Response
-    {
-        try {
-            $data = json_decode($request->getBody()->getContents(), true);
-            $channel = $data['channel'] ?? 'session_messages';
-            $message = $data['message'] ?? ['type' => 'test', 'timestamp' => date('c')];
-            
-            error_log("DebugController: Testing Redis publish to channel: " . $channel);
-            
-            // Test direct Redis publish
-            $success = WebSocketHelper::sendRedisNotification($message, $channel);
-            
-            error_log("DebugController: Redis publish result: " . ($success ? 'success' : 'failure'));
-            
-            return ResponseHelper::sendJSONResponse([
-                'success' => $success,
-                'message' => $success ? 'Redis message sent' : 'Failed to send Redis message',
-                'channel' => $channel,
-                'messageType' => $message['type'] ?? 'unknown',
-                'timestamp' => date('c')
-            ]);
-            
-        } catch (\Exception $e) {
-            error_log("DebugController Redis test error: " . $e->getMessage());
-            return ResponseHelper::sendJSONResponse([
-                'success' => false,
-                'message' => 'Error: ' . $e->getMessage()
-            ], 500);
-        }
-    }
-    
-    /**
      * Trigger a booking user update for debugging
      *
      * @param Request $request

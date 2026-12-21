@@ -275,7 +275,6 @@ $app->group('/bookingfrontend/debug', function (RouteCollectorProxy $group) {
 	});
 	$group->post('/trigger-partial-update', DebugController::class . ':triggerPartialUpdate');
 	$group->get('/trigger-bookinguser-update', DebugController::class . ':triggerBookingUserUpdate');
-	$group->post('/test-redis', DebugController::class . ':testRedis');
 	$group->get('/session-info', DebugController::class . ':getSessionInfo');
 })->add(new SessionsMiddleware($app->getContainer()));
 

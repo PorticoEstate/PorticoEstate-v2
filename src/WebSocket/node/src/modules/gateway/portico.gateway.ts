@@ -159,8 +159,6 @@ export class PorticoGateway
         return this.handleRoomMessage(client, data);
       case 'session_message':
         return this.handleSessionMessage(client, data);
-      case 'entity_event':
-        return this.handleEntityEvent(client, data);
       case 'update_session':
         return this.handleUpdateSession(client, data);
       case 'room_ping_response':
@@ -182,6 +180,9 @@ export class PorticoGateway
         return this.handleDeletePartialApplication(client, data);
       case 'ping':
         return; // No-op: Socket.IO handles heartbeat natively
+      // entity_event deliberately has no case: only the server sends it (PHP
+      // publishes it through Redis and NotificationService emits it to the
+      // entity room), so one from a client is dropped like any unknown type.
       default:
         return this.dropUnknownMessage(client, type);
     }
@@ -290,20 +291,6 @@ export class PorticoGateway
     const roomId = this.roomService.sessionRoomId(session.sessionId);
     data.type = 'room_message';
     data.roomId = roomId;
-    client.to(roomId).emit('message', data);
-  }
-
-  private handleEntityEvent(client: Socket, data: any) {
-    const { entityType, entityId } = data;
-    if (!entityType || !entityId) return;
-
-    // The room handleSubscribe joins for this entity: as for room_message, only
-    // a socket that is in the room may send to the others in it.
-    const roomId = this.roomService.entityRoomId(entityType, entityId);
-    if (!client.rooms.has(roomId)) {
-      this.emitRoomAccessDenied(client);
-      return;
-    }
     client.to(roomId).emit('message', data);
   }
 

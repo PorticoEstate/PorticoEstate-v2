@@ -78,6 +78,10 @@ describe('the hours drawn for the lane', () => {
 
 	test('an unreadable time changes nothing', () => {
 		assert.deepEqual(widened('kl. 7', '23:00:00'), RANGE);
+		// Date.parse reads a time with a space instead of the T, so the match is in the week, but luxon does not
+		const spaced = laneMatch('2026-12-03 22:30:00', '2026-12-03 23:15:00');
+		assert.equal(laneMatchesBetween([spaced], ...WEEK).length, 1);
+		assert.deepEqual(widenForLane(RANGE, [spaced], ...WEEK), RANGE);
 	});
 });
 

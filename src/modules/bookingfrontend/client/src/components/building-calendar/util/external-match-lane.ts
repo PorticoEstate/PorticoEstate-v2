@@ -84,6 +84,9 @@ export function widenForLane(range: SlotRange, matches: IExternalMatch[], start:
 	return laneMatchesBetween(matches, start, end).reduce<SlotRange>(({min, max}, match) => {
 		const first = DateTime.fromISO(match.from_);
 		const last = DateTime.fromISO(match.to_);
+		if (!first.isValid || !last.isValid) {
+			return {min, max};
+		}
 		const from = first.toFormat('HH:00:00');
 		const endTime = last.toFormat('HH:mm:ss');
 		const to = !first.hasSame(last, 'day') || endTime >= '23:45:00' ? '24:00:00' : endTime;

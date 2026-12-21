@@ -6,6 +6,7 @@ import {SeverityColors} from "@digdir/designsystemet-react/colors";
 import styles from "./server-messages.module.scss";
 import {XMarkIcon} from "@navikt/aksel-icons";
 import {useTrans} from "@/app/i18n/ClientTranslationProvider";
+import {safeHtmlToReact} from "@/utils/safe-html";
 interface ServerMessagesProps {
 }
 
@@ -31,8 +32,9 @@ const ServerMessages: FC<ServerMessagesProps> = (props) => {
 							}}>
 								{t(message.title)}
 							</Heading>}
-							<Paragraph dangerouslySetInnerHTML={{ __html: message.text }}>
-							</Paragraph>
+							{/* PHP joins a message's lines with <br/>: only the allow-list of safe-html is kept. The text is whatever
+							    message_set was given, so a null or a number is made a string, as innerHTML did, instead of throwing */}
+							<Paragraph>{safeHtmlToReact(String(message.text ?? ''))}</Paragraph>
 						</div>
 						<Button icon data-color='neutral' variant='tertiary' aria-label={t('bookingfrontend.close_message')} onClick={() => {deleteMessages.mutate(message.id)}}>
 							<XMarkIcon aria-hidden />

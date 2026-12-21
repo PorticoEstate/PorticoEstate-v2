@@ -10,6 +10,7 @@ import {usePartialApplications} from "@/service/hooks/api-hooks";
 import {ShoppingBasketIcon} from "@navikt/aksel-icons";
 import {useShoppingCartDrawer} from "@/components/layout/header/shopping-cart/shopping-cart-drawer-context";
 import {usePathname} from "next/navigation";
+import {safeHtmlToReact} from "@/utils/safe-html";
 
 const ToastContainer: React.FC = () => {
 	const {toasts, removeToast,dismissAllToasts, pauseToast, resumeToast, setFabButtonRef, setFabOpen, isFabOpen} = useToast();
@@ -121,8 +122,9 @@ const Toast: React.FC<ToastProps> = ({toast, onClose, onPause, onResume}) => {
 					{title}
 				</Heading>}
 				<Paragraph data-size={'xs'}>
+					{/* A string can be a server message, whose lines PHP joins with <br/>: only the allow-list of safe-html is kept */}
 					{typeof text === 'string' ? (
-						<span dangerouslySetInnerHTML={{ __html: text }} />
+						<span>{safeHtmlToReact(text)}</span>
 					) : (
 						text
 					)}

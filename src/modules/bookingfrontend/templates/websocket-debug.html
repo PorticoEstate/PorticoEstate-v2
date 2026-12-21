@@ -51,7 +51,6 @@
         <button id="testSessionRoom">Test Session Room Message</button>
         <button id="testPartialUpdate">Test Partial Applications Update</button>
         <button id="testRedisPublish">Test Redis Publish</button>
-        <button id="testRedisChannels">Test Redis Channels</button>
         <button id="getSessionInfo">Get Session Info</button>
         <div id="testResults"></div>
     </div>
@@ -326,38 +325,6 @@
             });
         }
 
-        function testRedisChannels() {
-            addTestResult('Redis Channels Test', 'pending', 'Testing different Redis channels...');
-            
-            const testMessage = {
-                type: 'test_message',
-                timestamp: new Date().toISOString(),
-                sessionId: sessionId
-            };
-            
-            fetch(withPrefix('/bookingfrontend/debug/test-redis'), {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json'
-                },
-                body: JSON.stringify({
-                    channel: 'session_messages',
-                    message: testMessage
-                })
-            })
-            .then(response => response.json())
-            .then(data => {
-                if (data.success) {
-                    addTestResult('Redis Channels Test', 'success', `Test message sent to ${data.channel}`);
-                } else {
-                    addTestResult('Redis Channels Test', 'failure', data.message);
-                }
-            })
-            .catch(error => {
-                addTestResult('Redis Channels Test', 'failure', `Error: ${error.message}`);
-            });
-        }
-
         function getSessionInfo() {
             addTestResult('Session Info', 'pending', 'Fetching session information...');
             
@@ -436,7 +403,6 @@
         document.getElementById('testSessionRoom').addEventListener('click', testSessionRoom);
         document.getElementById('testPartialUpdate').addEventListener('click', testPartialUpdate);
         document.getElementById('testRedisPublish').addEventListener('click', testRedisPublish);
-        document.getElementById('testRedisChannels').addEventListener('click', testRedisChannels);
         document.getElementById('getSessionInfo').addEventListener('click', getSessionInfo);
         document.getElementById('sendMessage').addEventListener('click', sendManualMessage);
         document.getElementById('sendCustom').addEventListener('click', sendCustomMessage);

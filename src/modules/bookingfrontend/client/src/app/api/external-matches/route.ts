@@ -2,12 +2,17 @@
  * GET api/external-matches?building_id=<id>&weeks[]=<YYYY-MM-DD>…
  *
  * The matches played at the Banedagboka venues an admin has linked to the building's resources
- * (bb_resource.banedagbok_venue_unit_id), for the citizen calendar (part of GH issue 1583).
+ * (bb_resource.banedagbok_venue_unit_id) or to the building itself (bb_building.banedagbok_venue_unit_id), for the
+ * citizen calendar (part of GH issue 1583).
  *
- * - The venue ids are resolved here from the PHP resource data; the client never sends one, so only
+ * - The venue ids are resolved here from the PHP building and resource data; the client never sends one, so only
  *   venues an admin linked can ever be fetched. So is each resource's court filter
  *   (bb_resource.banedagbok_court_name): empty shows the venue's matches on every court, set only those played
  *   on that court; a filter that matches none is logged (external-matches-handler.ts).
+ * - A resource's own venue wins. The building's venue is for the resources without one: each shows the matches on the
+ *   courts the building links to it (banedagbok_court_links). The matches on a court without a link are answered apart,
+ *   in `lane`, never in `weeks`; those on a court linked only to hidden or inactive resources are not answered at all.
+ * - A venue is asked once, also when it is both the building's and a resource's own.
  * - Upstream failures answer 200 with a status: the last good matches while there are any (`stale`),
  *   otherwise none. A failing venue is not called again until its cooldown has passed.
  *   400 is only for invalid input. The logic is in external-matches-handler.ts.
@@ -23,9 +28,9 @@
  */
 import {NextRequest, NextResponse} from 'next/server';
 import {DateTime} from 'luxon';
-import {fetchSSRBuildingResources} from '@/service/api/building-ssr';
-import {answerExternalMatches} from '@/service/external-matches/external-matches-handler';
-import type {ExternalMatchesQuery, LinkedResource} from '@/service/external-matches/external-matches-handler';
+import {fetchSSRBuilding, fetchSSRBuildingResources} from '@/service/api/building-ssr';
+import {answerExternalMatches, venueLinks} from '@/service/external-matches/external-matches-handler';
+import type {ExternalMatchesQuery, VenueLinks} from '@/service/external-matches/external-matches-handler';
 import {externalMatchesDisabled} from '@/service/external-matches/external-matches-source';
 import {normaliseWeeks, parsePositiveInt4} from '@/service/external-matches/request-bounds';
 import {courtFilterStates, externalMatchesUpstream} from '@/service/external-matches/route-upstream';
@@ -41,21 +46,9 @@ function parseQuery(params: URLSearchParams): ExternalMatchesQuery | { error: st
 	return 'error' in bounded ? bounded : {buildingId, weeks: bounded.weeks};
 }
 
-/** Linked venue id → the building's resources linked to it, each with its court filter (null: every court). */
-async function linkedVenues(buildingId: number): Promise<Map<number, LinkedResource[]>> {
-	const resources = await fetchSSRBuildingResources(buildingId);
-	const venues = new Map<number, LinkedResource[]>();
-	for (const resource of resources) {
-		const venueId = resource.banedagbok_venue_unit_id;
-		if (typeof venueId !== 'number' || !Number.isSafeInteger(venueId) || venueId <= 0) {
-			continue;
-		}
-		const court = typeof resource.banedagbok_court_name === 'string' && resource.banedagbok_court_name.trim() !== ''
-			? resource.banedagbok_court_name
-			: null;
-		venues.set(venueId, [...(venues.get(venueId) ?? []), {id: resource.id, court}]);
-	}
-	return venues;
+async function linkedVenues(buildingId: number): Promise<VenueLinks> {
+	const [building, resources] = await Promise.all([fetchSSRBuilding(buildingId), fetchSSRBuildingResources(buildingId)]);
+	return venueLinks(building, resources);
 }
 
 export async function GET(request: NextRequest) {

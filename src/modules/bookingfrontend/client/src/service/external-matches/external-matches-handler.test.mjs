@@ -31,7 +31,7 @@ function deps({venues = new Map([[33848, [638]]]), weeks = [MONDAY], results = {
 		deps: {
 			disabled: false,
 			parseQuery: () => (calls.parseQuery++, {buildingId: 10, weeks}),
-			linkedVenues: async () => (calls.linkedVenues++, links),
+			linkedVenues: async () => (calls.linkedVenues++, {venues: links, laneVenue: null, effectiveCourtKeys: new Set()}),
 			upstreamOrigin: () => (calls.upstreamOrigin++, ORIGIN),
 			client: client ?? {
 				getWeek: async (origin, venueId, week) => {

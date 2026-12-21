@@ -120,11 +120,24 @@ curl -sg "https://<vert>/bookingfrontend/client/api/external-matches?building_id
 
 | `status` | Betyr |
 |---|---|
-| `ok` | Kilden svarte. Merk: et bygg uten koblede ressurser svarer også `ok`, med tomme uker. |
+| `ok` | Kilden svarte. Merk: et bygg uten bane-ID på bygget eller ressursene svarer også `ok`, med tomme uker. |
 | `stale` | Kilden svarer ikke nå; siste gode svar vises. Det holdes i høyst 1 time etter at det ble hentet, eller i `NIF_CACHE_TTL_S` når den er lengre; deretter er svaret `unavailable`. |
 | `partial` | Noen uker mangler svar. |
-| `unavailable` | Ingen svar fra kilden, eller `nif` er ikke satt opp riktig (se loggen). |
+| `unavailable` | Ingen svar fra kilden, bygget finnes ikke eller kunne ikke leses, eller `nif` er ikke satt opp riktig (se loggen). |
 | `disabled` | `EXTERNAL_MATCHES_DISABLED=1` er satt, eller det er ingen kilde: `BANEDAGBOKA_SOURCE` er ikke `nif` (tom, `handball` eller en annen verdi). Ingenting hentes. |
+
+`weeks` har kampene som vises på en ressurs, med ressursene i `resource_ids`. Har bygget egen bane-ID (3.1), og er det kamper på baner som ikke er koblet til noen ressurs, står de i et eget felt, `lane`, med de samme ukene som nøkler og tom `resource_ids`. Feltet er bare med når det er slike kamper.
+
+**Banene til et bygg.** Banene med kommende kamper på bane-ID-en som er lagret på bygget:
+
+```
+curl -s "https://<vert>/bookingfrontend/client/api/external-matches/courts?building_id=<bygg-ID>"
+```
+
+- `ok` med banenavnene, `unlinked` når bygget ikke har bane-ID, `unavailable` når kilden ikke har noe svar å vise, og `disabled` som over.
+- Bane-ID-en leses fra bygget. Den kan ikke sendes med i adressen.
+- Kallet deler mellomlager med kalenderen: ruta spør NIF bare når kalenderen ville gjort det for samme anlegg.
+- Med `?resource_id=<ressurs-ID>` i stedet svarer ruta med banene kalenderen allerede har hentet for ressursens bane-ID, og spør aldri NIF. Begge parameterne samtidig gir feil (400).
 
 **Loggen viser kilden, aldri hemmeligheten.**
 
@@ -143,6 +156,18 @@ docker compose logs nextjs | grep '\[external-matches\]' | tail
 En linje fra `nif` skrives bare når kilden faktisk kalles: ved første visning etter oppstart, deretter høyst én gang per anlegg hvert 15. minutt (eller etter `NIF_CACHE_TTL_S`). Det gjelder kall som lykkes.
 
 Feiler et kall, skrives en linje med `result=error`, og anlegget får en pause før kilden spørres igjen: 30 sekunder etter første feil, deretter dobbelt så lang pause for hver ny feil på rad (60, 120, 240 …), opp til 15 minutter (eller `NIF_CACHE_TTL_S`). Pausen står i linja som `cooldown_s=<sekunder>`. Hentingen av tilgangsnøkkelen (token) får egne feillinjer: `[external-matches] nif token result=error …`.
+
+**Antall kall.** NIF begrenser antall kall per år. Hvert anlegg (bane-ID) spørres høyst én gang per `NIF_CACHE_TTL_S` så lenge NIF svarer, uansett hvor mange ressurser og bygg som har den, men hver Next-prosess har sitt eget mellomlager. Ved jevn bruk hele døgnet er det høyst
+
+> antall ulike bane-ID-er × 31 536 000 / `NIF_CACHE_TTL_S` × antall Next-prosesser
+
+kall i året, det vil si 35 040 per bane-ID og prosess med standardverdien 900 og 8 760 med 3600. Tell bane-ID-ene før kilden slås på, og sett `NIF_CACHE_TTL_S` høyere hvis tallet blir over grensen i avtalen med NIF:
+
+```
+SELECT count(*) FROM (
+  SELECT banedagbok_venue_unit_id FROM bb_resource WHERE banedagbok_venue_unit_id IS NOT NULL
+  UNION SELECT banedagbok_venue_unit_id FROM bb_building WHERE banedagbok_venue_unit_id IS NOT NULL) v;
+```
 
 **Lekkasjesjekk.** Hemmeligheten skal ikke stå i loggen. Skriv den aldri på kommandolinja, der havner den i shell-historikken og i `ps`. Les den heller fra containeren til en midlertidig fil:
 
@@ -173,8 +198,22 @@ Bygg → velg bygget → **Rediger** → feltet **«Banedagbok bane-ID (venueUni
 
 - **Gyldig verdi:** et positivt heltall uten fortegn og uten innledende null, høyst 2147483647. `033848`, `+33848`, `3.5`, `0` og `abc` avvises med en feilmelding, og bygget lagres ikke.
 - **Banene i bygget** kobles til ressurser i en egen tabell, `bb_building_banedagbok_court`: én rad per bane og ressurs. Hver rad husker hvilken bane-ID den ble laget for, og gjelder bare så lenge bygget har den bane-ID-en. Endres bane-ID-en på bygget (i skjemaet, ved import eller i databasen), slutter de gamle koblingene å gjelde med en gang, uten at noe slettes; settes den gamle bane-ID-en tilbake, gjelder de igjen. En kobling til en ressurs som har fått egen bane-ID, eller som ikke lenger hører til bygget, gjelder heller ikke.
-- **Innbyggerkalenderen** leser bare koblingene som gjelder (`banedagbok_court_links` i `GET /bookingfrontend/buildings/{id}`).
-- **Status:** skjemaet lagrer bane-ID-en og koblingene. Tabellen for å velge baner på byggsiden og visningen av byggets kamper i kalenderen kommer i egne endringer (GH 1583).
+- **Innbyggersidene** bruker bare koblingene som gjelder (`banedagbok_court_links` i `GET /bookingfrontend/buildings/{id}`).
+- **Status:** skjemaet lagrer bane-ID-en og koblingene, og ruta svarer med byggets kamper etter reglene under. Tabellen for å velge baner på byggsiden kommer i en egen endring (GH 1583). Det gjør også visningen av kampene på baner uten kobling. Inntil da spør kalenderen etter kamper bare når minst én av ressursene har egen bane-ID.
+
+**Hvor en kamp vises.** En ressurs med egen bane-ID bruker bare sin egen, også når bygget har kobling til den. For byggets bane-ID gjelder:
+
+| Banen kampen spilles på | Vises |
+|---|---|
+| Koblet til en eller flere ressurser uten egen bane-ID | på dem |
+| Koblet både til synlige og til skjulte eller inaktive ressurser | bare på de synlige |
+| Koblet bare til skjulte eller inaktive ressurser | ingen steder |
+| Ikke koblet, eller koblet bare til ressurser med egen bane-ID | i feltet `lane` (2.5), ikke på noen ressurs |
+| Ikke koblet, men en ressurs med samme bane-ID som bygget viser banen | på ressursen |
+
+Kamper på en ressurs sin egen bane-ID som ressursens banenavn siler bort, vises ingen steder, med mindre det er samme bane-ID som bygget sin.
+
+**Bare baner med kommende kamper er kjent.** NIF-ruta gir kamper, ikke et baneregister. En bane uten kommende kamper kommer derfor ikke med i banelista, men en lagret kobling til den gjelder fortsatt.
 
 ### 3.2 Import av bygg (Eiendom → Import, tabellen `bb_building`)
 

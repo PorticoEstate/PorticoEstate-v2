@@ -60,6 +60,9 @@ describe('externalMatchesDisabled: both routes\' decision', () => {
 	});
 });
 
+/** What linkedVenues answers for a building without a venue of its own. */
+const linksOf = (...venues) => ({venues: new Map(venues), laneVenue: null, effectiveCourtKeys: new Set()});
+
 /** A client that counts every call, as the route would hand it over for nif. */
 function countingClient() {
 	const calls = {getWeek: 0, knownCourts: 0};
@@ -83,7 +86,7 @@ describe('both routes for each BANEDAGBOKA_SOURCE, as route.ts and courts/route.
 			const matches = await answerExternalMatches({
 				disabled,
 				parseQuery: () => ({buildingId: 10, weeks: ['2030-01-07']}),
-				linkedVenues: async () => (reads++, new Map([[33848, [{id: 638, court: null}]]])),
+				linkedVenues: async () => (reads++, linksOf([33848, [{id: 638, court: null}]])),
 				upstreamOrigin: () => 'http://stub.invalid',
 				client,
 				warn: () => {},
@@ -113,7 +116,7 @@ describe('both routes for each BANEDAGBOKA_SOURCE, as route.ts and courts/route.
 const deps = (client, overrides = {}) => ({
 	disabled: false,
 	parseQuery: () => ({buildingId: 10, weeks: ['2030-01-07', '2030-01-14']}),
-	linkedVenues: async () => new Map([[33848, [{id: 638, court: null}]]]),
+	linkedVenues: async () => linksOf([33848, [{id: 638, court: null}]]),
 	upstreamOrigin: () => 'unconfigured:',
 	client,
 	warn: () => assert.fail('the handler must not warn per request'),
@@ -128,8 +131,11 @@ describe('nif that cannot run, through the route handler: unavailable, not disab
 			body: {status: 'unavailable', weeks: {'2030-01-07': [], '2030-01-14': []}},
 		});
 	});
+	test('a building\'s courts are unavailable, not an empty list', async () => {
+		assert.deepEqual(await unavailableClient.courts('unconfigured:', 33848), {state: 'unavailable'});
+	});
 	test('a building without a linked venue is still ok', async () => {
-		const answer = await answerExternalMatches(deps(unavailableClient, {linkedVenues: async () => new Map()}));
+		const answer = await answerExternalMatches(deps(unavailableClient, {linkedVenues: async () => linksOf()}));
 		assert.equal(answer.body.status, 'ok');
 	});
 	test('nif without credentials resolves to an error, not a config', () => {
@@ -179,7 +185,7 @@ describe('the NIF client through the route handler', () => {
 		});
 		const answer = await answerExternalMatches(deps(client, {
 			parseQuery: () => ({buildingId: 10, weeks: ['2030-01-07']}),
-			linkedVenues: async () => new Map([[33848, [{id: 638, court: 'eidsvåghallen'}, {id: 824, court: null}]]]),
+			linkedVenues: async () => linksOf([33848, [{id: 638, court: 'eidsvåghallen'}, {id: 824, court: null}]]),
 			upstreamOrigin: () => 'https://data.nif.no',
 		}));
 		assert.deepEqual(answer.body.weeks['2030-01-07'].map(m => [m.id, m.resource_ids, m.home_team, m.home_team_full, m.away_team, m.away_team_full]), [

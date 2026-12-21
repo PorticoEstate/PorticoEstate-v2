@@ -14,7 +14,7 @@ import type {BanedagbokaClient} from './banedagboka';
 import type {CourtFilterStates} from './external-matches-handler';
 import {noSourceLogLine, selectBanedagbokaSource, unavailableClient} from './external-matches-source';
 import type {BanedagbokaSource} from './external-matches-source';
-import {createNifClientFromConfig, resolveNifConfig} from './nif-venue-matches';
+import {createNifClientFromConfig, ignoredClientIdLogLine, resolveNifConfig} from './nif-venue-matches';
 
 export interface Upstream {
 	/**
@@ -42,11 +42,17 @@ const holder = globalThis as typeof globalThis & {
  * - No source (unset, empty, `handball` or anything else; see external-matches-source.ts): one line from
  *   noSourceLogLine; both routes answer `disabled` and call nothing. The handball.no client is not imported here,
  *   on purpose: external-matches-source.ts says why, and what turning it back on takes.
+ * - Whatever the source: one info line when NIF_CLIENT_ID is still set, as it is no longer read (the client id is
+ *   built in, nif-venue-matches.ts); the line never repeats the value.
  *
  * NIF gets NODE_ENV as the literal `process.env.NODE_ENV`, which Next replaces with the build's value: the test seam
  * is decided by how the route was BUILT, never by what the launcher exported (see resolveNifConfig).
  */
 function selectUpstream(): Upstream {
+	const ignoredClientId = ignoredClientIdLogLine(process.env);
+	if (ignoredClientId !== null) {
+		console.info(ignoredClientId);
+	}
 	const raw = process.env.BANEDAGBOKA_SOURCE;
 	const source = selectBanedagbokaSource(raw);
 	// unavailableClient never uses the origin; it only has to be non-null to reach the client.

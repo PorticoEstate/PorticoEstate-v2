@@ -26,8 +26,12 @@ import {
 	NIF_DEFAULT_SCOPE,
 	NIF_CACHE_TTL_MS,
 	LAST_GOOD_MAX_AGE_MS,
+	NIF_CLIENT_ID,
+	NIF_CLIENT_ID_IGNORED_LINE,
+	ignoredClientIdLogLine,
 } from './nif-venue-matches.ts';
 
+/** For the token provider's own tests: it takes any id. The route's id is the built-in NIF_CLIENT_ID. */
 const CLIENT_ID = 'pe-client-id-7f3a';
 const CLIENT_SECRET = 's3cr3t:with/odd+chars';
 const PATH = '/api/v1/venues/ScheduledMatches';
@@ -65,7 +69,12 @@ const row = (overrides = {}) => ({
 	...overrides,
 });
 
-const env = (overrides = {}) => ({NIF_CLIENT_ID: CLIENT_ID, NIF_CLIENT_SECRET: CLIENT_SECRET, ...overrides});
+/** The environment resolveNifConfig reads: no NIF_CLIENT_ID, as that variable is no longer read. */
+const env = (overrides = {}) => ({NIF_CLIENT_SECRET: CLIENT_SECRET, ...overrides});
+/** What the test server had, the id with a lower-case k, and other values a server may still set. */
+const STALE_CLIENT_IDS = [['Aktivkommune', 'Aktivkommune'], ['empty', ''], ['blank', '   '], ['unset', undefined], ['another id', 'someone-else'], ['not a usable credential', 'bad\nid']];
+/** The env with NIF_CLIENT_ID as given; `undefined` leaves the variable out altogether. */
+const envWithClientId = (value, overrides = {}) => value === undefined ? env(overrides) : env({NIF_CLIENT_ID: value, ...overrides});
 
 describe('parseHhmm', () => {
 	for (const [value, expected] of [[1420, {hour: 14, minute: 20}], [930, {hour: 9, minute: 30}], [0, {hour: 0, minute: 0}], [2359, {hour: 23, minute: 59}], ['1420', {hour: 14, minute: 20}], [' 45 ', {hour: 0, minute: 45}]]) {
@@ -311,7 +320,7 @@ describe('resolveNifConfig', () => {
 			dataOrigin: 'https://data.nif.no',
 			tokenUrl: 'https://id.nif.no/connect/token',
 			path: '/api/v1/venues/ScheduledMatches',
-			clientId: CLIENT_ID,
+			clientId: 'AktivKommune',
 			clientSecret: CLIENT_SECRET,
 			scope: 'data_venuematch_read',
 			ttlMs: 900_000,
@@ -344,10 +353,8 @@ describe('resolveNifConfig', () => {
 		});
 	}
 
-	test('missing or unusable credentials are an error that names the variable, never a value', () => {
+	test('a missing or unusable secret is an error that names the variable, never a value', () => {
 		const cases = [
-			[{NIF_CLIENT_ID: undefined}, /^NIF_CLIENT_ID /],
-			[{NIF_CLIENT_ID: '   '}, /^NIF_CLIENT_ID /],
 			[{NIF_CLIENT_SECRET: undefined}, /^NIF_CLIENT_SECRET /],
 			[{NIF_CLIENT_SECRET: ''}, /^NIF_CLIENT_SECRET /],
 			[{NIF_CLIENT_SECRET: 'bad\nsecret'}, /^NIF_CLIENT_SECRET /],
@@ -357,14 +364,41 @@ describe('resolveNifConfig', () => {
 		for (const [overrides, pattern] of cases) {
 			const result = resolveNifConfig(env(overrides), 'production');
 			assert.match(result.error, pattern);
-			assert.ok(!result.error.includes(CLIENT_SECRET) && !result.error.includes(CLIENT_ID) && !result.error.includes('secret'));
+			assert.ok(!result.error.includes(CLIENT_SECRET) && !result.error.includes('secret'));
 		}
 	});
 
-	test('credentials are trimmed', () => {
-		const {config} = resolveNifConfig(env({NIF_CLIENT_ID: ` ${CLIENT_ID}\n`, NIF_CLIENT_SECRET: `${CLIENT_SECRET} `}), 'production');
-		assert.equal(config.clientId, CLIENT_ID);
+	test('the secret is trimmed', () => {
+		const {config} = resolveNifConfig(env({NIF_CLIENT_SECRET: `${CLIENT_SECRET} `}), 'production');
 		assert.equal(config.clientSecret, CLIENT_SECRET);
+	});
+
+	test('the client id is built in: AktivKommune, as NIF issued it (NIF compares it case-sensitively)', () => {
+		assert.equal(NIF_CLIENT_ID, 'AktivKommune');
+	});
+
+	for (const [label, value] of STALE_CLIENT_IDS) {
+		test(`NIF_CLIENT_ID ${label} is not read: the config has the built-in id, and no error`, () => {
+			const result = resolveNifConfig(envWithClientId(value), 'production');
+			assert.deepEqual(Object.keys(result), ['config']);
+			assert.equal(result.config.clientId, 'AktivKommune');
+		});
+	}
+
+	test('resolveNifConfig never reads NIF_CLIENT_ID', () => {
+		const read = new Set();
+		const watched = new Proxy(env({NIF_CLIENT_ID: 'Aktivkommune'}), {get(target, name) {
+			read.add(name);
+			return target[name];
+		}});
+		assert.equal(resolveNifConfig(watched, 'production').config.clientId, 'AktivKommune');
+		assert.ok(read.has('NIF_CLIENT_SECRET'), 'control: the proxy records what is read');
+		assert.ok(!read.has('NIF_CLIENT_ID'));
+	});
+
+	test('whether the source can run depends on the secret, not on NIF_CLIENT_ID', () => {
+		assert.match(resolveNifConfig({NIF_CLIENT_ID: 'AktivKommune'}, 'production').error, /^NIF_CLIENT_SECRET /);
+		assert.deepEqual(Object.keys(resolveNifConfig({NIF_CLIENT_SECRET: CLIENT_SECRET}, 'production')), ['config']);
 	});
 
 	test('the path may be either documented path, and nothing else', () => {
@@ -446,6 +480,22 @@ describe('resolveNifConfig', () => {
 		const calls = [...source.matchAll(/resolveNifConfig\(([^)]*)\)/g)].map(m => m[1].replace(/\s+/g, ' ').trim());
 		assert.deepEqual(calls, ['process.env, process.env.NODE_ENV']);
 	});
+});
+
+describe('ignoredClientIdLogLine: one info line when NIF_CLIENT_ID is still set', () => {
+	test('the line', () => {
+		assert.equal(NIF_CLIENT_ID_IGNORED_LINE, '[external-matches] NIF_CLIENT_ID is no longer read; the client id is built in');
+	});
+	for (const value of ['Aktivkommune', 'AktivKommune', 'someone-else', ' padded-id ', 'bad\nid']) {
+		test(`set to ${JSON.stringify(value)}: the line, which never repeats the value`, () => {
+			const line = ignoredClientIdLogLine({NIF_CLIENT_ID: value});
+			assert.equal(line, NIF_CLIENT_ID_IGNORED_LINE);
+			assert.ok(!line.includes(value.trim()), 'the value is not in the line');
+		});
+	}
+	for (const [label, nifEnv] of [['unset', {}], ['undefined', {NIF_CLIENT_ID: undefined}], ['empty', {NIF_CLIENT_ID: ''}], ['blank', {NIF_CLIENT_ID: ' \n'}]]) {
+		test(`${label}: no line`, () => assert.equal(ignoredClientIdLogLine(nifEnv), null));
+	}
 });
 
 describe('nifCooldownMs', () => {
@@ -1083,6 +1133,24 @@ describe('against a stub NIF', () => {
 				assert.equal(dataHits.length, 1);
 			});
 		});
+	});
+
+	describe('the token request\'s Basic auth user is AktivKommune, whatever NIF_CLIENT_ID holds', () => {
+		/** The user part of a Basic auth header, decoded in memory (RFC 6749 §2.3.1: form-encoded before Basic). */
+		const basicUser = header => {
+			const decoded = Buffer.from(header.replace(/^Basic /, ''), 'base64').toString('utf8');
+			return decodeURIComponent(decoded.slice(0, decoded.indexOf(':')));
+		};
+		for (const [label, value] of STALE_CLIENT_IDS) {
+			test(`NIF_CLIENT_ID ${label}`, async () => {
+				reset();
+				const {config} = resolveNifConfig(envWithClientId(value, {EXTERNAL_MATCHES_TEST_UPSTREAM_ORIGIN: origin}), 'development');
+				const answer = await createNifClientFromConfig(config).getWeek(config.dataOrigin, 33848, '2030-01-07');
+				assert.equal(answer.state, 'ok');
+				assert.equal(tokenHits.length, 1);
+				assert.equal(basicUser(tokenHits[0].headers.authorization), 'AktivKommune');
+			});
+		}
 	});
 
 	test('createNifClientFromConfig wires the token endpoint, path and TTL from the config', async () => {

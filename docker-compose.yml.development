@@ -18,7 +18,6 @@ x-common-variables: &common-variables
     # is nif, the only source (handball is turned off on purpose). See doc/banedagboka-oppsett.md.
     BANEDAGBOKA_SOURCE: ${BANEDAGBOKA_SOURCE:-}
     EXTERNAL_MATCHES_DISABLED: ${EXTERNAL_MATCHES_DISABLED:-}
-    NIF_CLIENT_ID: ${NIF_CLIENT_ID:-}
     NIF_CLIENT_SECRET: ${NIF_CLIENT_SECRET:-}
     NIF_SCOPE: ${NIF_SCOPE:-}
     NIF_DATA_BASE_URL: ${NIF_DATA_BASE_URL:-}

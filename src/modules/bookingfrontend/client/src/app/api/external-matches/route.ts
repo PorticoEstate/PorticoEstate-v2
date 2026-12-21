@@ -13,8 +13,8 @@
  *   400 is only for invalid input. The logic is in external-matches-handler.ts.
  * - EXTERNAL_MATCHES_DISABLED=1 is the installation's kill switch: nothing is fetched, and the answer is `disabled`.
  * - BANEDAGBOKA_SOURCE chooses the upstream, and `nif` is the only one: NIF's official venue matches, with
- *   NIF_CLIENT_ID, NIF_CLIENT_SECRET and optionally NIF_SCOPE, NIF_DATA_BASE_URL, NIF_VENUE_MATCHES_PATH,
- *   NIF_CACHE_TTL_S (nif-venue-matches.ts). Unset, empty, `handball` or any other value selects no source: nothing
+ *   NIF_CLIENT_SECRET and optionally NIF_SCOPE, NIF_DATA_BASE_URL, NIF_VENUE_MATCHES_PATH, NIF_CACHE_TTL_S; the
+ *   client id is built in (nif-venue-matches.ts). Unset, empty, `handball` or any other value selects no source: nothing
  *   is fetched and the answer is `disabled`, as with the kill switch. The handball.no source is turned off on
  *   purpose; external-matches-source.ts says why and what turning it back on takes. `nif` that cannot run logs
  *   one line and answers every linked venue as unavailable.

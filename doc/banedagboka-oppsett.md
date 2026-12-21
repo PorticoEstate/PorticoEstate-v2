@@ -12,14 +12,15 @@ Tom verdi betyr standardverdien.
 
 | Variabel | Standard | Betydning |
 |---|---|---|
-| `BANEDAGBOKA_SOURCE` | ingen: ingenting hentes | Kilden. Bare `nif` (NIFs offisielle API, krever klient-ID og hemmelighet) henter kamper. Uten verdi er det ingen kilde: ingenting hentes, og ruta svarer `disabled` som med `EXTERNAL_MATCHES_DISABLED=1`. `handball` (handball.no) er slått av i koden (se 1.1): den henter ingenting og gir en advarsel i loggen, som alle andre verdier. |
+| `BANEDAGBOKA_SOURCE` | ingen: ingenting hentes | Kilden. Bare `nif` (NIFs offisielle API, krever klienthemmeligheten) henter kamper. Uten verdi er det ingen kilde: ingenting hentes, og ruta svarer `disabled` som med `EXTERNAL_MATCHES_DISABLED=1`. `handball` (handball.no) er slått av i koden (se 1.1): den henter ingenting og gir en advarsel i loggen, som alle andre verdier. |
 | `EXTERNAL_MATCHES_DISABLED` | av | `1` slår av all henting. Bare `1` virker; `true` eller `ja` gjør ingenting. |
-| `NIF_CLIENT_ID` | – | Klient-ID fra NIF. Kreves for `nif`. |
 | `NIF_CLIENT_SECRET` | – | Klienthemmelighet fra NIF. Kreves for `nif`. Hemmelig. |
 | `NIF_SCOPE` | `data_venuematch_read` | Tilgangen tokenet ber om. La stå tom. |
 | `NIF_DATA_BASE_URL` | `https://data.nif.no` | NIFs datavert. Bare `https://data.nif.no` (produksjon) eller `https://datadst.nif.no` (NIFs testmiljø, krever en egen testklient) godtas. |
 | `NIF_VENUE_MATCHES_PATH` | `/api/v1/venues/ScheduledMatches` | API-stien. Bare denne eller `/api/v1/venues/shceduledmatches/ByVenue` godtas. La stå tom. |
 | `NIF_CACHE_TTL_S` | `900` | Sekunder et svar fra NIF gjenbrukes, fra 300 til 21600. NIF begrenser antall kall per år; høyere verdi gir færre kall. Svarer ikke NIF etter dette, vises siste gode svar til det er 1 time gammelt; med en verdi på 3600 eller mer gjenbrukes svaret i hele tiden, og så vises det ikke lenger (se 2.5). |
+
+Klient-ID-en som NIF har utstedt til Aktiv kommune, `AktivKommune`, er bygd inn i koden og er ingen innstilling. NIF skiller mellom store og små bokstaver i den. Står `NIF_CLIENT_ID` fortsatt i miljøet fra et tidligere oppsett, leses den ikke: loggen får én linje om det (2.5), og variabelen kan fjernes.
 
 `EXTERNAL_MATCHES_TEST_UPSTREAM_ORIGIN` skal **aldri** settes på en server. Den er en innretning for utviklernes tester; et produksjonsbygg ignorerer den, men den hører ikke hjemme der, og `docker-compose.yml` sender den ikke inn.
 
@@ -41,21 +42,20 @@ Testene til handball.no-klienten (`banedagboka.test.mjs`) kjører fortsatt: de l
 
 ### 2.1 Skaff NIF-klienten
 
-Klient-ID og klienthemmelighet utstedes av NIF (Norges idrettsforbund). Spør den som forvalter NIF-avtalen for Aktiv kommune om verdiene. Send aldri hemmeligheten i e-post, chat eller saker. `nif` er den eneste kilden, så uten klienten vises ingen kamper.
+Klienthemmeligheten utstedes av NIF (Norges idrettsforbund). Spør den som forvalter NIF-avtalen for Aktiv kommune om den. Klient-ID-en er bygd inn i koden (1). Send aldri hemmeligheten i e-post, chat eller saker. `nif` er den eneste kilden, så uten klienten vises ingen kamper.
 
 ### 2.2 Sett verdiene: i `x-common-variables`, i `.env` eller i en override-fil
 
-De åtte navnene står i blokka `x-common-variables` øverst i `docker-compose.yml`, hver som `NAVN: ${NAVN:-}`. `docker-compose.yml` ligger i git.
+De sju navnene står i blokka `x-common-variables` øverst i `docker-compose.yml`, hver som `NAVN: ${NAVN:-}`. `docker-compose.yml` ligger i git.
 
 **Skriv aldri en ekte hemmelighet inn i en compose-fil som ligger i git.** I `docker-compose.yml` står `NIF_CLIENT_SECRET` alltid som `${NIF_CLIENT_SECRET:-}`. Verdien legges i `.env` i rotmappa (B) eller i instansens egen override-fil (C). Ingen av dem ligger i git.
 
-**A. Rett inn i `x-common-variables` (ikke hemmeligheten).** For de sju andre navnene kan du bytte ut `${NAVN:-}` med verdien. La `NIF_CLIENT_SECRET` stå som den er:
+**A. Rett inn i `x-common-variables` (ikke hemmeligheten).** For de seks andre navnene kan du bytte ut `${NAVN:-}` med verdien. La `NIF_CLIENT_SECRET` stå som den er:
 
 ```
 x-common-variables: &common-variables
     ...
     BANEDAGBOKA_SOURCE: nif
-    NIF_CLIENT_ID: <klient-ID>
     NIF_CLIENT_SECRET: ${NIF_CLIENT_SECRET:-}
 ```
 
@@ -66,7 +66,6 @@ x-common-variables: &common-variables
 
 ```
 BANEDAGBOKA_SOURCE=nif
-NIF_CLIENT_ID=<klient-ID>
 NIF_CLIENT_SECRET=<hemmelighet>
 ```
 
@@ -139,6 +138,7 @@ docker compose logs nextjs | grep '\[external-matches\]' | tail
   - tom: `[external-matches] BANEDAGBOKA_SOURCE is not set: no source, nothing is fetched (nif is the only source)`
   - `handball`: `[external-matches] BANEDAGBOKA_SOURCE=handball is turned off on purpose (handball.no is not covered by a data agreement): nothing is fetched; …` (se 1.1)
   - en annen verdi: `[external-matches] BANEDAGBOKA_SOURCE is not nif, the only source: nothing is fetched`
+- `NIF_CLIENT_ID` står fortsatt i miljøet: `[external-matches] NIF_CLIENT_ID is no longer read; the client id is built in`, én linje per oppstart, ved første kall til ruta, uansett kilde. Verdien brukes ikke, og linja gjentar den ikke. Fjern variabelen (1).
 
 En linje fra `nif` skrives bare når kilden faktisk kalles: ved første visning etter oppstart, deretter høyst én gang per anlegg hvert 15. minutt (eller etter `NIF_CACHE_TTL_S`). Det gjelder kall som lykkes.
 
@@ -184,6 +184,7 @@ Bane-ID og banenavn vises også på ressursens visningsside.
 - **Avslått, eller ingen kilde?** Svaret er `disabled`. Er `EXTERNAL_MATCHES_DISABLED=1` satt, fjern den. Ellers er `BANEDAGBOKA_SOURCE` ikke `nif`: sett den til `nif`, med NIF-klienten (2.1). Står den på `handball`, er det kilden som er slått av med vilje (1.1). Loggen sier hvilken (2.5). Kjør `up -d` etterpå.
 - **Riktig bane-ID?** Sammenlign tallet med `venueUnitId=` i Banedagbok-lenken.
 - **Banenavnet?** Prøv med tomt banenavn. Treffer navnet ingen kamper, står dette i loggen, med banene anlegget faktisk har: `[external-matches] court filter «<navn>» matched none of <antall> at venue <ID>; courts there: …`
+- **NIF avviser klienten?** `reason=token_invalid_client` i loggen. Klient-ID-en er bygd inn (`AktivKommune`), og en `NIF_CLIENT_ID` i miljøet brukes ikke (1). Kontroller hemmeligheten (2.1, og lekkasjesjekken i 2.5 viser om den er satt).
 - **Er kilden oppe?** `unavailable`, eller `result=error reason=…` i loggen, betyr at kilden ikke svarte eller at NIF avviste klienten. Etter en feil venter serveren fra 30 sekunder og lenger for hver ny feil før den prøver samme anlegg igjen. Siste gode svar vises i høyst 1 time etter at det ble hentet (eller i `NIF_CACHE_TTL_S` når den er lengre); varer feilen lenger, vises ingen kamper før NIF svarer igjen.
 - **Feil i oppsettet?** `nif cannot run: <VARIABEL> …` i loggen: variabelen mangler eller har ugyldig verdi, og svaret er `unavailable`. `BANEDAGBOKA_SOURCE is not nif, the only source` betyr skrivefeil i kilden.
 - **`x-common-variables`, `.env` eller override-fila endret, men ingen effekt?** Kjørte du `docker compose up -d nextjs`? Setter `nextjs`-tjenesten i `docker-compose.yml` de samme navnene selv? En verdi der overstyrer blokka (2.2). Kjøres kommandoene med `-f`: er override-fila med (2.2 C)? Kontroller med `docker compose exec -T nextjs printenv BANEDAGBOKA_SOURCE`.

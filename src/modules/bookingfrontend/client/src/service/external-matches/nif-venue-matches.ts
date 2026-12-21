@@ -53,6 +53,15 @@ export const NIF_DEFAULT_DATA_ORIGIN = 'https://data.nif.no';
 export const NIF_VENUE_MATCHES_PATHS: readonly string[] = ['/api/v1/venues/ScheduledMatches', '/api/v1/venues/shceduledmatches/ByVenue'];
 export const NIF_DEFAULT_SCOPE = 'data_venuematch_read';
 
+/**
+ * The client id NIF issued to Aktiv kommune. It is not a secret (only NIF_CLIENT_SECRET is), so it is built in
+ * rather than set per installation, and the environment variable NIF_CLIENT_ID is no longer read. NIF compares it
+ * case-sensitively: «Aktivkommune» is refused with invalid_client.
+ */
+export const NIF_CLIENT_ID = 'AktivKommune';
+/** Logged once per process by the route when NIF_CLIENT_ID is still set (see ignoredClientIdLogLine). */
+export const NIF_CLIENT_ID_IGNORED_LINE = '[external-matches] NIF_CLIENT_ID is no longer read; the client id is built in';
+
 /** NIF caps the calls per method per year (200 000), so the venue answer is kept 3 × longer than handball.no's. */
 export const NIF_CACHE_TTL_MS = 900_000;
 export const NIF_CACHE_TTL_MIN_S = 300;
@@ -269,7 +278,6 @@ export interface NifConfig {
  */
 export interface NifEnv {
 	[name: string]: string | undefined;
-	NIF_CLIENT_ID?: string;
 	NIF_CLIENT_SECRET?: string;
 	NIF_SCOPE?: string;
 	NIF_DATA_BASE_URL?: string;
@@ -284,9 +292,19 @@ function credential(value: string | undefined): string | null {
 }
 
 /**
+ * The line to log once per process when NIF_CLIENT_ID is still set to a value (an installation set up before the
+ * client id was built in), else null. Only whether it is set is read, never its value, and the line never repeats it.
+ */
+export function ignoredClientIdLogLine(env: NifEnv): string | null {
+	return (env.NIF_CLIENT_ID ?? '').trim() !== '' ? NIF_CLIENT_ID_IGNORED_LINE : null;
+}
+
+/**
  * The NIF source's settings from the environment, or why it cannot run. An error names the variable, never
  * its value: a value may be a secret, or carry one.
  *
+ * - The client id is always NIF_CLIENT_ID, the constant: the environment variable of that name is not read, so
+ *   whether the source can run depends on the secret and the settings below only.
  * - NIF_DATA_BASE_URL may only be one of NIF_ENVIRONMENTS' hosts (default https://data.nif.no), and the token
  *   endpoint is the one that belongs to it: the client secret is never sent anywhere else.
  * - EXTERNAL_MATCHES_TEST_UPSTREAM_ORIGIN points both at a stub (data at its origin, the token at
@@ -299,10 +317,7 @@ function credential(value: string | undefined): string | null {
  *   standalone server.js forces production, but neither reaches this decision. Never pass `env.NODE_ENV` here.
  */
 export function resolveNifConfig(env: NifEnv, nodeEnv: string | undefined): { config: NifConfig } | { error: string } {
-	const clientId = credential(env.NIF_CLIENT_ID);
-	if (clientId === null) {
-		return {error: 'NIF_CLIENT_ID is missing or not usable'};
-	}
+	const clientId = NIF_CLIENT_ID;
 	const clientSecret = credential(env.NIF_CLIENT_SECRET);
 	if (clientSecret === null) {
 		return {error: 'NIF_CLIENT_SECRET is missing or not usable'};

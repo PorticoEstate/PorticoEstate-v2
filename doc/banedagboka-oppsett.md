@@ -167,6 +167,27 @@ Er `wc -c` 0 eller 1, er hemmeligheten ikke satt, og tellingen etterpå betyr in
 
 Bane-ID og banenavn vises også på ressursens visningsside.
 
+### 3.1 Bane-ID på bygget
+
+Bygg → velg bygget → **Rediger** → feltet **«Banedagbok bane-ID (venueUnitId)»**. Det gjelder ressursene i bygget som ikke har egen bane-ID; en ressurs med egen bane-ID bruker alltid sin egen. Tomt felt betyr at bygget ikke er koblet.
+
+- **Gyldig verdi:** et positivt heltall uten fortegn og uten innledende null, høyst 2147483647. `033848`, `+33848`, `3.5`, `0` og `abc` avvises med en feilmelding, og bygget lagres ikke.
+- **Banene i bygget** kobles til ressurser i en egen tabell, `bb_building_banedagbok_court`: én rad per bane og ressurs. Hver rad husker hvilken bane-ID den ble laget for, og gjelder bare så lenge bygget har den bane-ID-en. Endres bane-ID-en på bygget (i skjemaet, ved import eller i databasen), slutter de gamle koblingene å gjelde med en gang, uten at noe slettes; settes den gamle bane-ID-en tilbake, gjelder de igjen. En kobling til en ressurs som har fått egen bane-ID, eller som ikke lenger hører til bygget, gjelder heller ikke.
+- **Innbyggerkalenderen** leser bare koblingene som gjelder (`banedagbok_court_links` i `GET /bookingfrontend/buildings/{id}`).
+- **Status:** skjemaet lagrer bane-ID-en og koblingene. Tabellen for å velge baner på byggsiden og visningen av byggets kamper i kalenderen kommer i egne endringer (GH 1583).
+
+### 3.2 Import av bygg (Eiendom → Import, tabellen `bb_building`)
+
+Importen skriver rett til `bb_building`, utenom byggskjemaet. For kolonnen `banedagbok_venue_unit_id` gjelder:
+
+- **Kolonnen er ikke med i fila:** verdien i databasen endres ikke.
+- **Tom celle eller `#N/A`:** lagres som tom (NULL), det vil si ikke koblet.
+- **Ugyldig verdi** (samme regel som i skjemaet: `0`, `-1`, `033848`, `+33848`, `3.5`, `abc`, over 2147483647): **hele fila avvises**, ingen rader endres, og feilmeldingen nevner verdien.
+- **Koblingene til banene** endres ikke av importen. Endrer importen bane-ID-en, slutter koblingene som ble laget for den gamle bane-ID-en å gjelde (3.1).
+- **Mellomlageret:** importen sier ikke fra til innbyggersidene. En endret bane-ID kan derfor vises med den gamle verdien i opptil 1 time, eller til bygget lagres i skjemaet.
+
+Eiendom sitt verktøy for å kopiere databasen til et annet domene (`property.uimigrate`) kopierer kolonnen som den er lagret: en tom verdi forblir tom.
+
 ## 4. Utrulling (rekkefølge)
 
 1. **Databasen først**, før eller sammen med den nye koden:
@@ -174,7 +195,7 @@ Bane-ID og banenavn vises også på ressursens visningsside.
    docker compose exec slim php migrate.php status --module=booking
    docker compose exec slim php migrate.php run --module=booking
    ```
-   Migreringene legger til kolonnene `bb_resource.banedagbok_venue_unit_id` og `bb_resource.banedagbok_court_name`. Koden leser dem hver gang en ressurs hentes, så uten migreringene feiler alle oppslag av ressurser. Merk: `run` kjører **alle** ventende booking-migreringer, ikke bare disse to. Se `status` først.
+   Migreringene legger til kolonnene `bb_resource.banedagbok_venue_unit_id`, `bb_resource.banedagbok_court_name` og `bb_building.banedagbok_venue_unit_id`, og tabellen `bb_building_banedagbok_court`. Koden leser dem hver gang en ressurs eller et bygg hentes, så uten migreringene feiler alle oppslag av ressurser og bygg, også byggsidene i innbyggerportalen. Merk: `run` kjører **alle** ventende booking-migreringer, ikke bare disse. Se `status` først.
 2. **Ny kode:** PHP-koden og et nytt `nextjs`-image.
 3. **Språkene:** logg inn i Setup (`https://<vert>/setup`), velg «Manage Languages» og installer en, no og nn på nytt. Ellers vises feltnavnene som rå nøkler, for eksempel `banedagbok_venue_unit_id`.
 4. **Innstillingene:** `x-common-variables`, `.env` eller override-fila, hemmeligheten bare i `.env` eller override-fila, og `docker compose up -d nextjs` (del 2). Uten `BANEDAGBOKA_SOURCE=nif` hentes ingenting: en instans som før brukte standardkilden handball.no, viser ingen kamper før `nif` er satt opp (1.1).

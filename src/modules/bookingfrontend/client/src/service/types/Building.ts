@@ -70,6 +70,18 @@ export interface IBuilding {
     /** Whether there is an extra calendar, 0 or 1 */
     extra_kalendar: number;
 
+    /**
+     * The Banedagbok venue (handball.no venueUnitId) the building is linked to; absent or null when not linked.
+     * Its matches are shown for the building's resources without a venue of their own, on the linked courts.
+     */
+    banedagbok_venue_unit_id?: number | null;
+
+    /**
+     * The building's effective court links: only those made for the current venue, to a resource still in the
+     * building and without a venue of its own. Not filtered by active or hidden. A court that is absent is not linked.
+     */
+    banedagbok_court_links?: IBuildingBanedagbokCourtLink[] | null;
+
     /** Activity ID associated with the building */
     activity_id: number;
 
@@ -83,6 +95,13 @@ export interface IBuilding {
 	short_description: string | null; // JSON string containing localized descriptions
 }
 
+
+/** A court of the building's Banedagbok venue and the resources its matches are shown on. */
+export interface IBuildingBanedagbokCourtLink {
+    /** The court as Banedagboka names it */
+    court: string;
+    resource_ids: number[];
+}
 
 export interface IAgeGroup {
     id: number;

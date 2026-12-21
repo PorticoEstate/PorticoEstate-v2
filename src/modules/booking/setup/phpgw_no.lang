@@ -1478,3 +1478,5 @@ series_template_not_saved	booking	no	Tildelingene ble opprettet, men ukemalen fo
 Could not save week template	booking	no	Kunne ikke lagre ukemalen
 
 e_lock_system_instruction	booking	no	Instruksjoner for e-lås (vises i godkjenningsmail)
+banedagbok_building_venue_help	booking	no	Tallet etter venueUnitId= i Banedagbok-lenken. Gjelder ressursene i bygget som ikke har egen bane-ID. Tomt felt betyr ikke koblet.
+banedagbok_building_court_links_invalid	booking	no	Koblingene til banene ble ikke lagret: en bane mangler navn eller har for langt navn, eller en ressurs hører ikke til bygget eller har egen bane-ID.

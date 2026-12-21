@@ -1,0 +1,274 @@
+<?php
+
+namespace App\modules\booking\repositories;
+
+use App\Database\Db;
+use PDO;
+
+/**
+ * The links from the courts of a building's Banedagboka venue to the building's resources
+ * (bb_building_banedagbok_court, part of GH issue 1583).
+ *
+ * Each row stores the venue it was made for. A row is EFFECTIVE, that is it decides where a match is shown, only when
+ *   - its venue_unit_id equals the building's current bb_building.banedagbok_venue_unit_id: after any change of the
+ *     building's venue (the building form, the property import or SQL) the old rows stop applying by construction,
+ *     with no trigger and no clean-up, and their courts count as not linked until the admin links them again;
+ *   - its resource is still in the building (bb_building_resource);
+ *   - its resource has no venue of its own (bb_resource.banedagbok_venue_unit_id IS NULL): a resource's own venue wins,
+ *     so a link to such a resource is inert.
+ * A row that is not effective is kept, so the admin can see it and remove it.
+ */
+class BanedagbokCourtLinkRepository
+{
+	/** bb_building_banedagbok_court.court_name is varchar(200). */
+	public const COURT_NAME_MAX = 200;
+
+	private Db $db;
+
+	public function __construct(?Db $db = null)
+	{
+		$this->db = $db ?? Db::getInstance();
+	}
+
+	/**
+	 * A court name as it is stored: entities decoded (the legacy form's string sanitising encodes «(», «;», «&» and
+	 * quotes), whitespace collapsed and trimmed. The same rule as bb_resource.banedagbok_court_name
+	 * (booking_soresource::preValidate). '' when nothing is left.
+	 */
+	public static function normaliseCourtName(string $name): string
+	{
+		$name = html_entity_decode($name, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+		return trim(preg_replace('/\s+/u', ' ', $name) ?? '');
+	}
+
+	/**
+	 * The key two spellings of one court share: the stored spelling in lower case, and in Unicode NFC when intl is
+	 * loaded. The Next client compares courts the same way (courtKey in external-matches-handler.ts).
+	 */
+	public static function courtKey(string $normalisedName): string
+	{
+		if (class_exists('Normalizer'))
+		{
+			$normalised = \Normalizer::normalize($normalisedName, \Normalizer::FORM_C);
+			if (is_string($normalised))
+			{
+				$normalisedName = $normalised;
+			}
+		}
+		return mb_strtolower($normalisedName, 'UTF-8');
+	}
+
+	/**
+	 * The building's effective links, grouped by court: what the citizen calendar uses. Not filtered by active or
+	 * hidden_in_frontend: a court linked only to a hidden or inactive resource is shown nowhere, which the Next client
+	 * can tell from a court that is not linked at all (shown in the lane) only if it gets those links too.
+	 *
+	 * @return array<int, array{court: string, resource_ids: int[]}> sorted by court, then resource id
+	 */
+	public function effectiveLinks(int $buildingId): array
+	{
+		$stmt = $this->db->prepare(
+			'SELECT l.court_name, l.resource_id
+			   FROM bb_building_banedagbok_court l
+			   JOIN bb_building b ON b.id = l.building_id AND b.banedagbok_venue_unit_id = l.venue_unit_id
+			   JOIN bb_building_resource br ON br.building_id = l.building_id AND br.resource_id = l.resource_id
+			   JOIN bb_resource r ON r.id = l.resource_id
+			  WHERE l.building_id = :building_id
+			    AND r.banedagbok_venue_unit_id IS NULL
+			  ORDER BY l.court_name, l.resource_id'
+		);
+		$stmt->execute([':building_id' => $buildingId]);
+
+		$courts = [];
+		foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row)
+		{
+			$court = (string)$row['court_name'];
+			if (!isset($courts[$court]))
+			{
+				$courts[$court] = ['court' => $court, 'resource_ids' => []];
+			}
+			$courts[$court]['resource_ids'][] = (int)$row['resource_id'];
+		}
+		return array_values($courts);
+	}
+
+	/**
+	 * Every saved row of the building, effective or not, for the admin's court table. Each row says why it does not
+	 * apply, if it does not:
+	 *   stale            made for another venue than the building's current one, or the building has no venue now;
+	 *   resource_in_building / resource_own_venue   as the effective rule above;
+	 *   effective        none of the above.
+	 *
+	 * @return array<int, array{venue_unit_id: int, court_name: string, resource_id: int, stale: bool,
+	 *     resource_in_building: bool, resource_own_venue: bool, effective: bool}>
+	 */
+	public function allLinks(int $buildingId): array
+	{
+		$stmt = $this->db->prepare(
+			'SELECT l.venue_unit_id, l.court_name, l.resource_id,
+			        (b.banedagbok_venue_unit_id IS DISTINCT FROM l.venue_unit_id) AS stale,
+			        (br.resource_id IS NOT NULL) AS resource_in_building,
+			        (r.banedagbok_venue_unit_id IS NOT NULL) AS resource_own_venue
+			   FROM bb_building_banedagbok_court l
+			   JOIN bb_building b ON b.id = l.building_id
+			   JOIN bb_resource r ON r.id = l.resource_id
+			   LEFT JOIN bb_building_resource br ON br.building_id = l.building_id AND br.resource_id = l.resource_id
+			  WHERE l.building_id = :building_id
+			  ORDER BY l.venue_unit_id, l.court_name, l.resource_id'
+		);
+		$stmt->execute([':building_id' => $buildingId]);
+
+		$links = [];
+		foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row)
+		{
+			$stale = self::bool($row['stale']);
+			$inBuilding = self::bool($row['resource_in_building']);
+			$ownVenue = self::bool($row['resource_own_venue']);
+			$links[] = [
+				'venue_unit_id' => (int)$row['venue_unit_id'],
+				'court_name' => (string)$row['court_name'],
+				'resource_id' => (int)$row['resource_id'],
+				'stale' => $stale,
+				'resource_in_building' => $inBuilding,
+				'resource_own_venue' => $ownVenue,
+				'effective' => !$stale && $inBuilding && !$ownVenue,
+			];
+		}
+		return $links;
+	}
+
+	/**
+	 * Turns the posted courts into the rows to store, or null when the set must be refused as a whole. Refused: a court
+	 * that is not text, empty after normalising or longer than COURT_NAME_MAX characters; a resource id that is not a
+	 * positive whole number; a resource that is not in the building or has a venue of its own.
+	 * A court posted with no resources is not linked and gives no row. Courts that differ only by case or spacing are
+	 * one court, stored with the first spelling posted; a resource given twice for one court is one row.
+	 *
+	 * @param array<int|string, mixed> $courts each ['court' => string, 'resource_ids' => array]
+	 * @return array<int, array{court: string, resource_id: int}>|null
+	 */
+	public function prepareLinks(int $buildingId, array $courts): ?array
+	{
+		$spellings = [];
+		$rows = [];
+		$resourceIds = [];
+		foreach ($courts as $entry)
+		{
+			if (!is_array($entry) || !isset($entry['court']) || !is_string($entry['court']))
+			{
+				return null;
+			}
+			$court = self::normaliseCourtName($entry['court']);
+			if ($court === '' || mb_strlen($court, 'UTF-8') > self::COURT_NAME_MAX)
+			{
+				return null;
+			}
+			$ids = $entry['resource_ids'] ?? [];
+			if (!is_array($ids))
+			{
+				return null;
+			}
+			$key = self::courtKey($court);
+			$spellings[$key] ??= $court;
+			foreach ($ids as $id)
+			{
+				$id = is_int($id) ? (string)$id : $id;
+				if (!is_string($id) || !preg_match('/^[1-9][0-9]{0,9}$/', $id) || (int)$id > 2147483647)
+				{
+					return null;
+				}
+				$rows[$key . "\0" . $id] = ['court' => $spellings[$key], 'resource_id' => (int)$id];
+				$resourceIds[(int)$id] = true;
+			}
+		}
+
+		if ($this->unlinkableResourceIds($buildingId, array_keys($resourceIds)) !== [])
+		{
+			return null;
+		}
+		return array_values($rows);
+	}
+
+	/**
+	 * The ids among $resourceIds that cannot be linked in the building: not in it (bb_building_resource), or with a
+	 * venue of their own.
+	 *
+	 * @param int[] $resourceIds
+	 * @return int[]
+	 */
+	public function unlinkableResourceIds(int $buildingId, array $resourceIds): array
+	{
+		$resourceIds = array_values(array_unique(array_map('intval', $resourceIds)));
+		if ($resourceIds === [])
+		{
+			return [];
+		}
+		$placeholders = implode(',', array_fill(0, count($resourceIds), '?'));
+		$stmt = $this->db->prepare(
+			"SELECT r.id
+			   FROM bb_resource r
+			   JOIN bb_building_resource br ON br.resource_id = r.id AND br.building_id = ?
+			  WHERE r.id IN ({$placeholders})
+			    AND r.banedagbok_venue_unit_id IS NULL"
+		);
+		$stmt->execute(array_merge([$buildingId], $resourceIds));
+		$linkable = array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+		return array_values(array_diff($resourceIds, $linkable));
+	}
+
+	/**
+	 * Replaces the building's links for one venue with $rows (as prepareLinks() returns them). The rows the building
+	 * has for other venues are kept: they do not apply, and the admin removes them. Runs in one transaction, or in the
+	 * caller's when one is open.
+	 *
+	 * @param array<int, array{court: string, resource_id: int}> $rows
+	 */
+	public function replaceForVenue(int $buildingId, int $venueUnitId, array $rows): void
+	{
+		$ownTransaction = !$this->db->get_transaction();
+		if ($ownTransaction)
+		{
+			$this->db->transaction_begin();
+		}
+		try
+		{
+			$delete = $this->db->prepare(
+				'DELETE FROM bb_building_banedagbok_court WHERE building_id = :building_id AND venue_unit_id = :venue_unit_id'
+			);
+			$delete->execute([':building_id' => $buildingId, ':venue_unit_id' => $venueUnitId]);
+
+			$insert = $this->db->prepare(
+				'INSERT INTO bb_building_banedagbok_court (building_id, venue_unit_id, court_name, resource_id)
+				 VALUES (:building_id, :venue_unit_id, :court_name, :resource_id)'
+			);
+			foreach ($rows as $row)
+			{
+				$insert->execute([
+					':building_id' => $buildingId,
+					':venue_unit_id' => $venueUnitId,
+					':court_name' => $row['court'],
+					':resource_id' => $row['resource_id'],
+				]);
+			}
+
+			if ($ownTransaction)
+			{
+				$this->db->transaction_commit();
+			}
+		}
+		catch (\Throwable $e)
+		{
+			if ($ownTransaction)
+			{
+				$this->db->transaction_abort();
+			}
+			throw $e;
+		}
+	}
+
+	/** PDO pgsql gives booleans as bool; other drivers as 't'/'f' or 1/0. */
+	private static function bool($value): bool
+	{
+		return $value === true || $value === 1 || $value === '1' || $value === 't' || $value === 'true';
+	}
+}

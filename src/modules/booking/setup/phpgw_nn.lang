@@ -1454,3 +1454,5 @@ series_template_not_saved	booking	nn	Tildelingane vart oppretta, men vekemalen f
 Could not save week template	booking	nn	Kunne ikkje lagre vekemalen
 
 e_lock_system_instruction	booking	nn	Instruksjonar for e-lås (blir viste i godkjenningsmail)
+banedagbok_building_venue_help	booking	nn	Talet etter venueUnitId= i Banedagbok-lenkja. Gjeld ressursane i bygget som ikkje har eiga bane-ID. Tomt felt tyder ikkje kopla.
+banedagbok_building_court_links_invalid	booking	nn	Koplingane til banane vart ikkje lagra: ein bane manglar namn eller har for langt namn, eller ein ressurs høyrer ikkje til bygget eller har eiga bane-ID.

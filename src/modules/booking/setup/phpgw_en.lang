@@ -1477,3 +1477,5 @@ purchase order amount is too large	booking	en	Purchase order amount is too large
 this reservation has already been exported.	booking	en	This reservation has already been exported.
 
 e_lock_system_instruction	booking	en	E-lock instructions (shown in the approval e-mail)
+banedagbok_building_venue_help	booking	en	The number after venueUnitId= in the Banedagbok link. Applies to the building's resources that have no court ID of their own. Empty means not linked.
+banedagbok_building_court_links_invalid	booking	en	The court links were not saved: a court has no name or too long a name, or a resource does not belong to the building or has its own court ID.

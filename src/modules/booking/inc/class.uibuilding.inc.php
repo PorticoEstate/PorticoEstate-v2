@@ -62,6 +62,8 @@ class booking_uibuilding extends booking_uicommon
 			'deactivate_calendar'	 => 'int',
 			'deactivate_sendmessage' => 'int',
 			'extra_kalendar'		 => 'string',
+			// 'string', not 'int': an 'int' field turns an emptied field into 0 (sobuilding maps '' to NULL)
+			'banedagbok_venue_unit_id' => 'string',
 			'calendar_text'			 => 'string',
 			'activity_id'			 => 'int',
 			'cadastral_type' 			 => 'string',
@@ -75,6 +77,43 @@ class booking_uibuilding extends booking_uicommon
 		$this->module									 = "booking";
 		$this->display_name								 = lang('building');
 		Settings::getInstance()->update('flags', ['app_header' => lang('booking') . "::{$this->display_name}"]);
+	}
+
+	/**
+	 * The Banedagbok court links posted with the building (part of GH issue 1583), as rows to store for the venue the
+	 * building had when the form was rendered, or null when none are to be written.
+	 *
+	 * The court table posts the marker banedagbok_court_links_posted and, per court,
+	 * banedagbok_court_links[n][court] and banedagbok_court_links[n][resource_ids][]. Without the marker the links are
+	 * left as they are, as is a field the user's role may not write: links are written only by a user who may write
+	 * the venue field. The set is refused as a whole, and the whole save with it, when a court has no name or too long
+	 * a name, a resource is not in the building or has a venue of its own, or the building had no venue.
+	 */
+	private function read_banedagbok_court_links($building_id, $saved_venue_unit_id, $may_write_venue, array &$errors)
+	{
+		if (!$may_write_venue || !Sanitizer::get_var('banedagbok_court_links_posted', 'bool', 'POST', false))
+		{
+			return null;
+		}
+
+		$posted = Sanitizer::get_var('banedagbok_court_links', 'string', 'POST', array());
+		$courts = array();
+		foreach (is_array($posted) ? $posted : array() as $entry)
+		{
+			// Element by element: only the court and its resource ids are read.
+			$courts[] = array(
+				'court'			 => is_array($entry) && isset($entry['court']) ? $entry['court'] : null,
+				'resource_ids'	 => is_array($entry) && isset($entry['resource_ids']) ? $entry['resource_ids'] : array(),
+			);
+		}
+
+		$links = (new \App\modules\booking\repositories\BanedagbokCourtLinkRepository())->prepareLinks((int)$building_id, $courts);
+		if ($links === null || ($links !== array() && empty($saved_venue_unit_id)))
+		{
+			$errors['banedagbok_court_links'] = lang('banedagbok_building_court_links_invalid');
+			return null;
+		}
+		return empty($saved_venue_unit_id) ? null : $links;
 	}
 
 	private function get_cadastral_reference($building_id)
@@ -407,6 +446,10 @@ class booking_uibuilding extends booking_uicommon
 		$errors = array();
 		if ($_SERVER['REQUEST_METHOD'] == 'POST')
 		{
+			// The court links are made for the venue the form was rendered with: the one saved before this save.
+			$saved_venue_unit_id = $building['banedagbok_venue_unit_id'] ?? null;
+			$may_write_venue = !empty($building['permission']['write']['banedagbok_venue_unit_id']);
+
 			$building = array_merge($building, extract_values($_POST, $this->fields));
 
 			$building['cadastral_reference'] = array(
@@ -441,10 +484,19 @@ class booking_uibuilding extends booking_uicommon
 			{
 				$errors['cadastral_reference'] = lang('Cadastral type and municipality are required');
 			}
+
+			$court_links = $this->read_banedagbok_court_links($id, $saved_venue_unit_id, $may_write_venue, $errors);
+
 			if (!$errors)
 			{
 				$receipt = $this->bo->update($building);
 				$this->save_cadastral_reference($id, $building['cadastral_reference']);
+				if ($court_links !== null)
+				{
+					// Before the cache invalidation below, so Next reads the new links.
+					(new \App\modules\booking\repositories\BanedagbokCourtLinkRepository())
+						->replaceForVenue($id, (int)$saved_venue_unit_id, $court_links);
+				}
 
 				// Invalidate Next.js caches (server-side + client-side via WebSocket)
 				if (class_exists('\App\modules\bookingfrontend\services\CacheService'))

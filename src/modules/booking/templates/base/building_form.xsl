@@ -311,6 +311,15 @@
 					</div>
 				</xsl:if>
 				<div class="pure-control-group">
+					<label for="field_banedagbok_venue_unit_id">
+						<xsl:value-of select="php:function('lang', 'banedagbok_venue_unit_id')"/>
+					</label>
+					<input type="text" inputmode="numeric" pattern="[1-9][0-9]*" maxlength="10" id="field_banedagbok_venue_unit_id" name="banedagbok_venue_unit_id" value="{building/banedagbok_venue_unit_id}" class="pure-input-3-4" aria-describedby="field_banedagbok_venue_unit_id_help"/>
+					<div id="field_banedagbok_venue_unit_id_help" class="pure-form-message-inline">
+						<xsl:value-of select="php:function('lang', 'banedagbok_building_venue_help')"/>
+					</div>
+				</div>
+				<div class="pure-control-group">
 					<label for="field_calendar_text">
 						<xsl:value-of select="php:function('lang', 'Calendar text')" />
 					</label>

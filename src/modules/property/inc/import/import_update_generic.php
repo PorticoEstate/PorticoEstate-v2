@@ -398,6 +398,8 @@ class import_conversion
 			}
 		}
 
+		$this->validate_row($value_set);
+
 		$this->db->query("SELECT count(*) as cnt FROM {$table} WHERE {$filtermethod}", __LINE__, __FILE__);
 		$this->db->next_record();
 		if ($this->db->f('cnt'))
@@ -442,6 +444,27 @@ class import_conversion
 		}
 
 		return $ok;
+	}
+
+	/**
+	 * Refuses a row the application would refuse but the database alone would store. A refused row throws, which
+	 * aborts the whole file (uiimport runs it in one transaction).
+	 *
+	 * bb_building.banedagbok_venue_unit_id (part of GH issue 1583) follows the building form's rule: a positive whole
+	 * number without sign or leading zero that fits an int4, or an empty cell, which is stored as NULL. PostgreSQL
+	 * would store «033848» as 33848, and the column's CHECK (> 0) cannot see that; it does refuse 0 and -1.
+	 */
+	private function validate_row(array $value_set): void
+	{
+		if ($this->table === 'bb_building' && array_key_exists('banedagbok_venue_unit_id', $value_set))
+		{
+			$value = (string)$value_set['banedagbok_venue_unit_id'];
+			if ($value !== '' && !\App\modules\booking\helpers\BanedagbokVenueUnitId::isValid($value))
+			{
+				throw new Exception('Ugyldig banedagbok_venue_unit_id: «' . htmlspecialchars($value, ENT_QUOTES, 'UTF-8')
+					. '». Bane-ID-en må være et positivt heltall uten fortegn eller innledende null, høyst 2147483647, eller tom.');
+			}
+		}
 	}
 
 	protected function validate_value($value, $field)

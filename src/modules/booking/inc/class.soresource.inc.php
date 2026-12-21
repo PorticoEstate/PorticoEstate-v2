@@ -257,7 +257,7 @@ class booking_soresource extends booking_socommon
 		 * the CHECK constraint on bb_resource is the second guard.
 		 */
 		$venueUnitId = $entity['banedagbok_venue_unit_id'] ?? null;
-		if ($venueUnitId !== null && !self::is_positive_int4($venueUnitId))
+		if ($venueUnitId !== null && !\App\modules\booking\helpers\BanedagbokVenueUnitId::isValid($venueUnitId))
 		{
 			$errors['banedagbok_venue_unit_id'] = lang('banedagbok_venue_unit_id_invalid');
 		}
@@ -283,23 +283,6 @@ class booking_soresource extends booking_socommon
 			return $this->db_null;
 		}
 		return parent::marshal_field_value($field, $value);
-	}
-
-	/**
-	 * True for a positive integer, or its decimal text without sign or leading zero,
-	 * that fits a PostgreSQL int4.
-	 */
-	private static function is_positive_int4($value): bool
-	{
-		if (is_int($value))
-		{
-			return $value > 0 && $value <= 2147483647;
-		}
-		if (!is_string($value) || !preg_match('/^[1-9][0-9]{0,9}$/', $value))
-		{
-			return false;
-		}
-		return (int)$value <= 2147483647;
 	}
 
 	function _get_conditions($query, $filters)

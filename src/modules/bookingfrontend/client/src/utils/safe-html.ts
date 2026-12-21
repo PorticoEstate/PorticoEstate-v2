@@ -1,5 +1,8 @@
 /**
  * Admin-authored rich text (the kitchen's contact_info, written in a WYSIWYG editor) as React, safely.
+ * The server messages and the toasts render their text through it too (server-messages.tsx, toast.tsx): a message's
+ * text can come from any message_set in PHP or from the websocket, so a tag or attribute let through here is let
+ * through there as well.
  *
  * html-react-parser turns HTML into React elements; it is NOT a sanitiser. React 18 does not block a
  * `javascript:` href and passes every attribute on (style, class, on* strings), and the editor leaves an empty
@@ -19,6 +22,10 @@
  *
  * The input is the HTML AFTER unescapeHTML, as the page has always parsed it. An entity-encoded attribute
  * (`java&#115;cript:`) reaches the scheme check already decoded, which is why that check is on the parsed value.
+ *
+ * `</br>` is made a `<br>` before parsing. A page reads it as a line break, but in the browser html-react-parser
+ * parses inside a `template`, where an end tag before any start tag is dropped, so «a</br>b» became «ab»; PHP's
+ * bookingfrontend messages join their lines with it. The result is parsed and filtered like any other input.
  */
 import {createElement, Fragment, type ReactNode} from 'react';
 import {domToReact, Element, htmlToDOM, Text, type DOMNode, type HTMLReactParserOptions} from 'html-react-parser';
@@ -38,6 +45,8 @@ const URL_DROPPED = /[\t\n\r]/g;
 const URL_TRIMMED = /^[\u0000-\u0020]+|[\u0000-\u0020]+$/g;
 /** Whitespace, no-break space and zero-width characters: what an empty-looking paragraph holds. */
 const BLANK_TEXT = /^[\s\u00A0\u200B-\u200D\uFEFF]*$/;
+/** `</br>`, with or without anything before its `>`: a line break to a page, dropped by the browser's template parser. */
+const END_TAG_BR = /<\/br\b[^>]*>/gi;
 
 function isBlank(node: DOMNode): boolean {
     if (node instanceof Text) return BLANK_TEXT.test(node.data);
@@ -89,6 +98,6 @@ const options: HTMLReactParserOptions = {
 
 /** `html` as safe React, or null when there is nothing in it (empty, whitespace, only breaks and empty paragraphs). */
 export function safeHtmlToReact(html: string): ReactNode | null {
-    const nodes = trimEdges(htmlToDOM(html) as DOMNode[]);
+    const nodes = trimEdges(htmlToDOM(html.replace(END_TAG_BR, '<br>')) as DOMNode[]);
     return nodes.length === 0 ? null : render(nodes);
 }

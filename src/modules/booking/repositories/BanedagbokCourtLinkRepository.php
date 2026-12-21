@@ -31,13 +31,22 @@ class BanedagbokCourtLinkRepository
 	}
 
 	/**
-	 * A court name as it is stored: entities decoded (the legacy form's string sanitising encodes «(», «;», «&» and
-	 * quotes), whitespace collapsed and trimmed. The same rule as bb_resource.banedagbok_court_name
-	 * (booking_soresource::preValidate). '' when nothing is left.
+	 * A court name as it is stored: entities decoded, whitespace collapsed and trimmed; '' when nothing is left.
+	 * The legacy form's string sanitising (Sanitizer::clean_value 'string') encodes «(», «)» and «;» TWICE, «(» as
+	 * «&amp;#40;», so one decode would store «&#40;»: the name is decoded until it no longer changes (at most three
+	 * times, which undoes the sanitiser and leaves a name that is itself entity text after that unchanged).
 	 */
 	public static function normaliseCourtName(string $name): string
 	{
-		$name = html_entity_decode($name, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+		for ($i = 0; $i < 3; $i++)
+		{
+			$decoded = html_entity_decode($name, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+			if ($decoded === $name)
+			{
+				break;
+			}
+			$name = $decoded;
+		}
 		return trim(preg_replace('/\s+/u', ' ', $name) ?? '');
 	}
 

@@ -488,6 +488,12 @@ namespace
 			$check('L5', 'nothing was written by the refusals', $rows($x) === $before, implode(' ; ', $rows($x)));
 			$check('L6', 'a court of exactly 200 characters is accepted (the boundary control)',
 				$repo->prepareLinks($x, [['court' => str_repeat('å', 200), 'resource_ids' => [(string)$r1]]]) !== null);
+			// What the edit form really posts: the court through the legacy sanitiser, which encodes «(» twice.
+			require_once "$root/src/helpers/Sanitizer.php";
+			$posted = Sanitizer::clean_value('Hall (Mini) ; «A» & "B"', 'string');
+			$prepared = $repo->prepareLinks($x, [['court' => $posted, 'resource_ids' => [(string)$r1]]]);
+			$check('L7', 'a court as the form sanitiser posts it is stored as typed, with no entity left',
+				($prepared[0]['court'] ?? null) === 'Hall (Mini) ; «A» & "B"', 'posted ' . $posted . ' -> ' . json_encode($prepared));
 
 			// R: effective links (A5): C1 -> r1 shown; C2 -> r2 own venue (inert); C3 -> r3 which leaves X; C4 -> hidden r4 shown
 			$peer->exec("DELETE FROM bb_building_banedagbok_court WHERE building_id IN ($x, $y)");

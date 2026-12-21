@@ -469,6 +469,8 @@ th{
 }
 
 .banedagbok-courts__table {
+	/* Fixed: select2 sets widths in pixels, which would keep an automatic column wide when the window narrows. */
+	table-layout: fixed;
 	width: 100%;
 	margin-bottom: 0.5em;
 }

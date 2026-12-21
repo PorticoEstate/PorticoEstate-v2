@@ -105,6 +105,7 @@ function check(id, what, ok, got) {
 			})),
 			posted: [...new FormData(document.querySelector('#form')).entries()].filter(([k]) => k.startsWith('banedagbok_court')).map(([k, v]) => `${k}=${v}`),
 			overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+			tooWide: Math.round(document.querySelector('#banedagbok_courts_table')?.getBoundingClientRect().width - document.querySelector('#banedagbok_courts > .custom-container').clientWidth),
 		};
 	});
 
@@ -157,12 +158,21 @@ function check(id, what, ok, got) {
 	s = await state(p);
 	check('J17', 'read-only: the courts are listed as text and nothing is posted', s.rows.length === 4 && s.rows.every(r => r.options.length === 0) && s.posted.length === 0 && p.errors.length === 0, [s, p.errors]);
 
+	// A rotated phone or a narrowed window: select2 gives its search field a width in pixels when it is made.
+	for (const set of Object.keys(SETS)) {
+		p = await open('edit', {status: 'ok', courts: ['Bane 1', 'Bane 2']}, {set, width: 1280});
+		await p.setViewportSize({width: 375, height: 900});
+		await p.waitForTimeout(300);
+		s = await state(p);
+		check(`R-${set}`, 'made at 1280 and narrowed to 375, the table still fits', s.overflow <= 0 && s.tooWide <= 0, [s.overflow, s.tooWide]);
+	}
+
 	for (const set of Object.keys(SETS)) {
 		for (const width of [1280, 375]) {
 			for (const form of ['edit', 'refused']) {
 				p = await open(form, {status: 'ok', courts: ['Bane 1', 'Bane 2', 'Hall (Mini) & B; «C» "D"']}, {set, width});
 				s = await state(p);
-				check(`W-${set}-${width}-${form}`, 'the table does not widen the page', s.table && s.overflow <= 0, s.overflow);
+				check(`W-${set}-${width}-${form}`, 'the table fits its box and the page', s.table && s.overflow <= 0 && s.tooWide <= 0, [s.overflow, s.tooWide]);
 				if (out) {
 					fs.mkdirSync(out, {recursive: true});
 					await p.locator('#banedagbok_courts').screenshot({path: path.join(out, `offline-${set}-${form}-${width}.png`)});

@@ -7,7 +7,8 @@
  *
  * - Read-only and anonymous: court names are public, and the answer carries nothing else (not even the venue id).
  * - Never calls the upstream: the names come from what the citizen calendar has already fetched, through the same
- *   client (fresh, or the last good answer up to 24 h old). Nothing held yet answers `ok` with no names.
+ *   client (fresh, or the last good answer up to 1 h old, or as old as NIF_CACHE_TTL_S when that is longer).
+ *   Nothing held answers `ok` with no names.
  * - `disabled`, as in the calendar's route, when the kill switch EXTERNAL_MATCHES_DISABLED=1 is on or
  *   BANEDAGBOKA_SOURCE selects no source (external-matches-source.ts): nothing is read.
  * - The venue is resolved from the PHP resource data by the resource id, as the calendar resolves it; the client

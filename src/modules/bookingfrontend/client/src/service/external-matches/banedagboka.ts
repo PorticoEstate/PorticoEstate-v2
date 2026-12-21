@@ -31,10 +31,10 @@ export const UPSTREAM_TIMEOUT_MS = 4_000;
 export const CACHE_TTL_MS = 300_000;
 /**
  * After the TTL, a success is still kept as the venue × week's last good answer, served when the upstream
- * fails or the venue is cooling down. Counted from the success, never from a serve, so a long outage
- * ends in `unavailable` instead of ever-older matches shown as current.
+ * fails or the venue is cooling down, for up to 1 h from the success. Counted from the success, never from a
+ * serve, so a long outage ends in `unavailable` instead of ever-older matches shown as current.
  */
-export const LAST_GOOD_MAX_AGE_MS = 86_400_000;
+export const LAST_GOOD_MAX_AGE_MS = 3_600_000;
 /** Venue × week successes kept in memory; the oldest success is evicted first. */
 export const CACHE_MAX_ENTRIES = 1_000;
 export const MAX_PARALLEL_UPSTREAM = 4;

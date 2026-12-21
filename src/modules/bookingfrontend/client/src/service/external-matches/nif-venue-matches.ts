@@ -16,6 +16,9 @@
  * - One upstream call per VENUE, not per week: the answer is kept per venue and the requested weeks are
  *   cut from it here. Successes are kept in process memory only: answered without an upstream call for the
  *   TTL (900 s by default, as NIF caps the calls per year), then kept as the last good answer for a failure.
+ *   An answer is kept at most max(TTL, 1 h) from its fetch (LAST_GOOD_MAX_AGE_MS): the last good answer is
+ *   served for what is left of that hour after the TTL, and a TTL of 1 h or more leaves no such window, so
+ *   NIF_CACHE_TTL_S keeps its meaning over its whole range (300 to 21 600 s).
  * - A failure opens a per-venue breaker, as for handball.no, but its longest cooldown is the TTL: a failing
  *   venue is never asked more often than a healthy one. A week that has ended is answered empty without
  *   asking, as NIF lists no past matches.
@@ -61,7 +64,12 @@ export const NIF_TOKEN_TIMEOUT_MS = 4_000;
 export const NIF_TOKEN_REFRESH_MARGIN_MS = 60_000;
 /** For a token answer without `expires_in`: OIDC recommends it, but does not require it. */
 export const NIF_TOKEN_DEFAULT_LIFETIME_S = 300;
-export const LAST_GOOD_MAX_AGE_MS = 86_400_000;
+/**
+ * How long after its fetch an answer is kept: the last good answer for a failure until then, counted from the
+ * success, never from a serve. The client uses max(TTL, this), so a TTL above it is never cut short: an answer is
+ * always fresh for the whole TTL, and the window for the last good answer after it is max(TTL, 1 h) − TTL ≥ 0.
+ */
+export const LAST_GOOD_MAX_AGE_MS = 3_600_000;
 /** Venue successes kept in memory; the oldest success is evicted first. */
 export const CACHE_MAX_ENTRIES = 1_000;
 export const MAX_PARALLEL_UPSTREAM = 4;
@@ -499,6 +507,7 @@ export interface NifVenueMatchesClientOptions {
 	now?: () => number;
 	timeoutMs?: number;
 	ttlMs?: number;
+	/** LAST_GOOD_MAX_AGE_MS by default; the client keeps an answer max(ttlMs, this) from its fetch. */
 	lastGoodMaxAgeMs?: number;
 	maxEntries?: number;
 	maxParallel?: number;
@@ -517,7 +526,9 @@ export function createNifVenueMatchesClient(options: NifVenueMatchesClientOption
 	const now = options.now ?? Date.now;
 	const timeoutMs = options.timeoutMs ?? NIF_UPSTREAM_TIMEOUT_MS;
 	const ttlMs = options.ttlMs ?? NIF_CACHE_TTL_MS;
-	const lastGoodMaxAgeMs = options.lastGoodMaxAgeMs ?? LAST_GOOD_MAX_AGE_MS;
+	// Never shorter than the TTL: an answer evicted at its max age before its TTL had run out would be fetched
+	// again early, and NIF_CACHE_TTL_S above 1 h would silently mean 1 h.
+	const lastGoodMaxAgeMs = Math.max(ttlMs, options.lastGoodMaxAgeMs ?? LAST_GOOD_MAX_AGE_MS);
 	const maxEntries = options.maxEntries ?? CACHE_MAX_ENTRIES;
 	const maxParallel = options.maxParallel ?? MAX_PARALLEL_UPSTREAM;
 	const baseCooldownMs = options.baseCooldownMs ?? BREAKER_BASE_COOLDOWN_MS;
@@ -525,7 +536,7 @@ export function createNifVenueMatchesClient(options: NifVenueMatchesClientOption
 	const log = options.log ?? ((line: string) => console.info(line));
 	const {tokens, path} = options;
 
-	/** Venue → its last success: fresh for the TTL, then the last good answer until its max age. */
+	/** Venue → its last success: fresh for the TTL, then the last good answer until max(TTL, 1 h) from its fetch. */
 	const successes = new Map<string, { at: number; matches: BanedagbokaMatch[] }>();
 	/** One call per venue at a time: every week of the venue waits for the same answer. */
 	const inflight = new Map<string, Promise<WeekResult>>();

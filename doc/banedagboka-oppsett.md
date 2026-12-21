@@ -19,7 +19,7 @@ Tom verdi betyr standardverdien.
 | `NIF_SCOPE` | `data_venuematch_read` | Tilgangen tokenet ber om. La stå tom. |
 | `NIF_DATA_BASE_URL` | `https://data.nif.no` | NIFs datavert. Bare `https://data.nif.no` (produksjon) eller `https://datadst.nif.no` (NIFs testmiljø, krever en egen testklient) godtas. |
 | `NIF_VENUE_MATCHES_PATH` | `/api/v1/venues/ScheduledMatches` | API-stien. Bare denne eller `/api/v1/venues/shceduledmatches/ByVenue` godtas. La stå tom. |
-| `NIF_CACHE_TTL_S` | `900` | Sekunder et svar fra NIF gjenbrukes, fra 300 til 21600. NIF begrenser antall kall per år; høyere verdi gir færre kall. |
+| `NIF_CACHE_TTL_S` | `900` | Sekunder et svar fra NIF gjenbrukes, fra 300 til 21600. NIF begrenser antall kall per år; høyere verdi gir færre kall. Svarer ikke NIF etter dette, vises siste gode svar til det er 1 time gammelt; med en verdi på 3600 eller mer gjenbrukes svaret i hele tiden, og så vises det ikke lenger (se 2.5). |
 
 `EXTERNAL_MATCHES_TEST_UPSTREAM_ORIGIN` skal **aldri** settes på en server. Den er en innretning for utviklernes tester; et produksjonsbygg ignorerer den, men den hører ikke hjemme der, og `docker-compose.yml` sender den ikke inn.
 
@@ -122,7 +122,7 @@ curl -sg "https://<vert>/bookingfrontend/client/api/external-matches?building_id
 | `status` | Betyr |
 |---|---|
 | `ok` | Kilden svarte. Merk: et bygg uten koblede ressurser svarer også `ok`, med tomme uker. |
-| `stale` | Kilden svarer ikke nå; siste gode svar vises (opptil 24 timer gammelt). |
+| `stale` | Kilden svarer ikke nå; siste gode svar vises. Det holdes i høyst 1 time etter at det ble hentet, eller i `NIF_CACHE_TTL_S` når den er lengre; deretter er svaret `unavailable`. |
 | `partial` | Noen uker mangler svar. |
 | `unavailable` | Ingen svar fra kilden, eller `nif` er ikke satt opp riktig (se loggen). |
 | `disabled` | `EXTERNAL_MATCHES_DISABLED=1` er satt, eller det er ingen kilde: `BANEDAGBOKA_SOURCE` er ikke `nif` (tom, `handball` eller en annen verdi). Ingenting hentes. |
@@ -162,7 +162,7 @@ Er `wc -c` 0 eller 1, er hemmeligheten ikke satt, og tellingen etterpå betyr in
 1. **Finn bane-ID-en.** Lenken til anlegget i Banedagboka på handball.no inneholder `venueUnitId=<tall>`. Tallet er bane-ID-en.
 2. **Koble ressursen.** Ressurser → velg ressursen → **Rediger** → feltet **«Banedagbok bane-ID (venueUnitId)»**: skriv tallet og lagre.
 3. **Velg bane (valgfritt).** Har anlegget flere baner og ressursen er bare én av dem, skriv banens navn i **«Banedagbok banenavn (valgfritt)»**. Skriv hele navnet slik Banedagboka viser det, også en eventuell del etter « - ». Store og små bokstaver og mellomrom foran og bak spiller ingen rolle. Tomt felt viser kampene på alle baner.
-   - Under feltet står banene Banedagboka har vist for anlegget nylig. Lista fylles først når noen har åpnet kalenderen til bygget, og den tømmes når `nextjs` startes på nytt.
+   - Under feltet står banene Banedagboka har vist for anlegget nylig. Lista fylles først når noen har åpnet kalenderen til bygget. Den tømmes når `nextjs` startes på nytt, og når siste svar for anlegget er eldre enn 1 time (eller `NIF_CACHE_TTL_S` når den er lengre).
 4. **Slå av for én ressurs.** Tøm feltet «Banedagbok bane-ID». Da vises ingen kamper for ressursen.
 
 Bane-ID og banenavn vises også på ressursens visningsside.
@@ -184,7 +184,7 @@ Bane-ID og banenavn vises også på ressursens visningsside.
 - **Avslått, eller ingen kilde?** Svaret er `disabled`. Er `EXTERNAL_MATCHES_DISABLED=1` satt, fjern den. Ellers er `BANEDAGBOKA_SOURCE` ikke `nif`: sett den til `nif`, med NIF-klienten (2.1). Står den på `handball`, er det kilden som er slått av med vilje (1.1). Loggen sier hvilken (2.5). Kjør `up -d` etterpå.
 - **Riktig bane-ID?** Sammenlign tallet med `venueUnitId=` i Banedagbok-lenken.
 - **Banenavnet?** Prøv med tomt banenavn. Treffer navnet ingen kamper, står dette i loggen, med banene anlegget faktisk har: `[external-matches] court filter «<navn>» matched none of <antall> at venue <ID>; courts there: …`
-- **Er kilden oppe?** `unavailable`, eller `result=error reason=…` i loggen, betyr at kilden ikke svarte eller at NIF avviste klienten. Etter en feil venter serveren fra 30 sekunder og lenger for hver ny feil før den prøver samme anlegg igjen.
+- **Er kilden oppe?** `unavailable`, eller `result=error reason=…` i loggen, betyr at kilden ikke svarte eller at NIF avviste klienten. Etter en feil venter serveren fra 30 sekunder og lenger for hver ny feil før den prøver samme anlegg igjen. Siste gode svar vises i høyst 1 time etter at det ble hentet (eller i `NIF_CACHE_TTL_S` når den er lengre); varer feilen lenger, vises ingen kamper før NIF svarer igjen.
 - **Feil i oppsettet?** `nif cannot run: <VARIABEL> …` i loggen: variabelen mangler eller har ugyldig verdi, og svaret er `unavailable`. `BANEDAGBOKA_SOURCE is not nif, the only source` betyr skrivefeil i kilden.
 - **`x-common-variables`, `.env` eller override-fila endret, men ingen effekt?** Kjørte du `docker compose up -d nextjs`? Setter `nextjs`-tjenesten i `docker-compose.yml` de samme navnene selv? En verdi der overstyrer blokka (2.2). Kjøres kommandoene med `-f`: er override-fila med (2.2 C)? Kontroller med `docker compose exec -T nextjs printenv BANEDAGBOKA_SOURCE`.
 - **Tidligere uker er tomme med `nif`?** NIF viser bare kommende kamper.

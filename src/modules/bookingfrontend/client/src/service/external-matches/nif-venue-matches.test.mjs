@@ -941,7 +941,7 @@ describe('against a stub NIF', () => {
 				assert.match(lines.at(-1), /nif venue=33848 recovered after failures=1$/);
 			});
 
-			test('its age counts from the success, and it ends at 24 h', async () => {
+			test('its age counts from the success, and it ends at 1 h', async () => {
 				reset();
 				let clock = T0;
 				const client = venueClient({now: () => clock, maxCooldownMs: 900_000});
@@ -952,6 +952,55 @@ describe('against a stub NIF', () => {
 				clock = T0 + LAST_GOOD_MAX_AGE_MS + 900_000;
 				assert.deepEqual(await client.getWeek(origin, 33848, '2026-12-14'), {state: 'unavailable'});
 				assert.equal(client.cacheSize(), 0);
+			});
+
+			test('served 59 minutes after its fetch, not 61', async () => {
+				reset();
+				let clock = T0;
+				const client = venueClient({now: () => clock});
+				const first = await client.getWeek(origin, 33848, '2026-12-14');
+				assert.deepEqual(ids(first), [4]);
+				dataMode = '500';
+				clock = T0 + 59 * 60_000;
+				assert.deepEqual(await client.getWeek(origin, 33848, '2026-12-14'), {state: 'stale', matches: first.matches, ageMs: 59 * 60_000});
+				clock = T0 + 61 * 60_000;
+				assert.deepEqual(await client.getWeek(origin, 33848, '2026-12-14'), {state: 'unavailable'});
+			});
+
+			test('a TTL under 1 h: fresh for the TTL, then the last good answer for the rest of the hour', async () => {
+				reset();
+				let clock = T0;
+				const client = venueClient({now: () => clock, ttlMs: 1_800_000});
+				const first = await client.getWeek(origin, 33848, '2026-12-14');
+				dataMode = '500';
+				clock = T0 + 1_800_000 - 1;
+				assert.deepEqual(await client.getWeek(origin, 33848, '2026-12-14'), {state: 'ok', matches: first.matches});
+				assert.equal(dataHits.length, 1, 'no call inside the TTL');
+				clock = T0 + 1_800_000;
+				assert.deepEqual(await client.getWeek(origin, 33848, '2026-12-14'), {state: 'stale', matches: first.matches, ageMs: 1_800_000});
+				clock = T0 + 59 * 60_000;
+				assert.equal((await client.getWeek(origin, 33848, '2026-12-14')).state, 'stale');
+				clock = T0 + 61 * 60_000;
+				assert.deepEqual(await client.getWeek(origin, 33848, '2026-12-14'), {state: 'unavailable'});
+			});
+
+			test('a TTL over 1 h is never cut to 1 h: fresh, and its courts known, for the whole TTL, with no window after it', async () => {
+				reset();
+				let clock = T0;
+				const client = venueClient({now: () => clock, ttlMs: 21_600_000});
+				const first = await client.getWeek(origin, 33848, '2026-12-14');
+				clock = T0 + 61 * 60_000;
+				assert.deepEqual(client.knownCourts(origin, 33848), ['Eidsvåghallen - Kortbane'], 'still held after 1 h');
+				// Another venue's success sweeps what has passed its max age: the first venue's answer must survive it.
+				await client.getWeek(origin, 40000, '2026-12-14');
+				assert.deepEqual(await client.getWeek(origin, 33848, '2026-12-14'), {state: 'ok', matches: first.matches});
+				clock = T0 + 21_600_000 - 1;
+				assert.deepEqual(await client.getWeek(origin, 33848, '2026-12-14'), {state: 'ok', matches: first.matches});
+				assert.deepEqual(dataHits.map(hit => hit.venue), ['33848', '40000'], 'one call per venue inside the TTL');
+				dataMode = '500';
+				clock = T0 + 21_600_000;
+				assert.deepEqual(await client.getWeek(origin, 33848, '2026-12-14'), {state: 'unavailable'}, 'max(TTL, 1 h) − TTL = 0');
+				assert.deepEqual(dataHits.map(hit => hit.venue), ['33848', '40000', '33848']);
 			});
 
 			test('it is bounded, and the oldest success is evicted first', async () => {

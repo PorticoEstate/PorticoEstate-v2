@@ -194,11 +194,12 @@ const FullCalendarView: FC<FullCalendarViewProps> = (props) => {
 		endTime: slotMaxTime
 	}), [businessHours, slotMinTime, slotMaxTime]);
 
-	// The grid is drawn far enough to show the matches in the lane. Only drawn: eventConstraint keeps the hours above.
-	const drawnSlots = useMemo(
-		() => widenForLane({min: slotMinTime, max: slotMaxTime}, visibleExternalMatches.filter(match => match.lane)),
-		[slotMinTime, slotMaxTime, visibleExternalMatches]
-	);
+	// The grid is drawn far enough to show the matches in the lane on the days shown. Only drawn: eventConstraint keeps
+	// the hours above.
+	const drawnSlots = useMemo(() => {
+		const slots = {min: slotMinTime, max: slotMaxTime};
+		return viewStart && viewEnd ? widenForLane(slots, visibleExternalMatches, viewStart.toMillis(), viewEnd.toMillis()) : slots;
+	}, [slotMinTime, slotMaxTime, visibleExternalMatches, viewStart, viewEnd]);
 
 
 	const calculateAbsoluteMinMaxTimes = useCallback(() => {

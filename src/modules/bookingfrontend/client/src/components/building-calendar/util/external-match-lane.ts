@@ -60,9 +60,12 @@ export function isExternalMatchVisible(match: IExternalMatch, enabledResources: 
 		: match.resources.some(resource => enabledResources.has(resource.id.toString()));
 }
 
-/** Whether the lane has a match between `start` and `end` (milliseconds, `end` not included), shown or not. */
-export function hasLaneMatchBetween(matches: IExternalMatch[], start: number, end: number): boolean {
-	return matches.some(match => match.lane && Date.parse(match.from_) < end && Date.parse(match.to_) > start);
+/**
+ * The lane's matches between `start` and `end` (milliseconds, `end` not included). The calendar also holds the matches
+ * of weeks it only fetches ahead, and those must give neither a checkbox nor a longer grid.
+ */
+export function laneMatchesBetween(matches: IExternalMatch[], start: number, end: number): IExternalMatch[] {
+	return matches.filter(match => match.lane && Date.parse(match.from_) < end && Date.parse(match.to_) > start);
 }
 
 /** The hours a time grid covers, as FullCalendar's slotMinTime and slotMaxTime. */
@@ -72,20 +75,18 @@ export interface SlotRange {
 }
 
 /**
- * The hours to draw so that the lane's matches are visible: `range`, only ever made wider, by the rules the calendar has
- * for its other events (from the full hour; to midnight from 23:45 on, or when the match ends the next day). `range`
- * itself stays the limit for what can be selected, so the lane never changes which times can be applied for.
+ * The hours to draw so that the lane's matches between `start` and `end`, the days shown, are visible: `range`, only
+ * ever made wider, by the rules the calendar has for its other events (from the full hour; to midnight from 23:45 on, or
+ * when the match ends the next day). `range` itself stays the limit for what can be selected, so the lane never changes
+ * which times can be applied for.
  */
-export function widenForLane(range: SlotRange, laneMatches: IExternalMatch[]): SlotRange {
-	return laneMatches.reduce<SlotRange>(({min, max}, match) => {
-		const start = DateTime.fromISO(match.from_);
-		const end = DateTime.fromISO(match.to_);
-		if (!start.isValid || !end.isValid) {
-			return {min, max};
-		}
-		const from = start.toFormat('HH:00:00');
-		const endTime = end.toFormat('HH:mm:ss');
-		const to = !start.hasSame(end, 'day') || endTime >= '23:45:00' ? '24:00:00' : endTime;
+export function widenForLane(range: SlotRange, matches: IExternalMatch[], start: number, end: number): SlotRange {
+	return laneMatchesBetween(matches, start, end).reduce<SlotRange>(({min, max}, match) => {
+		const first = DateTime.fromISO(match.from_);
+		const last = DateTime.fromISO(match.to_);
+		const from = first.toFormat('HH:00:00');
+		const endTime = last.toFormat('HH:mm:ss');
+		const to = !first.hasSame(last, 'day') || endTime >= '23:45:00' ? '24:00:00' : endTime;
 		return {min: from < min ? from : min, max: to > max ? to : max};
 	}, range);
 }

@@ -18,7 +18,7 @@ import {useBuilding} from "@/service/api/building";
 import { IResource } from '@/service/types/resource.types';
 import FullCalendar from "@fullcalendar/react";
 import {useBuildingExternalMatches} from "@/service/hooks/external-matches-hooks";
-import {hasLaneMatchBetween, toCalendarMatches} from "@/components/building-calendar/util/external-match-lane";
+import {laneMatchesBetween, toCalendarMatches} from "@/components/building-calendar/util/external-match-lane";
 import {useTrans} from "@/app/i18n/ClientTranslationProvider";
 
 interface CalendarWrapperProps {
@@ -101,7 +101,7 @@ const CalendarWrapper: React.FC<CalendarWrapperProps> = ({
         return toCalendarMatches(externalMatchRows, names, laneName);
     }, [externalMatchRows, resources, laneName]);
     const hasLaneMatches = useMemo(
-        () => hasLaneMatchBetween(externalMatches, viewWeeks.start, viewWeeks.end),
+        () => laneMatchesBetween(externalMatches, viewWeeks.start, viewWeeks.end).length > 0,
         [externalMatches, viewWeeks]
     );
 

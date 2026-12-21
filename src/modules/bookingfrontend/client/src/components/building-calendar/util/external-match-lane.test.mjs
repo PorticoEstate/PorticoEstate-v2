@@ -5,7 +5,7 @@ import {test, describe} from 'node:test';
 import assert from 'node:assert/strict';
 import '../../../test/client-modules.mjs';
 
-const {BANEDAGBOKA_LANE_RESOURCE_ID, hasLaneMatchBetween, isExternalMatchVisible, widenForLane} =
+const {BANEDAGBOKA_LANE_RESOURCE_ID, isExternalMatchVisible, laneMatchesBetween, widenForLane} =
 	await import('@/components/building-calendar/util/external-match-lane');
 const {LANE_COLOUR, resourceColour} = await import('@/components/building-calendar/modules/colour-circle/resource-colour');
 const {resourceCirclesRenderer} = await import('@/components/building-calendar/modules/event/content/canvas-render/renderers/resourceCirclesRenderer');
@@ -35,7 +35,7 @@ describe('which matches show', () => {
 });
 
 describe('whether the lane has a checkbox', () => {
-	const between = (matches, from, to) => hasLaneMatchBetween(matches, Date.parse(from), Date.parse(to));
+	const between = (matches, from, to) => laneMatchesBetween(matches, Date.parse(from), Date.parse(to)).length > 0;
 	test('only for a match in the lane inside the weeks shown', () => {
 		assert.equal(between([laneMatch()], '2026-11-30T00:00:00', '2026-12-07T00:00:00'), true);
 		assert.equal(between([laneMatch()], '2026-12-07T00:00:00', '2026-12-14T00:00:00'), false);
@@ -47,12 +47,13 @@ describe('whether the lane has a checkbox', () => {
 
 describe('the hours drawn for the lane', () => {
 	const RANGE = {min: '08:00:00', max: '22:00:00'};
-	const widened = (from, to, day = '2026-12-03') => widenForLane(RANGE, [laneMatch(`2026-12-03T${from}`, `${day}T${to}`)]);
+	const WEEK = [Date.parse('2026-11-30T00:00:00'), Date.parse('2026-12-07T00:00:00')];
+	const widened = (from, to, day = '2026-12-03') => widenForLane(RANGE, [laneMatch(`2026-12-03T${from}`, `${day}T${to}`)], ...WEEK);
 
 	test('a match within them, or none, changes nothing', () => {
-		assert.deepEqual(widenForLane(RANGE, []), RANGE);
+		assert.deepEqual(widenForLane(RANGE, [], ...WEEK), RANGE);
 		assert.deepEqual(widened('08:00:00', '22:00:00'), RANGE);
-		assert.deepEqual(widenForLane({min: '00:00:00', max: '24:00:00'}, [laneMatch()]), {min: '00:00:00', max: '24:00:00'});
+		assert.deepEqual(widenForLane({min: '00:00:00', max: '24:00:00'}, [laneMatch()], ...WEEK), {min: '00:00:00', max: '24:00:00'});
 	});
 
 	test('one outside them widens them: from the full hour, and to midnight from 23:45 on or past the day', () => {
@@ -60,6 +61,19 @@ describe('the hours drawn for the lane', () => {
 		assert.deepEqual(widened('21:00:00', '22:40:00'), {min: '08:00:00', max: '22:40:00'});
 		assert.deepEqual(widened('21:00:00', '23:45:00'), {min: '08:00:00', max: '24:00:00'});
 		assert.deepEqual(widened('23:00:00', '00:30:00', '2026-12-04'), {min: '08:00:00', max: '24:00:00'});
+	});
+
+	test('a match on a day that is not shown, as in a week fetched ahead, changes nothing', () => {
+		const late = laneMatch('2026-12-03T22:30:00', '2026-12-03T23:15:00');
+		const shown = (from, to) => widenForLane(RANGE, [late], Date.parse(`${from}T00:00:00`), Date.parse(`${to}T00:00:00`));
+		assert.deepEqual(shown('2026-11-23', '2026-11-30'), RANGE);
+		assert.deepEqual(shown('2026-12-07', '2026-12-14'), RANGE);
+		assert.deepEqual(shown('2026-12-02', '2026-12-03'), RANGE, 'a day view of the day before');
+		assert.deepEqual(shown('2026-12-03', '2026-12-04'), {min: '08:00:00', max: '23:15:00'});
+	});
+
+	test('a match on a resource is not the lane\'s to widen for', () => {
+		assert.deepEqual(widenForLane(RANGE, [match('2026-12-03T22:30:00', '2026-12-03T23:15:00')], ...WEEK), RANGE);
 	});
 
 	test('an unreadable time changes nothing', () => {

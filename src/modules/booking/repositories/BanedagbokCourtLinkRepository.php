@@ -34,13 +34,14 @@ class BanedagbokCourtLinkRepository
 	 * A court name as it is stored: entities decoded, whitespace collapsed and trimmed; '' when nothing is left.
 	 * The legacy form's string sanitising (Sanitizer::clean_value 'string') encodes «(», «)» and «;» TWICE, «(» as
 	 * «&amp;#40;», so one decode would store «&#40;»: the name is decoded until it no longer changes (at most three
-	 * times, which undoes the sanitiser and leaves a name that is itself entity text after that unchanged).
+	 * times, which undoes the sanitiser and leaves a name that is itself entity text after that unchanged). The
+	 * sanitiser also writes «--» as two minus signs (Db::stripslashes undoes the same).
 	 */
 	public static function normaliseCourtName(string $name): string
 	{
 		for ($i = 0; $i < 3; $i++)
 		{
-			$decoded = html_entity_decode($name, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+			$decoded = html_entity_decode(str_replace('&#8722;&#8722;', '--', $name), ENT_QUOTES | ENT_HTML5, 'UTF-8');
 			if ($decoded === $name)
 			{
 				break;
@@ -108,13 +109,13 @@ class BanedagbokCourtLinkRepository
 	 *   resource_in_building / resource_own_venue   as the effective rule above;
 	 *   effective        none of the above.
 	 *
-	 * @return array<int, array{venue_unit_id: int, court_name: string, resource_id: int, stale: bool,
-	 *     resource_in_building: bool, resource_own_venue: bool, effective: bool}>
+	 * @return array<int, array{venue_unit_id: int, court_name: string, resource_id: int, resource_name: string,
+	 *     stale: bool, resource_in_building: bool, resource_own_venue: bool, effective: bool}>
 	 */
 	public function allLinks(int $buildingId): array
 	{
 		$stmt = $this->db->prepare(
-			'SELECT l.venue_unit_id, l.court_name, l.resource_id,
+			'SELECT l.venue_unit_id, l.court_name, l.resource_id, r.name AS resource_name,
 			        (b.banedagbok_venue_unit_id IS DISTINCT FROM l.venue_unit_id) AS stale,
 			        (br.resource_id IS NOT NULL) AS resource_in_building,
 			        (r.banedagbok_venue_unit_id IS NOT NULL) AS resource_own_venue
@@ -137,6 +138,7 @@ class BanedagbokCourtLinkRepository
 				'venue_unit_id' => (int)$row['venue_unit_id'],
 				'court_name' => (string)$row['court_name'],
 				'resource_id' => (int)$row['resource_id'],
+				'resource_name' => (string)$this->db->unmarshal($row['resource_name'], 'string'),
 				'stale' => $stale,
 				'resource_in_building' => $inBuilding,
 				'resource_own_venue' => $ownVenue,
@@ -144,6 +146,31 @@ class BanedagbokCourtLinkRepository
 			];
 		}
 		return $links;
+	}
+
+	/**
+	 * The building's resources, inactive and hidden ones too, for the admin's court table. One with a venue of its own
+	 * (own_venue) cannot be linked to a court of the building's venue.
+	 *
+	 * @return array<int, array{id: int, name: string, active: bool, own_venue: bool}> sorted by name
+	 */
+	public function buildingResources(int $buildingId): array
+	{
+		$stmt = $this->db->prepare(
+			'SELECT r.id, r.name, (r.active = 1) AS active, (r.banedagbok_venue_unit_id IS NOT NULL) AS own_venue
+			   FROM bb_resource r
+			   JOIN bb_building_resource br ON br.resource_id = r.id
+			  WHERE br.building_id = :building_id
+			  ORDER BY r.name, r.id'
+		);
+		$stmt->execute([':building_id' => $buildingId]);
+
+		return array_map(fn(array $row): array => [
+			'id' => (int)$row['id'],
+			'name' => (string)$this->db->unmarshal($row['name'], 'string'),
+			'active' => self::bool($row['active']),
+			'own_venue' => self::bool($row['own_venue']),
+		], $stmt->fetchAll(PDO::FETCH_ASSOC));
 	}
 
 	/**

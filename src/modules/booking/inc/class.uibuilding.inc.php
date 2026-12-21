@@ -80,18 +80,15 @@ class booking_uibuilding extends booking_uicommon
 	}
 
 	/**
-	 * The Banedagbok court links posted with the building (part of GH issue 1583), as rows to store for the venue the
-	 * building had when the form was rendered, or null when none are to be written.
+	 * The courts posted by the court table on the edit form (part of GH issue 1583), or null when it posted none.
 	 *
-	 * The court table posts the marker banedagbok_court_links_posted and, per court,
-	 * banedagbok_court_links[n][court] and banedagbok_court_links[n][resource_ids][]. Without the marker the links are
-	 * left as they are, as is a field the user's role may not write: links are written only by a user who may write
-	 * the venue field. The set is refused as a whole, and the whole save with it, when a court has no name or too long
-	 * a name, a resource is not in the building or has a venue of its own, or the building had no venue.
+	 * The table posts the marker banedagbok_court_links_posted, the venue it was rendered for
+	 * (banedagbok_court_links_venue) and, per court, banedagbok_court_links[n][court] and
+	 * banedagbok_court_links[n][resource_ids][]. Without the marker the links are left as they are.
 	 */
-	private function read_banedagbok_court_links($building_id, $saved_venue_unit_id, $may_write_venue, array &$errors)
+	private function read_posted_banedagbok_courts()
 	{
-		if (!$may_write_venue || !Sanitizer::get_var('banedagbok_court_links_posted', 'bool', 'POST', false))
+		if (!Sanitizer::get_var('banedagbok_court_links_posted', 'bool', 'POST', false))
 		{
 			return null;
 		}
@@ -106,14 +103,42 @@ class booking_uibuilding extends booking_uicommon
 				'resource_ids'	 => is_array($entry) && isset($entry['resource_ids']) ? $entry['resource_ids'] : array(),
 			);
 		}
+		return $courts;
+	}
 
+	/**
+	 * The rows to store for the posted courts, or null when none are to be written. The set is refused as a whole, and
+	 * the whole save with it, when a court has no name or too long a name, a resource is not in the building or has a
+	 * venue of its own, or there is no venue to link the courts of.
+	 */
+	private function prepare_banedagbok_court_links($building_id, $venue_unit_id, array $courts, array &$errors)
+	{
 		$links = (new \App\modules\booking\repositories\BanedagbokCourtLinkRepository())->prepareLinks((int)$building_id, $courts);
-		if ($links === null || ($links !== array() && empty($saved_venue_unit_id)))
+		if ($links === null || ($links !== array() && empty($venue_unit_id)))
 		{
 			$errors['banedagbok_court_links'] = lang('banedagbok_building_court_links_invalid');
 			return null;
 		}
-		return empty($saved_venue_unit_id) ? null : $links;
+		return empty($venue_unit_id) ? null : $links;
+	}
+
+	/**
+	 * The court table on the edit form: the saved links, or the courts as posted when the save was refused, so nothing
+	 * the user chose is lost. building_banedagbok.js adds the venue's other courts, from the Next client's courts route.
+	 */
+	private function get_banedagbok_court_table($building_id, $venue_unit_id, $may_write, $posted_courts, $error)
+	{
+		$repository = new \App\modules\booking\repositories\BanedagbokCourtLinkRepository();
+		return array(
+			'building_id'	 => (int)$building_id,
+			'venue_unit_id'	 => (string)$venue_unit_id,
+			'may_write'		 => $may_write ? 1 : 0,
+			'error'			 => (string)$error,
+		) + \App\modules\booking\helpers\BanedagbokCourtTable::build(
+			$repository->allLinks((int)$building_id),
+			$repository->buildingResources((int)$building_id),
+			$posted_courts
+		);
 	}
 
 	private function get_cadastral_reference($building_id)
@@ -443,13 +468,14 @@ class booking_uibuilding extends booking_uicommon
 			$building['extra'] = 0;
 		}
 
+		$saved_venue_unit_id = $building['banedagbok_venue_unit_id'] ?? null;
+		// The court links are written only by a user who may write the venue field.
+		$may_write_venue = !empty($building['permission']['write']['banedagbok_venue_unit_id']);
+		$posted_courts = null;
+
 		$errors = array();
 		if ($_SERVER['REQUEST_METHOD'] == 'POST')
 		{
-			// The court links are made for the venue the form was rendered with: the one saved before this save.
-			$saved_venue_unit_id = $building['banedagbok_venue_unit_id'] ?? null;
-			$may_write_venue = !empty($building['permission']['write']['banedagbok_venue_unit_id']);
-
 			$building = array_merge($building, extract_values($_POST, $this->fields));
 
 			$building['cadastral_reference'] = array(
@@ -485,7 +511,23 @@ class booking_uibuilding extends booking_uicommon
 				$errors['cadastral_reference'] = lang('Cadastral type and municipality are required');
 			}
 
-			$court_links = $this->read_banedagbok_court_links($id, $saved_venue_unit_id, $may_write_venue, $errors);
+			$court_links = null;
+			$posted_courts = $may_write_venue ? $this->read_posted_banedagbok_courts() : null;
+			if ($posted_courts !== null)
+			{
+				// The courts belong to the venue the form was rendered with. It is not the saved one when somebody else
+				// has changed the building's venue since.
+				$courts_venue_unit_id = Sanitizer::get_var('banedagbok_court_links_venue', 'string', 'POST');
+				if (!\App\modules\booking\helpers\BanedagbokVenueUnitId::isValid($courts_venue_unit_id))
+				{
+					$courts_venue_unit_id = $saved_venue_unit_id;
+				}
+				$court_links = $this->prepare_banedagbok_court_links($id, $courts_venue_unit_id, $posted_courts, $errors);
+				if ((int)$courts_venue_unit_id !== (int)$saved_venue_unit_id)
+				{
+					$posted_courts = null; // not courts of the venue a refused form is shown with
+				}
+			}
 
 			if (!$errors)
 			{
@@ -495,7 +537,7 @@ class booking_uibuilding extends booking_uicommon
 				{
 					// Before the cache invalidation below, so Next reads the new links.
 					(new \App\modules\booking\repositories\BanedagbokCourtLinkRepository())
-						->replaceForVenue($id, (int)$saved_venue_unit_id, $court_links);
+						->replaceForVenue($id, (int)$courts_venue_unit_id, $court_links);
 				}
 
 				// Invalidate Next.js caches (server-side + client-side via WebSocket)
@@ -534,6 +576,7 @@ class booking_uibuilding extends booking_uicommon
 		}
 
 		phpgwapi_jquery::load_widget('autocomplete');
+		phpgwapi_jquery::load_widget('select2');
 		self::rich_text_editor(array('field_description', 'field_opening_hours'));
 
 		$tabs			 = array();
@@ -547,10 +590,14 @@ class booking_uibuilding extends booking_uicommon
 		));
 
 		self::add_javascript('booking', 'base', 'building.add.js');
+		self::add_javascript('booking', 'base', 'building_banedagbok.js');
 		self::render_template_xsl('building_form', array(
 			'building'	   => $building,
 			'activitydata' => $activity_data,
-			'langs'		   => $langs
+			'langs'		   => $langs,
+			'banedagbok_courts' => $this->get_banedagbok_court_table(
+				$id, $saved_venue_unit_id, $may_write_venue, $posted_courts, $errors['banedagbok_court_links'] ?? ''
+			)
 		));
 	}
 

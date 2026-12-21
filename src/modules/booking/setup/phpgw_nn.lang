@@ -1456,3 +1456,16 @@ Could not save week template	booking	nn	Kunne ikkje lagre vekemalen
 e_lock_system_instruction	booking	nn	Instruksjonar for e-lås (blir viste i godkjenningsmail)
 banedagbok_building_venue_help	booking	nn	Talet etter venueUnitId= i Banedagbok-lenkja. Gjeld ressursane i bygget som ikkje har eiga bane-ID. Tomt felt tyder ikkje kopla.
 banedagbok_building_court_links_invalid	booking	nn	Koplingane til banane vart ikkje lagra: ein bane manglar namn eller har for langt namn, eller ein ressurs høyrer ikkje til bygget eller har eiga bane-ID.
+banedagbok_building_courts	booking	nn	Banar
+banedagbok_building_court_resources	booking	nn	Ressurs(ar)
+banedagbok_building_court_resources_help	booking	nn	Ressursar med eiga bane-ID kan ikkje veljast her.
+banedagbok_building_court_unlinked	booking	nn	Ikkje kopla
+banedagbok_building_courts_lane_help	booking	nn	Banar som ikkje er kopla, blir viste i kalenderen som «Bane (Banedagboka)».
+banedagbok_building_courts_save_first	booking	nn	Lagre bygget for å hente banane til denne bane-ID-en.
+banedagbok_building_courts_loading	booking	nn	Hentar banar frå Banedagboka …
+banedagbok_building_courts_none	booking	nn	Ingen komande kampar er funne for denne bane-ID-en. Banane blir viste når anlegget har kampar. Lagre og last sida på nytt for å sjekke igjen.
+banedagbok_building_courts_unavailable	booking	nn	Banane kunne ikkje hentast no. Lagra koplingar blir viste. Lagre og last sida på nytt for å prøve igjen.
+banedagbok_building_court_no_upcoming	booking	nn	ingen komande kampar
+banedagbok_building_court_link_inert	booking	nn	%1 har eiga bane-ID, så koplinga blir ikkje brukt. Ho blir fjerna når bygget blir lagra.
+banedagbok_building_court_links_stale	booking	nn	Koplingar laga for bane-ID %1 blir ikkje brukte no. Dei gjeld igjen om bygget får den bane-ID-en tilbake.
+banedagbok_building_section	booking	nn	Banedagboka

@@ -36,6 +36,7 @@
  *      F0 records what the first edit save after add() changes anyway (NULL text columns become ''), on any tree.
  *   L  links: replace for the current venue, dedupe by case and spacing, entities decoded; refused as a whole for an
  *      own-venue resource, a resource outside the building, a blank or too long court, a bad id.
+ *   T  what the court table on the edit form reads: the building's resources with own_venue and active, names decoded.
  *   R  effective links: a court linked to a resource without own venue (shown), to an own-venue resource (inert), to a
  *      resource that left the building (ignored), to a hidden resource (shown: Q3 needs it); per building.
  *   V  a venue change makes the old links inert by construction, through the form, the import and SQL: 0 effective
@@ -494,6 +495,29 @@ namespace
 			$prepared = $repo->prepareLinks($x, [['court' => $posted, 'resource_ids' => [(string)$r1]]]);
 			$check('L7', 'a court as the form sanitiser posts it is stored as typed, with no entity left',
 				($prepared[0]['court'] ?? null) === 'Hall (Mini) ; «A» & "B"', 'posted ' . $posted . ' -> ' . json_encode($prepared));
+
+			$posted = Sanitizer::clean_value("O'Hall = 1 -- 2", 'string');
+			$prepared = $repo->prepareLinks($x, [['court' => $posted, 'resource_ids' => [(string)$r1]]]);
+			$check('L8', 'a court with «--» is stored as typed, not with minus signs',
+				($prepared[0]['court'] ?? null) === "O'Hall = 1 -- 2", 'posted ' . $posted . ' -> ' . json_encode($prepared));
+
+			// T: what the court table on the edit form reads
+			$check('T0', 'the repository lists the building\'s resources', method_exists($repo, 'buildingResources'), 'absent');
+			if (method_exists($repo, 'buildingResources'))
+			{
+				$peer->exec("UPDATE bb_resource SET active = 0 WHERE id = $r4");
+				$peer->exec("UPDATE bb_resource SET name = 'X r3 &amp;#40;1. etg.&amp;#41;' WHERE id = $r3");
+				$resources = array_column($repo->buildingResources($x), null, 'id');
+				$check('T1', "buildingResources lists X's resources, inactive ones too, and no other building's",
+					array_diff([$r1, $r2, $r3, $r4, $r6], array_keys($resources)) === [] && !isset($resources[$r5]), json_encode($resources));
+				$check('T2', 'only the resource with a venue of its own is marked own_venue, only the inactive one inactive',
+					array_keys(array_filter($resources, static fn(array $r): bool => $r['own_venue'])) === [$r2]
+					&& array_keys(array_filter($resources, static fn(array $r): bool => !$r['active'])) === [$r4], json_encode($resources));
+				$check('T3', 'a resource name is given as typed, with no entity left, by buildingResources and by allLinks',
+					$resources[$r3]['name'] === 'X r3 (1. etg.)' && ($repo->allLinks($x)[0]['resource_name'] ?? null) === 'X r3 (1. etg.)',
+					json_encode([$resources[$r3], $repo->allLinks($x)]));
+				$peer->exec("UPDATE bb_resource SET active = 1 WHERE id = $r4");
+			}
 
 			// R: effective links (A5): C1 -> r1 shown; C2 -> r2 own venue (inert); C3 -> r3 which leaves X; C4 -> hidden r4 shown
 			$peer->exec("DELETE FROM bb_building_banedagbok_court WHERE building_id IN ($x, $y)");

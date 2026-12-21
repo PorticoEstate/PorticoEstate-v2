@@ -1480,3 +1480,16 @@ Could not save week template	booking	no	Kunne ikke lagre ukemalen
 e_lock_system_instruction	booking	no	Instruksjoner for e-lås (vises i godkjenningsmail)
 banedagbok_building_venue_help	booking	no	Tallet etter venueUnitId= i Banedagbok-lenken. Gjelder ressursene i bygget som ikke har egen bane-ID. Tomt felt betyr ikke koblet.
 banedagbok_building_court_links_invalid	booking	no	Koblingene til banene ble ikke lagret: en bane mangler navn eller har for langt navn, eller en ressurs hører ikke til bygget eller har egen bane-ID.
+banedagbok_building_courts	booking	no	Baner
+banedagbok_building_court_resources	booking	no	Ressurs(er)
+banedagbok_building_court_resources_help	booking	no	Ressurser med egen bane-ID kan ikke velges her.
+banedagbok_building_court_unlinked	booking	no	Ikke koblet
+banedagbok_building_courts_lane_help	booking	no	Baner som ikke er koblet, vises i kalenderen som «Bane (Banedagboka)».
+banedagbok_building_courts_save_first	booking	no	Lagre bygget for å hente banene til denne bane-ID-en.
+banedagbok_building_courts_loading	booking	no	Henter baner fra Banedagboka …
+banedagbok_building_courts_none	booking	no	Ingen kommende kamper er funnet for denne bane-ID-en. Banene vises når anlegget har kamper. Lagre og last siden på nytt for å sjekke igjen.
+banedagbok_building_courts_unavailable	booking	no	Banene kunne ikke hentes nå. Lagrede koblinger vises. Lagre og last siden på nytt for å prøve igjen.
+banedagbok_building_court_no_upcoming	booking	no	ingen kommende kamper
+banedagbok_building_court_link_inert	booking	no	%1 har egen bane-ID, så koblingen brukes ikke. Den fjernes når bygget lagres.
+banedagbok_building_court_links_stale	booking	no	Koblinger laget for bane-ID %1 brukes ikke nå. De gjelder igjen hvis bygget får den bane-ID-en tilbake.
+banedagbok_building_section	booking	no	Banedagboka

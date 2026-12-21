@@ -199,7 +199,19 @@ Bygg → velg bygget → **Rediger** → feltet **«Banedagbok bane-ID (venueUni
 - **Gyldig verdi:** et positivt heltall uten fortegn og uten innledende null, høyst 2147483647. `033848`, `+33848`, `3.5`, `0` og `abc` avvises med en feilmelding, og bygget lagres ikke.
 - **Banene i bygget** kobles til ressurser i en egen tabell, `bb_building_banedagbok_court`: én rad per bane og ressurs. Hver rad husker hvilken bane-ID den ble laget for, og gjelder bare så lenge bygget har den bane-ID-en. Endres bane-ID-en på bygget (i skjemaet, ved import eller i databasen), slutter de gamle koblingene å gjelde med en gang, uten at noe slettes; settes den gamle bane-ID-en tilbake, gjelder de igjen. En kobling til en ressurs som har fått egen bane-ID, eller som ikke lenger hører til bygget, gjelder heller ikke.
 - **Innbyggersidene** bruker bare koblingene som gjelder (`banedagbok_court_links` i `GET /bookingfrontend/buildings/{id}`).
-- **Status:** skjemaet lagrer bane-ID-en og koblingene, og ruta svarer med byggets kamper etter reglene under. Tabellen for å velge baner på byggsiden kommer i en egen endring (GH 1583). Det gjør også visningen av kampene på baner uten kobling. Inntil da spør kalenderen etter kamper bare når minst én av ressursene har egen bane-ID.
+- **Kalenderen:** visningen av kampene på baner uten kobling kommer i en egen endring (GH 1583). Inntil da spør kalenderen etter kamper bare når minst én av ressursene har egen bane-ID.
+
+**Slik kobles banene:**
+
+1. Skriv bane-ID-en på bygget og **lagre**. Banene hentes for den lagrede bane-ID-en, ikke for en som bare er skrevet inn.
+2. Åpne **Rediger** igjen. Under bane-ID-en står tabellen **«Banedagboka»** med én rad per bane som har kommende kamper, og banene som alt er koblet.
+3. Velg én eller flere ressurser for hver bane og lagre. En bane uten ressurs er «Ikke koblet».
+
+- Ressurser med egen bane-ID kan ikke velges. Har en koblet ressurs fått egen bane-ID etterpå, står det ved banen, og koblingen fjernes neste gang bygget lagres.
+- Koblinger laget for en tidligere bane-ID står under tabellen. De brukes ikke, og kan bare endres ved å sette den bane-ID-en tilbake.
+- «Banene kunne ikke hentes nå»: ruta svarte ikke, eller svarte `unavailable`, `disabled` eller `unlinked` (2.5). De lagrede koblingene vises og kan endres som vanlig.
+- Er en av koblingene ugyldig, lagres ingenting av bygget. Feilen står ved tabellen, og valgene i skjemaet beholdes.
+- En bruker som ikke kan endre bane-ID-en på bygget, ser koblingene som tekst.
 
 **Hvor en kamp vises.** En ressurs med egen bane-ID bruker bare sin egen, også når bygget har kobling til den. For byggets bane-ID gjelder:
 

@@ -1,58 +1,24 @@
-// What the citizen calendar makes of an api/external-matches answer that has matches in the lane (part of GH issue
-// 1583): the real answer, through the calendar's own hook, its mapping in CalendarWrapper.tsx and the converter. The
-// calendar does not show the lane yet, so a lane match must be no tile at all, and never one on a resource that does
-// not exist.
+// What the citizen calendar makes of an api/external-matches answer (part of GH issue 1583): the real answer, through
+// the calendar's own hook, the mapping to matches and the converter to tiles. A match on a court no resource is linked
+// to is a tile in the lane «Bane (Banedagboka)», which no resource's checkbox shows or hides on its own.
 // Run: yarn test:unit
 import {test, describe} from 'node:test';
 import assert from 'node:assert/strict';
-import {existsSync, readFileSync} from 'node:fs';
-import {registerHooks} from 'node:module';
-import {fileURLToPath, pathToFileURL} from 'node:url';
-import ts from 'typescript';
+import '../../../test/client-modules.mjs';
 import {DateTime} from 'luxon';
 import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
-import {answerExternalMatches, venueLinks} from '../../../service/external-matches/external-matches-handler.ts';
 
-const SRC = new URL('../../../', import.meta.url);
-const transpile = code => ts.transpileModule(code, {
-	compilerOptions: {module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX},
-}).outputText;
-
-// The client's modules use the «@/» alias, extensionless imports, type imports that are not marked as such, and scss.
-registerHooks({
-	resolve(specifier, context, nextResolve) {
-		if (!specifier.startsWith('@/')) {
-			return nextResolve(specifier, context);
-		}
-		const base = fileURLToPath(new URL(specifier.slice(2), SRC));
-		const file = ['', '.ts', '.tsx'].map(extension => base + extension).find(existsSync);
-		return {url: pathToFileURL(file).href, shortCircuit: true};
-	},
-	load(url, context, nextLoad) {
-		if (url.endsWith('.scss')) {
-			return {format: 'module', source: 'export default {};', shortCircuit: true};
-		}
-		return url.startsWith(SRC.href) && /\.tsx?$/.test(url)
-			? {format: 'module', source: transpile(readFileSync(new URL(url), 'utf8')), shortCircuit: true}
-			: nextLoad(url, context);
-	},
-});
+const {answerExternalMatches, venueLinks} = await import('@/service/external-matches/external-matches-handler');
 const {useBuildingExternalMatches} = await import('@/service/hooks/external-matches-hooks');
+const {toCalendarMatches} = await import('@/components/building-calendar/util/external-match-lane');
 const {FCallExternalMatchConverter} = await import('@/components/building-calendar/util/external-match-converter');
-
-/** CalendarWrapper's rows → matches mapping, taken from its source: the component itself cannot be loaded here. */
-const toCalendarMatches = (() => {
-	const source = readFileSync(new URL('../CalendarWrapper.tsx', import.meta.url), 'utf8');
-	const found = /const externalMatches = useMemo\(\(\): IExternalMatch\[\] => \{([\s\S]*?)\n {4}\}, \[externalMatchRows, resources\]\);/.exec(source);
-	assert.ok(found, 'the mapping is not where this test reads it');
-	const body = transpile(`function map(externalMatchRows, resources) {${found[1]}}`);
-	return new Function('externalMatchRows', 'resources', `${body}; return map(externalMatchRows, resources);`);
-})();
 
 const BUILDING = 190;
 const MONDAY = '2026-11-30';
+const NEXT_MONDAY = '2026-12-07';
+const LANE = {id: -1, name: 'Bane (Banedagboka)'};
 const RESOURCES = [{id: 970, name: 'Hall A'}, {id: 971, name: 'Hall B', banedagbok_venue_unit_id: 40000}];
 const match = (matchId, place_name) => ({
 	matchId, place_name, from_: '2026-12-03T20:30:00+01:00', to_: '2026-12-03T21:40:00+01:00',
@@ -60,7 +26,7 @@ const match = (matchId, place_name) => ({
 });
 
 /** One match on each of: a resource with its own venue, a linked court, an unlinked court, a court of a hidden resource. */
-const answer = await answerExternalMatches({
+const {body: answer} = await answerExternalMatches({
 	disabled: false,
 	parseQuery: () => ({buildingId: BUILDING, weeks: [MONDAY]}),
 	linkedVenues: async () => venueLinks({
@@ -78,35 +44,69 @@ const answer = await answerExternalMatches({
 	courtFilterStates: new Map(),
 });
 
-/** The calendar's tiles for the answer, with the given resources ticked. */
-function tiles(body, enabledResources = new Set()) {
+/** The calendar's matches for `answers`, {monday: answer}. */
+function matchesOf(answers) {
 	const queryClient = new QueryClient();
-	queryClient.setQueryData(['buildingExternalMatches', BUILDING, MONDAY], body);
+	Object.entries(answers).forEach(([monday, body]) => queryClient.setQueryData(['buildingExternalMatches', BUILDING, monday], body));
 	let rows;
 	const Calendar = () => {
-		rows = useBuildingExternalMatches({building_id: BUILDING, weeks: [DateTime.fromISO('2026-12-03')], enabled: true});
+		rows = useBuildingExternalMatches({building_id: BUILDING, weeks: Object.keys(answers).map(day => DateTime.fromISO(day)), enabled: true});
 		return null;
 	};
 	renderToStaticMarkup(createElement(QueryClientProvider, {client: queryClient}, createElement(Calendar)));
-	return toCalendarMatches(rows, RESOURCES)
-		.map(calendarMatch => FCallExternalMatchConverter(calendarMatch, enabledResources))
-		.filter(event => event !== null);
+	return toCalendarMatches(rows, new Map(RESOURCES.map(resource => [resource.id, resource.name])), LANE.name);
 }
+const tiles = (answers, ticked = [], laneSelected = false) => matchesOf(answers)
+	.map(calendarMatch => FCallExternalMatchConverter(calendarMatch, new Set(ticked), laneSelected))
+	.filter(event => event !== null);
 const shown = events => events.map(event => [event.id, event.extendedProps.source.resources]);
+const {lane, ...withoutLane} = answer;
 
-describe('the calendar and an answer with a lane match', () => {
+describe('the calendar and an answer with a match in the lane', () => {
 	test('the answer has one, on the court without a link', () => {
-		assert.deepEqual(answer.body.lane.weeks[MONDAY].map(row => row.id), ['bdb-3']);
+		assert.deepEqual(answer.lane.weeks[MONDAY].map(row => [row.id, row.resource_ids]), [['bdb-3', []]]);
 	});
 
-	test('only the matches on a resource are tiles, each on a named resource of the building', () => {
-		assert.deepEqual(shown(tiles(answer.body)), [['bdb-1', [{id: 971, name: 'Hall B'}]], ['bdb-2', [{id: 970, name: 'Hall A'}]]]);
+	test('nothing ticked: it is a tile in the lane, and the others are on their resources', () => {
+		assert.deepEqual(shown(tiles({[MONDAY]: answer})), [
+			['bdb-1', [{id: 971, name: 'Hall B'}]], ['bdb-2', [{id: 970, name: 'Hall A'}]], ['bdb-3', [LANE]],
+		]);
 	});
 
-	test('the tiles are those of the same answer without the lane, with any resource ticked', () => {
-		const {lane, ...withoutLane} = answer.body;
-		for (const ticked of [[], ['970'], ['971'], ['970', '971'], ['-1']]) {
-			assert.deepEqual(tiles(answer.body, new Set(ticked)), tiles(withoutLane, new Set(ticked)), ticked.join());
+	test('the tile carries its court; one on a resource carries neither a court nor the lane', () => {
+		const [own, linked, unlinked] = tiles({[MONDAY]: answer}).map(event => event.extendedProps.source);
+		assert.deepEqual([unlinked.lane, unlinked.place_name], [true, 'Bane 2']);
+		for (const source of [own, linked]) {
+			assert.equal('lane' in source || 'place_name' in source, false);
+		}
+	});
+
+	test('a match on a court linked only to a hidden resource is no tile at all', () => {
+		assert.equal(tiles({[MONDAY]: answer}, [], true).some(event => event.id === 'bdb-4'), false);
+	});
+
+	test('a resource ticked: the lane\'s tile shows only when the lane is ticked too', () => {
+		assert.deepEqual(shown(tiles({[MONDAY]: answer}, ['970'])), [['bdb-2', [{id: 970, name: 'Hall A'}]]]);
+		assert.deepEqual(shown(tiles({[MONDAY]: answer}, ['970'], true)), [['bdb-2', [{id: 970, name: 'Hall A'}]], ['bdb-3', [LANE]]]);
+	});
+
+	test('the tiles on resources are those of the same answer without the lane, whatever is ticked', () => {
+		const onResources = events => events.filter(event => !event.extendedProps.source.lane);
+		for (const ticked of [[], ['970'], ['971'], ['970', '971']]) {
+			for (const laneSelected of [false, true]) {
+				const without = tiles({[MONDAY]: withoutLane}, ticked, laneSelected);
+				assert.deepEqual(onResources(tiles({[MONDAY]: answer}, ticked, laneSelected)), without, `${ticked} ${laneSelected}`);
+				assert.ok(without.length > 0);
+			}
+		}
+	});
+
+	test('a match that is on a resource in one week\'s answer and in the lane in another\'s is one tile, on the resource', () => {
+		const [row] = answer.weeks[MONDAY];
+		const inLane = {status: 'ok', weeks: {[NEXT_MONDAY]: []}, lane: {weeks: {[NEXT_MONDAY]: [{...row, resource_ids: []}]}}};
+		const onResource = {status: 'ok', weeks: {[MONDAY]: [row]}};
+		for (const answers of [{[MONDAY]: onResource, [NEXT_MONDAY]: inLane}, {[NEXT_MONDAY]: inLane, [MONDAY]: onResource}]) {
+			assert.deepEqual(shown(tiles(answers)), [[row.id, [{id: 971, name: 'Hall B'}]]]);
 		}
 	});
 });

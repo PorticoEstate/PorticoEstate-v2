@@ -1,6 +1,7 @@
 import { CanvasComponentRenderer, CanvasDrawContext, ComponentRenderResult } from "../types";
 import { drawRemainingCount, drawDebugOutline, DEBUG_CANVAS_DIMENSIONS, DEBUG_CANVAS_VISUAL } from "../utils";
 import { CIRCLE_RADIUS, CIRCLES_RIGHT_MARGIN, circleSpacing as circleSpacingFor } from "../resourceCircleMetrics";
+import { resourceColour } from "@/components/building-calendar/modules/colour-circle/resource-colour";
 
 /**
  * Resource circles component renderer implementation
@@ -240,7 +241,7 @@ function renderResourceCirclesInternal(
 
       ctx.beginPath();
       ctx.arc(circleX + circleRadius, circleY, circleRadius, 0, Math.PI * 2);
-      ctx.fillStyle = colours ? colours[resource.id % colours.length] : 'gray';
+      ctx.fillStyle = resourceColour(resource.id, colours);
       ctx.fill();
 
       // Move right for next circle with optimized spacing
@@ -269,7 +270,7 @@ function renderResourceCirclesInternal(
 
         ctx.beginPath();
         ctx.arc(circleX + circleRadius, circleY, circleRadius, 0, Math.PI * 2);
-        ctx.fillStyle = colours ? colours[resource.id % colours.length] : 'gray';
+        ctx.fillStyle = resourceColour(resource.id, colours);
         ctx.fill();
 
         if (DEBUG_CANVAS_DIMENSIONS) {

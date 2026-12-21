@@ -199,7 +199,6 @@ Bygg → velg bygget → **Rediger** → feltet **«Banedagbok bane-ID (venueUni
 - **Gyldig verdi:** et positivt heltall uten fortegn og uten innledende null, høyst 2147483647. `033848`, `+33848`, `3.5`, `0` og `abc` avvises med en feilmelding, og bygget lagres ikke.
 - **Banene i bygget** kobles til ressurser i en egen tabell, `bb_building_banedagbok_court`: én rad per bane og ressurs. Hver rad husker hvilken bane-ID den ble laget for, og gjelder bare så lenge bygget har den bane-ID-en. Endres bane-ID-en på bygget (i skjemaet, ved import eller i databasen), slutter de gamle koblingene å gjelde med en gang, uten at noe slettes; settes den gamle bane-ID-en tilbake, gjelder de igjen. En kobling til en ressurs som har fått egen bane-ID, eller som ikke lenger hører til bygget, gjelder heller ikke.
 - **Innbyggersidene** bruker bare koblingene som gjelder (`banedagbok_court_links` i `GET /bookingfrontend/buildings/{id}`).
-- **Kalenderen:** visningen av kampene på baner uten kobling kommer i en egen endring (GH 1583). Inntil da spør kalenderen etter kamper bare når minst én av ressursene har egen bane-ID.
 
 **Slik kobles banene:**
 
@@ -220,8 +219,16 @@ Bygg → velg bygget → **Rediger** → feltet **«Banedagbok bane-ID (venueUni
 | Koblet til en eller flere ressurser uten egen bane-ID | på dem |
 | Koblet både til synlige og til skjulte eller inaktive ressurser | bare på de synlige |
 | Koblet bare til skjulte eller inaktive ressurser | ingen steder |
-| Ikke koblet, eller koblet bare til ressurser med egen bane-ID | i feltet `lane` (2.5), ikke på noen ressurs |
+| Ikke koblet, eller koblet bare til ressurser med egen bane-ID | i kalenderen som «Bane (Banedagboka)» (feltet `lane`, 2.5), ikke på noen ressurs |
 | Ikke koblet, men en ressurs med samme bane-ID som bygget viser banen | på ressursen |
+
+**«Bane (Banedagboka)» i kalenderen.** Kampene på baner uten kobling får en egen avkrysningsboks under ressursene, så lenge ukene som vises, har slike kamper. Den virker som boksen til en ressurs:
+
+- Er ingenting krysset av, vises alt, også disse kampene.
+- Er noen ressurser krysset av, vises disse kampene bare når «Bane (Banedagboka)» også er krysset av. Er bare den krysset av, vises alt, som når ingenting er krysset av.
+- «Velg alle» gjelder bare ressursene.
+
+Boksen er ikke en ressurs: den endrer ikke hvilke ressurser en søknad gjelder, ledig tid eller hvilke tider som kan velges. Verktøytipset til kampen viser banen. Boksen finnes ikke i kalenderen til en organisasjon.
 
 Kamper på en ressurs sin egen bane-ID som ressursens banenavn siler bort, vises ingen steder, med mindre det er samme bane-ID som bygget sin.
 

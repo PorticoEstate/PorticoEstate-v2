@@ -56,6 +56,12 @@ export interface IExternalMatchesResponse {
 	lane?: { weeks: Record<string, IExternalMatchDTO[]> };
 }
 
+/** The matches of the weeks the calendar has asked for: those on a resource, and those in the lane. */
+export interface IBuildingExternalMatches {
+	resourceRows: IExternalMatchDTO[];
+	laneRows: IExternalMatchDTO[];
+}
+
 /** A match as the calendar renders it. */
 export interface IExternalMatch {
 	type: 'external_match';
@@ -68,7 +74,12 @@ export interface IExternalMatch {
 	home_team_full?: string;
 	away_team_full?: string;
 	tournament: string;
+	/** The resources that show it; for a match in the lane only the lane itself (BANEDAGBOKA_LANE_RESOURCE_ID). */
 	resources: { id: number; name: string }[];
+	/** Set on a match in the lane «Bane (Banedagboka)»: its court is not linked to any resource. */
+	lane?: true;
+	/** The court as the source names it, possibly empty. Set on a match in the lane only. */
+	place_name?: string;
 }
 
 /**

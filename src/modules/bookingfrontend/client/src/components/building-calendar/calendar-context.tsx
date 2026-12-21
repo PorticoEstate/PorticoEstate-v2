@@ -12,6 +12,9 @@ interface CalendarContextType {
 	tempEvents: Record<string, FCallTempEvent>;
 	setEnabledResources: (value: (((prevState: Set<string>) => Set<string>) | Set<string>)) => void
 	enabledResources: Set<string>
+	/** The checkbox of the lane «Bane (Banedagboka)». Never part of enabledResources (util/external-match-lane.ts). */
+	laneSelected: boolean;
+	setLaneSelected: (value: (((prevState: boolean) => boolean) | boolean)) => void;
 	setResourcesHidden: (value: boolean) => void
 	resourcesHidden: boolean
 	resourceHighlight: boolean;
@@ -66,6 +69,12 @@ export const useIsOrganization = () => {
 export const useEnabledResources = () => {
 	const {setEnabledResources, enabledResources} = useCalendarContext();
 	return {setEnabledResources, enabledResources};
+}
+
+/** Whether the lane «Bane (Banedagboka)» is ticked. It decides over the lane's match tiles, and nothing else. */
+export const useExternalMatchLane = () => {
+	const {laneSelected, setLaneSelected} = useCalendarContext();
+	return {laneSelected, setLaneSelected};
 }
 export const useCalendarContext = () => {
 	const context = useContext(CalendarContext);
@@ -202,6 +211,8 @@ const CalendarProvider: FC<PropsWithChildren<CalendarContextProps>> = (props) =>
 			tempEvents: tempEvents,
 			enabledResources: props.enabledResources,
 			setEnabledResources: props.setEnabledResources,
+			laneSelected: props.laneSelected,
+			setLaneSelected: props.setLaneSelected,
 			calendarViewMode: viewMode
 		}}>
 			{props.children}

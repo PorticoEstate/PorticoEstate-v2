@@ -29,6 +29,7 @@ import {useBookingUser, usePartialApplications, useServerSettings, useUpdatePart
 import {
 	useCurrentBuilding,
 	useEnabledResources,
+	useExternalMatchLane,
 	useIsOrganization,
 	useTempEvents
 } from "@/components/building-calendar/calendar-context";
@@ -41,6 +42,7 @@ import {isApplicationDeactivated} from "@/service/utils/deactivation-utils";
 import {closingAxisLabel, SLOT_LABEL_FORMAT} from "@/components/building-calendar/util/closing-axis-label";
 import {findSelectionOverlap} from "@/components/building-calendar/util/selection-overlap";
 import {FCallExternalMatchConverter, isExternalMatchEvent, isExternalMatchVisible} from "@/components/building-calendar/util/external-match-converter";
+import {widenForLane} from "@/components/building-calendar/util/external-match-lane";
 import EventContentExternalMatch from "@/components/building-calendar/modules/event/content/event-content-external-match";
 import type {IExternalMatch} from "@/service/external-matches/external-match.types";
 
@@ -95,6 +97,7 @@ const FullCalendarView: FC<FullCalendarViewProps> = (props) => {
 	const updateMutation = useUpdatePartialApplication();
 	const {tempEvents: storedTempEvents} = useTempEvents();
 	const {enabledResources} = useEnabledResources();
+	const {laneSelected} = useExternalMatchLane();
 	const buildingId = useCurrentBuilding()
 	const {data: building} = useBuilding(buildingId);
 	const {data: resources} = useBuildingResources(buildingId)
@@ -178,9 +181,10 @@ const FullCalendarView: FC<FullCalendarViewProps> = (props) => {
 	const businessHours = useMemo(() => generateBusinessHours(), [generateBusinessHours]);
 
 	const visibleExternalMatches = useMemo(
-		() => (externalMatches ?? []).filter(match => isExternalMatchVisible(match, enabledResources)),
-		[externalMatches, enabledResources]
+		() => (externalMatches ?? []).filter(match => isExternalMatchVisible(match, enabledResources, laneSelected)),
+		[externalMatches, enabledResources, laneSelected]
 	);
+	const visibleResourceMatches = useMemo(() => visibleExternalMatches.filter(match => !match.lane), [visibleExternalMatches]);
 
 	const eventConstraint = useMemo(() => ({
 		businessHours: businessHours,
@@ -189,6 +193,12 @@ const FullCalendarView: FC<FullCalendarViewProps> = (props) => {
 		// but also extends to midnight when appropriate
 		endTime: slotMaxTime
 	}), [businessHours, slotMinTime, slotMaxTime]);
+
+	// The grid is drawn far enough to show the matches in the lane. Only drawn: eventConstraint keeps the hours above.
+	const drawnSlots = useMemo(
+		() => widenForLane({min: slotMinTime, max: slotMaxTime}, visibleExternalMatches.filter(match => match.lane)),
+		[slotMinTime, slotMaxTime, visibleExternalMatches]
+	);
 
 
 	const calculateAbsoluteMinMaxTimes = useCallback(() => {
@@ -239,7 +249,7 @@ const FullCalendarView: FC<FullCalendarViewProps> = (props) => {
 			if (eventEndTime > maxTime) maxTime = eventEndTime;
 		});
 		// A late match widens the grid so it stays visible; one that ends after midnight keeps the day open to 24:00
-		visibleExternalMatches.forEach(match => {
+		visibleResourceMatches.forEach(match => {
 			const start = DateTime.fromISO(match.from_);
 			const end = DateTime.fromISO(match.to_);
 			const startTime = start.toFormat('HH:mm:ss');
@@ -271,7 +281,7 @@ const FullCalendarView: FC<FullCalendarViewProps> = (props) => {
 				? '24:00:00'          // Allow until midnight
 				: maxTime             // Otherwise respect the boundary
 		);
-	}, [seasons, events, visibleExternalMatches, isOrg, viewStart, viewEnd, enabledResources]);
+	}, [seasons, events, visibleResourceMatches, isOrg, viewStart, viewEnd, enabledResources]);
 
 	useEffect(() => {
 		calculateAbsoluteMinMaxTimes();
@@ -487,7 +497,7 @@ const FullCalendarView: FC<FullCalendarViewProps> = (props) => {
 
 		// Appended after the schedule events, which prioritizeEvents has already filtered: matches never go through it.
 		const externalMatchEvents = (externalMatches ?? [])
-			.map(match => FCallExternalMatchConverter(match, enabledResources))
+			.map(match => FCallExternalMatchConverter(match, enabledResources, laneSelected))
 			.filter((item): item is FCallExternalMatchEvent => item !== null);
 
 		const allEvents: FCallBaseEvent[] = [
@@ -498,7 +508,7 @@ const FullCalendarView: FC<FullCalendarViewProps> = (props) => {
 		];
 
 		setCalendarEvents(allEvents);
-	}, [events, externalMatches, enabledResources, renderBackgroundEvents, user]);
+	}, [events, externalMatches, enabledResources, laneSelected, renderBackgroundEvents, user]);
 
 	useEffect(() => {
 		if (isMobile) {
@@ -1010,14 +1020,14 @@ const FullCalendarView: FC<FullCalendarViewProps> = (props) => {
 	const calendarVisEvents = useMemo(() => [...calendarEvents, ...tempEventArr, currentTempEvent].filter(Boolean) as EventInput[], [calendarEvents, tempEventArr, currentTempEvent]);
 
 	// The closing time is labelled only in the time-grid views, the ones that have a time axis (#1537).
-	const closingLabel = viewMode.startsWith('timeGrid') ? closingAxisLabel(slotMaxTime, DateTime.local().locale) : null;
+	const closingLabel = viewMode.startsWith('timeGrid') ? closingAxisLabel(drawnSlots.max, DateTime.local().locale) : null;
 	const calendar = (
 		<FullCalendar
 			ref={calendarRef}
 			plugins={[interactionPlugin, dayGridPlugin, timeGridPlugin, listPlugin]}
 			initialView={viewMode}
-			slotMinTime={slotMinTime}
-			slotMaxTime={slotMaxTime}
+			slotMinTime={drawnSlots.min}
+			slotMaxTime={drawnSlots.max}
 			headerToolbar={false}
 			slotDuration={"00:30:00"}
 			themeSystem={'bootstrap'}

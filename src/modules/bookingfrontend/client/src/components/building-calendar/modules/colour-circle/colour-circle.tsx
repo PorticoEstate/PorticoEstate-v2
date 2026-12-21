@@ -1,5 +1,6 @@
 import React, {FC} from 'react';
 import {useColours} from "@/service/hooks/Colours";
+import {resourceColour} from "@/components/building-calendar/modules/colour-circle/resource-colour";
 import styles from './colour-circle.module.scss';
 
 interface ColourCircleProps {
@@ -9,7 +10,7 @@ interface ColourCircleProps {
 }
 const ColourCircle: FC<ColourCircleProps> = (props) => {
     const colours = useColours();
-    const colour = colours ? colours[props.resourceId % colours.length] : 'gray';
+    const colour = resourceColour(props.resourceId, colours);
     return (
         <span
             className={`${styles.resourceColorIndicator} ${typeof props.size === 'string' ? styles[props.size] : ''} ${props.className || ''}`}

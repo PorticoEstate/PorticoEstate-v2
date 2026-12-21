@@ -23,6 +23,12 @@ import { RedisService } from '../notification/redis.service';
 /** What a client is told when the partial applications cannot be read; the cause stays in the log. */
 const PARTIAL_APPLICATIONS_UNREADABLE = 'Could not read the partial applications';
 
+/** At most this many dropped unknown message types are logged per window, so a client cannot flood the log. */
+const UNKNOWN_TYPE_LOG_LIMIT = 10;
+const UNKNOWN_TYPE_LOG_WINDOW_MS = 60_000;
+/** The longest part of an unknown type that is written to the log. */
+const UNKNOWN_TYPE_LOG_MAX_LENGTH = 64;
+
 @WebSocketGateway({
   cors: { origin: '*' },
   namespace: '/',
@@ -39,6 +45,9 @@ export class PorticoGateway
   server!: Server;
 
   private connectionCount = 0;
+
+  private unknownTypeLogWindowStart = 0;
+  private unknownTypeLogCount = 0;
 
   constructor(
     private readonly sessionService: SessionService,
@@ -174,9 +183,36 @@ export class PorticoGateway
       case 'ping':
         return; // No-op: Socket.IO handles heartbeat natively
       default:
-        // Forward to all other clients (like PHP's notificationService.processMessage)
-        client.broadcast.emit('message', data);
+        return this.dropUnknownMessage(client, type);
     }
+  }
+
+  /**
+   * A message of a type with no handler above is dropped, never passed on: a
+   * client's message reaches other sockets only through a handler that decides
+   * which room it may go to. Only the type is logged, never the payload, cut
+   * short and rate-limited because any client can send any number of them.
+   */
+  private dropUnknownMessage(client: Socket, type: unknown) {
+    const now = Date.now();
+    if (now - this.unknownTypeLogWindowStart >= UNKNOWN_TYPE_LOG_WINDOW_MS) {
+      this.unknownTypeLogWindowStart = now;
+      this.unknownTypeLogCount = 0;
+    }
+    if (this.unknownTypeLogCount < UNKNOWN_TYPE_LOG_LIMIT) {
+      this.unknownTypeLogCount++;
+      const shownType = typeof type === 'string'
+        ? JSON.stringify(type.slice(0, UNKNOWN_TYPE_LOG_MAX_LENGTH))
+        : `(${typeof type})`;
+      this.logger.debug(`Dropped a message of unknown type ${shownType} from ${client.id}`);
+    }
+
+    client.emit('message', {
+      type: 'error',
+      message: 'Unknown message type',
+      code: 'UNKNOWN_MESSAGE_TYPE',
+      timestamp: new Date().toISOString(),
+    });
   }
 
   private handleSubscribe(client: Socket, data: any) {
@@ -233,13 +269,18 @@ export class PorticoGateway
     if (client.rooms.has(roomId)) {
       client.to(roomId).emit('message', data);
     } else {
-      client.emit('message', {
-        type: 'error',
-        message: 'Not authorized to send to this room',
-        code: 'ROOM_ACCESS_DENIED',
-        timestamp: new Date().toISOString(),
-      });
+      this.emitRoomAccessDenied(client);
     }
+  }
+
+  /** The answer to a socket that sends to a room it has not joined. */
+  private emitRoomAccessDenied(client: Socket) {
+    client.emit('message', {
+      type: 'error',
+      message: 'Not authorized to send to this room',
+      code: 'ROOM_ACCESS_DENIED',
+      timestamp: new Date().toISOString(),
+    });
   }
 
   private handleSessionMessage(client: Socket, data: any) {
@@ -256,7 +297,13 @@ export class PorticoGateway
     const { entityType, entityId } = data;
     if (!entityType || !entityId) return;
 
+    // The room handleSubscribe joins for this entity: as for room_message, only
+    // a socket that is in the room may send to the others in it.
     const roomId = this.roomService.entityRoomId(entityType, entityId);
+    if (!client.rooms.has(roomId)) {
+      this.emitRoomAccessDenied(client);
+      return;
+    }
     client.to(roomId).emit('message', data);
   }
 

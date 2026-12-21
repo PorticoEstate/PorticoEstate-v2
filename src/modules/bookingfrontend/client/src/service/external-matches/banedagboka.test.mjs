@@ -470,7 +470,7 @@ describe('createBanedagbokaClient against a stub upstream', () => {
 			assert.deepEqual(await client.getWeek(origin, 33848, '2026-11-30'), {state: 'unavailable'});
 		});
 
-		test('its age counts from the success, never from a stale serve, and it ends at 24 h', async () => {
+		test('its age counts from the success, never from a stale serve, and it ends at 1 h', async () => {
 			reset('ok');
 			const t0 = 1_000_000;
 			let clock = t0;
@@ -478,16 +478,29 @@ describe('createBanedagbokaClient against a stub upstream', () => {
 			const first = await client.getWeek(origin, 33848, '2026-11-30');
 
 			mode = '500';
-			for (let hour = 1; hour <= 23; hour++) {
-				clock = t0 + hour * 3_600_000;
+			for (let minute = 6; minute <= 54; minute += 6) {
+				clock = t0 + minute * 60_000;
 				const answer = await client.getWeek(origin, 33848, '2026-11-30');
-				assert.deepEqual(answer, {state: 'stale', matches: first.matches, ageMs: hour * 3_600_000}, `hour ${hour}`);
+				assert.deepEqual(answer, {state: 'stale', matches: first.matches, ageMs: minute * 60_000}, `minute ${minute}`);
 			}
 			clock = t0 + LAST_GOOD_MAX_AGE_MS - 1;
 			assert.equal((await client.getWeek(origin, 33848, '2026-11-30')).state, 'stale');
 			clock = t0 + LAST_GOOD_MAX_AGE_MS;
 			assert.deepEqual(await client.getWeek(origin, 33848, '2026-11-30'), {state: 'unavailable'});
 			assert.equal(client.cacheSize(), 0, 'the expired answer is dropped');
+		});
+
+		test('served 59 minutes after its fetch, not 61', async () => {
+			reset('ok');
+			const t0 = 1_000_000;
+			let clock = t0;
+			const client = createBanedagbokaClient({now: () => clock, log: quiet});
+			const first = await client.getWeek(origin, 33848, '2026-11-30');
+			mode = '500';
+			clock = t0 + 59 * 60_000;
+			assert.deepEqual(await client.getWeek(origin, 33848, '2026-11-30'), {state: 'stale', matches: first.matches, ageMs: 59 * 60_000});
+			clock = t0 + 61 * 60_000;
+			assert.deepEqual(await client.getWeek(origin, 33848, '2026-11-30'), {state: 'unavailable'});
 		});
 
 		test('it is bounded, and the oldest SUCCESS is evicted first', async () => {

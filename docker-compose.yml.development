@@ -14,10 +14,10 @@ x-common-variables: &common-variables
     REDIS_PORT: 6379
     # Banedagboka matches in the citizen calendar (part of GH issue 1583), as in docker-compose.yml.
     # Only the nextjs service reads them; every service that merges this block gets them.
-    # Empty means the built-in default. See doc/banedagboka-oppsett.md.
+    # Empty means the built-in default. For BANEDAGBOKA_SOURCE that is no source: nothing is fetched until it
+    # is nif, the only source (handball is turned off on purpose). See doc/banedagboka-oppsett.md.
     BANEDAGBOKA_SOURCE: ${BANEDAGBOKA_SOURCE:-}
     EXTERNAL_MATCHES_DISABLED: ${EXTERNAL_MATCHES_DISABLED:-}
-    NIF_CLIENT_ID: ${NIF_CLIENT_ID:-}
     NIF_CLIENT_SECRET: ${NIF_CLIENT_SECRET:-}
     NIF_SCOPE: ${NIF_SCOPE:-}
     NIF_DATA_BASE_URL: ${NIF_DATA_BASE_URL:-}

@@ -1,11 +1,12 @@
 /**
- * The logic of the `api/external-matches` route (part of GH issue 1583), apart from Next and the PHP API so
- * `node --test` can drive it: everything with a side effect comes in as a dependency, and the imports are
- * type-only.
+ * The logic of the `api/external-matches` routes (part of GH issue 1583), the matches and the courts, apart from
+ * Next and the PHP API so `node --test` can drive it: everything with a side effect comes in as a dependency, and
+ * the imports are type-only.
  */
 import type {BanedagbokaClient, BanedagbokaMatch, WeekResult} from './banedagboka';
 import type {
 	ExternalMatchesStatus,
+	IExternalMatchCourtsResponse,
 	IExternalMatchDTO,
 	IExternalMatchesResponse,
 } from './external-match.types';
@@ -56,7 +57,7 @@ export interface ExternalMatchesQuery {
 }
 
 export interface ExternalMatchesDeps {
-	/** The installation's kill switch: when on, nothing below is called. */
+	/** The kill switch is on or no source is selected (externalMatchesDisabled): nothing below is called. */
 	disabled: boolean;
 	/** The bounded query, or why it is refused (400). */
 	parseQuery: () => ExternalMatchesQuery | { error: string };
@@ -182,6 +183,48 @@ export async function answerExternalMatches(deps: ExternalMatchesDeps): Promise<
 			}));
 	});
 	return {httpStatus: 200, body};
+}
+
+export interface ExternalMatchCourtsDeps {
+	/** The kill switch is on or no source is selected (externalMatchesDisabled): nothing below is called. */
+	disabled: boolean;
+	/** The `resource_id` asked for, or null when it is not a positive integer (400). */
+	resourceId: number | null;
+	/** The venue the resource is linked to, as the PHP resource data gives it; rejects when it cannot be read. */
+	linkedVenue: (resourceId: number) => Promise<unknown>;
+	/** The upstream origin, or null when the test seam is misconfigured. */
+	upstreamOrigin: () => string | null;
+	client: Pick<BanedagbokaClient, 'knownCourts'>;
+}
+
+export interface ExternalMatchCourtsAnswer {
+	httpStatus: 200 | 400;
+	body: IExternalMatchCourtsResponse | { error: string };
+}
+
+/**
+ * The court names held in memory for the venue a resource is linked to, for the admin's court hint. Never calls
+ * the upstream. An unreadable resource is not logged: the route is anonymous, and an unknown id is not a fault of
+ * ours.
+ */
+export async function answerExternalMatchCourts(deps: ExternalMatchCourtsDeps): Promise<ExternalMatchCourtsAnswer> {
+	if (deps.disabled) {
+		return {httpStatus: 200, body: {status: 'disabled', courts: []}};
+	}
+	if (deps.resourceId === null) {
+		return {httpStatus: 400, body: {error: 'resource_id must be a positive integer'}};
+	}
+	let venueId: unknown;
+	try {
+		venueId = await deps.linkedVenue(deps.resourceId);
+	} catch {
+		return {httpStatus: 200, body: {status: 'unavailable', courts: []}};
+	}
+	if (typeof venueId !== 'number' || !Number.isSafeInteger(venueId) || venueId <= 0) {
+		return {httpStatus: 200, body: {status: 'unlinked', courts: []}};
+	}
+	const origin = deps.upstreamOrigin();
+	return {httpStatus: 200, body: {status: 'ok', courts: origin === null ? [] : distinctCourts(deps.client.knownCourts(origin, venueId))}};
 }
 
 /**

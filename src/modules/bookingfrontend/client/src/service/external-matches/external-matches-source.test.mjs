@@ -2,27 +2,112 @@
 // Run: yarn test:unit  (node --test; Node >= 22.18 strips the TypeScript types itself)
 import {test, describe} from 'node:test';
 import assert from 'node:assert/strict';
-import {selectBanedagbokaSource, unavailableClient} from './external-matches-source.ts';
-import {answerExternalMatches} from './external-matches-handler.ts';
+import {externalMatchesDisabled, noSourceLogLine, selectBanedagbokaSource, unavailableClient} from './external-matches-source.ts';
+import {answerExternalMatchCourts, answerExternalMatches} from './external-matches-handler.ts';
 import {createNifVenueMatchesClient, resolveNifConfig} from './nif-venue-matches.ts';
 
-describe('selectBanedagbokaSource', () => {
-	test('the default is handball: unset or empty', () => {
-		assert.equal(selectBanedagbokaSource(undefined), 'handball');
-		assert.equal(selectBanedagbokaSource(''), 'handball');
-		assert.equal(selectBanedagbokaSource('   '), 'handball');
-	});
-	test('handball and nif, ignoring case and surrounding space', () => {
-		assert.equal(selectBanedagbokaSource('handball'), 'handball');
-		assert.equal(selectBanedagbokaSource(' Handball '), 'handball');
-		assert.equal(selectBanedagbokaSource('nif'), 'nif');
-		assert.equal(selectBanedagbokaSource('NIF\n'), 'nif');
-	});
-	test('anything else selects no source, never handball', () => {
-		for (const value of ['ajaxdata', 'handball.no', 'nif,handball', 'n if', '0', 'true']) {
-			assert.equal(selectBanedagbokaSource(value), null, value);
+/** BANEDAGBOKA_SOURCE values: only `nif`, in any case and with surrounding space, selects a source. */
+const NO_SOURCE = [undefined, '', '  ', 'handball', 'HANDBALL', ' Handball\n', 'garbage', 'ajaxdata', 'handball.no', 'nif,handball', 'n if', 'nifx', '0', 'true'];
+const NIF = ['nif', 'NIF', ' Nif ', 'NIF\n'];
+
+describe('selectBanedagbokaSource: nif is the only source', () => {
+	test('nif, ignoring case and surrounding space', () => {
+		for (const value of NIF) {
+			assert.equal(selectBanedagbokaSource(value), 'nif', JSON.stringify(value));
 		}
 	});
+	test('unset, empty, handball and anything else select no source: never handball', () => {
+		for (const value of NO_SOURCE) {
+			assert.equal(selectBanedagbokaSource(value), null, JSON.stringify(value));
+		}
+	});
+});
+
+describe('noSourceLogLine', () => {
+	test('unset or empty: an info line, nothing chosen', () => {
+		for (const value of [undefined, '', '  ']) {
+			const {level, line} = noSourceLogLine(value);
+			assert.equal(level, 'info', JSON.stringify(value));
+			assert.match(line, /^\[external-matches\] BANEDAGBOKA_SOURCE is not set: no source, nothing is fetched/);
+		}
+	});
+	test('handball: a warning that it is turned off on purpose, pointing to the note', () => {
+		for (const value of ['handball', 'HANDBALL', ' Handball\n']) {
+			const {level, line} = noSourceLogLine(value);
+			assert.equal(level, 'warn', JSON.stringify(value));
+			assert.match(line, /^\[external-matches\] BANEDAGBOKA_SOURCE=handball is turned off on purpose \(handball\.no is not covered by a data agreement\): nothing is fetched/);
+			assert.match(line, /external-matches-source\.ts and doc\/banedagboka-oppsett\.md$/);
+		}
+	});
+	test('anything else: a warning that never repeats the value', () => {
+		for (const value of ['garbage', 'n if', 'secret-looking-value-123']) {
+			const {level, line} = noSourceLogLine(value);
+			assert.equal(level, 'warn');
+			assert.equal(line, '[external-matches] BANEDAGBOKA_SOURCE is not nif, the only source: nothing is fetched');
+			assert.ok(!line.includes(value.trim()), value);
+		}
+	});
+});
+
+describe('externalMatchesDisabled: both routes\' decision', () => {
+	test('disabled unless the kill switch is off and nif is selected', () => {
+		for (const killSwitch of [undefined, '', '0', 'true', '1']) {
+			for (const value of [...NO_SOURCE, ...NIF]) {
+				const expected = killSwitch === '1' || !NIF.includes(value);
+				assert.equal(externalMatchesDisabled(killSwitch, selectBanedagbokaSource(value)), expected, `${killSwitch} ${JSON.stringify(value)}`);
+			}
+		}
+	});
+});
+
+/** A client that counts every call, as the route would hand it over for nif. */
+function countingClient() {
+	const calls = {getWeek: 0, knownCourts: 0};
+	return {
+		calls,
+		client: {
+			getWeek: async () => (calls.getWeek++, {state: 'ok', matches: []}),
+			knownCourts: () => (calls.knownCourts++, ['Bane 1']),
+		},
+	};
+}
+
+describe('both routes for each BANEDAGBOKA_SOURCE, as route.ts and courts/route.ts compose them', () => {
+	for (const value of [...NO_SOURCE, ...NIF]) {
+		const selected = selectBanedagbokaSource(value) !== null;
+		test(`${JSON.stringify(value)}: ${selected ? 'the client is asked' : 'disabled, and nothing is asked'}`, async () => {
+			const disabled = externalMatchesDisabled(undefined, selectBanedagbokaSource(value));
+			const {calls, client} = countingClient();
+			let reads = 0;
+
+			const matches = await answerExternalMatches({
+				disabled,
+				parseQuery: () => ({buildingId: 10, weeks: ['2030-01-07']}),
+				linkedVenues: async () => (reads++, new Map([[33848, [{id: 638, court: null}]]])),
+				upstreamOrigin: () => 'http://stub.invalid',
+				client,
+				warn: () => {},
+				courtFilterStates: new Map(),
+			});
+			const courts = await answerExternalMatchCourts({
+				disabled,
+				resourceId: 638,
+				linkedVenue: async () => (reads++, 33848),
+				upstreamOrigin: () => 'http://stub.invalid',
+				client,
+			});
+
+			if (selected) {
+				assert.deepEqual(matches, {httpStatus: 200, body: {status: 'ok', weeks: {'2030-01-07': []}}});
+				assert.deepEqual(courts, {httpStatus: 200, body: {status: 'ok', courts: ['Bane 1']}});
+				assert.deepEqual({...calls, reads}, {getWeek: 1, knownCourts: 1, reads: 2});
+			} else {
+				assert.deepEqual(matches, {httpStatus: 200, body: {status: 'disabled', weeks: {}}});
+				assert.deepEqual(courts, {httpStatus: 200, body: {status: 'disabled', courts: []}});
+				assert.deepEqual({...calls, reads}, {getWeek: 0, knownCourts: 0, reads: 0});
+			}
+		});
+	}
 });
 
 const deps = (client, overrides = {}) => ({
@@ -36,7 +121,7 @@ const deps = (client, overrides = {}) => ({
 	...overrides,
 });
 
-describe('a source that cannot run, through the route handler', () => {
+describe('nif that cannot run, through the route handler: unavailable, not disabled', () => {
 	test('every linked venue is unavailable, with empty weeks and no per-request warning', async () => {
 		assert.deepEqual(await answerExternalMatches(deps(unavailableClient)), {
 			httpStatus: 200,

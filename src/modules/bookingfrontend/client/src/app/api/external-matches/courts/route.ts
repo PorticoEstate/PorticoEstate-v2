@@ -7,42 +7,30 @@
  *
  * - Read-only and anonymous: court names are public, and the answer carries nothing else (not even the venue id).
  * - Never calls the upstream: the names come from what the citizen calendar has already fetched, through the same
- *   client (fresh, or the last good answer up to 24 h old). Nothing held yet answers `ok` with no names.
+ *   client (fresh, or the last good answer up to 1 h old, or as old as NIF_CACHE_TTL_S when that is longer).
+ *   Nothing held answers `ok` with no names.
+ * - `disabled`, as in the calendar's route, when the kill switch EXTERNAL_MATCHES_DISABLED=1 is on or
+ *   BANEDAGBOKA_SOURCE selects no source (external-matches-source.ts): nothing is read.
  * - The venue is resolved from the PHP resource data by the resource id, as the calendar resolves it; the client
- *   never sends a venue or a court.
+ *   never sends a venue or a court. The logic is in external-matches-handler.ts (answerExternalMatchCourts).
  */
 import {NextRequest, NextResponse} from 'next/server';
 import {fetchSSRResource} from '@/service/api/building-ssr';
-import type {IExternalMatchCourtsResponse} from '@/service/external-matches/external-match.types';
-import {distinctCourts} from '@/service/external-matches/external-matches-handler';
+import {answerExternalMatchCourts} from '@/service/external-matches/external-matches-handler';
+import {externalMatchesDisabled} from '@/service/external-matches/external-matches-source';
 import {parsePositiveInt4} from '@/service/external-matches/request-bounds';
 import {externalMatchesUpstream} from '@/service/external-matches/route-upstream';
 
 export const dynamic = 'force-dynamic';
 
-function answer(body: IExternalMatchCourtsResponse | { error: string }, status: 200 | 400 = 200) {
-	return NextResponse.json(body, {status, headers: {'Cache-Control': 'no-store'}});
-}
-
 export async function GET(request: NextRequest) {
-	if (process.env.EXTERNAL_MATCHES_DISABLED === '1') {
-		return answer({status: 'disabled', courts: []});
-	}
-	const resourceId = parsePositiveInt4(request.nextUrl.searchParams.get('resource_id'));
-	if (resourceId === null) {
-		return answer({error: 'resource_id must be a positive integer'}, 400);
-	}
-	let venueId: unknown;
-	try {
-		venueId = (await fetchSSRResource(resourceId)).banedagbok_venue_unit_id;
-	} catch {
-		// Not logged: the route is anonymous, and an unknown id is not a fault of ours.
-		return answer({status: 'unavailable', courts: []});
-	}
-	if (typeof venueId !== 'number' || !Number.isSafeInteger(venueId) || venueId <= 0) {
-		return answer({status: 'unlinked', courts: []});
-	}
 	const upstream = externalMatchesUpstream();
-	const origin = upstream.origin();
-	return answer({status: 'ok', courts: origin === null ? [] : distinctCourts(upstream.client.knownCourts(origin, venueId))});
+	const {httpStatus, body} = await answerExternalMatchCourts({
+		disabled: externalMatchesDisabled(process.env.EXTERNAL_MATCHES_DISABLED, upstream.source),
+		resourceId: parsePositiveInt4(request.nextUrl.searchParams.get('resource_id')),
+		linkedVenue: async resourceId => (await fetchSSRResource(resourceId)).banedagbok_venue_unit_id,
+		upstreamOrigin: upstream.origin,
+		client: upstream.client,
+	});
+	return NextResponse.json(body, {status: httpStatus, headers: {'Cache-Control': 'no-store'}});
 }

@@ -93,3 +93,27 @@ export function widenForLane(range: SlotRange, matches: IExternalMatch[], start:
 		return {min: from < min ? from : min, max: to > max ? to : max};
 	}, range);
 }
+
+export interface TimeSpan {
+	start: Date;
+	end: Date;
+}
+
+/**
+ * The hours that are drawn only for the lane's matches, on every one of `days`: what `drawn` has outside `range`. They
+ * cannot be selected, so they are to look closed. The parts that `closed` covers do so already, and are left out.
+ */
+export function hoursDrawnForLane(range: SlotRange, drawn: SlotRange, days: DateTime[], closed: TimeSpan[]): TimeSpan[] {
+	const stretches = [[drawn.min, range.min], [range.max, drawn.max]].filter(([from, to]) => from < to);
+	const at = (day: DateTime, time: string) => {
+		const [hour, minute] = time.split(':').map(Number);
+		return day.set({hour, minute}).toJSDate();
+	};
+	return days.flatMap(day => stretches.flatMap(([from, to]) => closed.reduce<TimeSpan[]>(
+		(open, {start, end}) => open.flatMap(span => [
+			{start: span.start, end: span.end < start ? span.end : start},
+			{start: span.start > end ? span.start : end, end: span.end},
+		]).filter(span => span.start < span.end),
+		[{start: at(day, from), end: at(day, to)}]
+	)));
+}

@@ -229,7 +229,7 @@ Bygg → velg bygget → **Rediger** → feltet **«Banedagbok bane-ID (venueUni
 - Er noen ressurser krysset av, vises disse kampene bare når «Bane (Banedagboka)» også er krysset av. Er bare den krysset av, vises alt, som når ingenting er krysset av.
 - «Velg alle» gjelder bare ressursene.
 
-Boksen er ikke en ressurs: den endrer ikke hvilke ressurser en søknad gjelder, ledig tid eller hvilke tider som kan velges. Verktøytipset til kampen viser banen. Boksen finnes ikke i kalenderen til en organisasjon.
+Boksen er ikke en ressurs: den endrer ikke hvilke ressurser en søknad gjelder, ledig tid eller hvilke tider som kan velges. Er en slik kamp utenom tidene som kan velges, vises timene som kommer med for kampens skyld, som stengt. Verktøytipset til kampen viser banen. Boksen finnes ikke i kalenderen til en organisasjon.
 
 Kamper på en ressurs sin egen bane-ID som ressursens banenavn siler bort, vises ingen steder, med mindre det er samme bane-ID som bygget sin.
 

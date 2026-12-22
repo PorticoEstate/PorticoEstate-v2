@@ -20,7 +20,9 @@
  * Replaced: phpgw::import_class, CreateObject (booking.errorstack only), Db2 and Settings (constructors make them; the
  * paths run here use neither), lang(), _debug_array() (the import's dry run prints its SQL with it: captured), and
  * the copy tool's target connection (a PDO adapter with the four methods copy_data calls; the SQL values are
- * formatted by the real Db::validate_insert).
+ * formatted by the real Db::validate_insert). For G also what is around uibuilding::edit(): its parent class (the
+ * rendered data and the redirect are captured), the authorisation of bobuilding (bbv_bo: may the user write the venue
+ * or not), the config, the installed languages, the jQuery widgets and the cache invalidation.
  *
  * BUILDING_ROOT = the tree under test (default: this one). Point it at an export of the base commit for the base arm.
  * The migrations always come from this tree.
@@ -41,6 +43,13 @@
  *      resource that left the building (ignored), to a hidden resource (shown: Q3 needs it); per building.
  *   V  a venue change makes the old links inert by construction, through the form, the import and SQL: 0 effective
  *      links after each, the rows are kept (stale), and the same rows apply again when the venue is changed back.
+ *   G  the edit form's own save: booking_uibuilding::edit() from the tree under test, posted as the court table posts it
+ *      (through the real Sanitizer), with the keys the form itself was rendered with. Links to an earlier venue are
+ *      deleted when marked, also for a building without a venue, a resource that has left the building or has its own
+ *      venue, and a court with «(», «;», «"» or «--»; nothing else changes. Refused as a whole, every row and the building
+ *      unchanged: a link to the venue the building has, to the one it gets by the save, to the one somebody else has given it
+ *      while the form was open (committed or under way), a link of another building, and one that is gone. Not read without write permission or
+ *      without the marker. Changing the venue there and back without marking anything restores the links.
  *   I  the property import: I1 a file without the column leaves it untouched; I2 an empty or #N/A cell stores NULL;
  *      I3 a 0 aborts the whole file; I4 033848 is refused and aborts the file; I5 -1, abc, +33848, 2147483648 abort.
  *      Each has a positive control: the same import writes the column when it is valid.
@@ -75,6 +84,38 @@ namespace App\modules\phpgwapi\services
 		{
 			return [];
 		}
+
+		public function update($name, $value): void
+		{
+		}
+	}
+
+	/** Stand-in: the edit form lists the installed languages. */
+	final class Translation
+	{
+		public static function getInstance(): self
+		{
+			return new self();
+		}
+
+		public function get_installed_langs(): array
+		{
+			return [];
+		}
+	}
+}
+
+namespace App\modules\bookingfrontend\services
+{
+	/** Stand-in: the real one calls the Next server and Redis. */
+	final class CacheService
+	{
+		public static array $invalidated = [];
+
+		public function invalidateBuilding(int $id): void
+		{
+			self::$invalidated[] = $id;
+		}
 	}
 }
 
@@ -103,7 +144,142 @@ namespace
 			require_once phpgw::$root . '/src/modules/booking/inc/class.errorstack.inc.php';
 			return new booking_errorstack($args[0] ?? []);
 		}
+		if ($class === 'booking.bobuilding')
+		{
+			return new bbv_bo();
+		}
+		if ($class === 'phpgwapi.config')
+		{
+			return new class {
+				public array $config_data = ['extra_schedule' => 'no'];
+
+				public function read(): void
+				{
+				}
+			};
+		}
+		if ($class === 'booking.bobooking' || $class === 'booking.boactivity')
+		{
+			return new class {
+				public function get_top_level(): array
+				{
+					return [];
+				}
+			};
+		}
 		throw new RuntimeException("CreateObject($class) is not stubbed");
+	}
+
+	/** What bobuilding does for the edit form, on the real booking_sobuilding, for a user who may or may not write the venue. */
+	final class bbv_bo
+	{
+		public static bool $mayWriteVenue = true;
+		private booking_sobuilding $so;
+
+		public function __construct()
+		{
+			$this->so = new booking_sobuilding();
+		}
+
+		public function read_single($id): array
+		{
+			return $this->so->read_single($id) + ['permission' => ['write' => ['name' => true] + (self::$mayWriteVenue ? ['banedagbok_venue_unit_id' => true] : [])]];
+		}
+
+		public function validate(&$entity): array
+		{
+			return $this->so->validate($entity);
+		}
+
+		/** As bocommon_authorized::update: a column the user may not write is stored as it is in the database. */
+		public function update($entity): array
+		{
+			$allowed = array_intersect_key($entity, array_flip($this->so->get_columns()));
+			if (!self::$mayWriteVenue)
+			{
+				$allowed['banedagbok_venue_unit_id'] = $this->so->read_single($entity['id'])['banedagbok_venue_unit_id'];
+			}
+			return $this->so->update($allowed);
+		}
+
+		public function get_cadastral_reference($id)
+		{
+			return $this->so->get_cadastral_reference($id);
+		}
+
+		public function save_cadastral_reference($id, $reference)
+		{
+			return $this->so->save_cadastral_reference($id, $reference);
+		}
+	}
+
+	/** Thrown where the application would send the redirect that ends a saved form. */
+	final class bbv_redirect extends RuntimeException
+	{
+	}
+
+	/** Stand-in for the parent of booking_uibuilding. */
+	class booking_uicommon
+	{
+		public static array $rendered = [];
+
+		public function __construct()
+		{
+		}
+
+		public static function set_active_menu($menu): void
+		{
+		}
+
+		public static function link($data): string
+		{
+			return '';
+		}
+
+		public static function add_javascript(...$args): void
+		{
+		}
+
+		public static function rich_text_editor($fields): void
+		{
+		}
+
+		public function flash_form_errors($errors): void
+		{
+			self::$rendered['errors'] = $errors;
+		}
+
+		public static function redirect($data): void
+		{
+			throw new bbv_redirect($data['menuaction']);
+		}
+
+		public static function render_template_xsl($template, $data): void
+		{
+			self::$rendered += $data;
+		}
+	}
+
+	final class phpgwapi_jquery
+	{
+		public static function __callStatic($name, $args): string
+		{
+			return '';
+		}
+	}
+
+	/** booking's extract_values() for a list of name => type, without its options. */
+	function extract_values($array, $keys)
+	{
+		$result = [];
+		foreach ($keys as $key => $type)
+		{
+			if (isset($array[$key]))
+			{
+				$result[$key] = Sanitizer::clean_value($array[$key], $type);
+			}
+		}
+		return $result;
 	}
 
 	function lang($key)
@@ -223,7 +399,8 @@ namespace
 	{
 		// Foreign keys to tables that are not cloned are refused by psql and skipped; the tables and CHECKs are made.
 		$tables = '-t bb_building -t seq_bb_building -t bb_resource -t seq_bb_resource -t bb_building_resource'
-			. ' -t bb_activity -t seq_bb_activity -t fm_locations -t seq_fm_locations -t fm_location1';
+			. ' -t bb_activity -t seq_bb_activity -t fm_locations -t seq_fm_locations -t fm_location1'
+			. ' -t bb_building_cadastral_reference -t seq_bb_building_cadastral_reference';
 		$out = '';
 		foreach ([$scratch, $target] as $db)
 		{
@@ -242,10 +419,11 @@ namespace
 			// The copy tool's table definition (SchemaProcPgsql::_GetColumns) opens its own connection from this config.
 			$db->set_config(['db_type' => 'postgres', 'db_host' => $host, 'db_port' => $port, 'db_name' => $scratch, 'db_user' => $user, 'db_pass' => $pass]);
 			$peer = new PDO($dsnFor($scratch), $user, $pass, $opts);
+			$peer->exec("SET lock_timeout = '5s'"); // a transaction the code under test leaves open is an error, not a hang
 			$targetPdo = new PDO($dsnFor($target), $user, $pass, $opts);
 			bbv_migrate($here, $db, $targetPdo);
 			echo "Tree under test: $root\n";
-			$exit = bbv_run($root, $peer, $targetPdo);
+			$exit = bbv_run($root, $peer, $targetPdo, $dsnFor($scratch), $user, $pass);
 			echo "(legacy warnings and notices counted, not shown: $suppressed)\n";
 		}
 	}
@@ -290,7 +468,7 @@ namespace
 		$targetPdo->exec('ALTER TABLE bb_building ADD COLUMN IF NOT EXISTS banedagbok_venue_unit_id integer');
 	}
 
-	function bbv_run(string $root, PDO $peer, PDO $targetPdo): int
+	function bbv_run(string $root, PDO $peer, PDO $targetPdo, string $dsn, string $dbUser, string $dbPass): int
 	{
 		require_once "$root/src/modules/booking/inc/class.sobuilding.inc.php";
 		$so = new booking_sobuilding();
@@ -549,6 +727,181 @@ namespace
 			$peer->exec("UPDATE bb_building SET banedagbok_venue_unit_id = 55555 WHERE id = $x");
 			$check('V6', 'after a venue change by SQL: 0 effective links', $effective($x) === [], json_encode($effective($x)));
 			$peer->exec("UPDATE bb_building SET banedagbok_venue_unit_id = 33848 WHERE id = $x");
+		}
+
+		// ---- G: the edit form's own save
+		if ($hasRepo)
+		{
+			require_once "$root/src/helpers/Sanitizer.php";
+			require_once "$root/src/modules/booking/inc/class.uibuilding.inc.php";
+			$_SERVER['REQUEST_METHOD'] = 'GET';
+			/** Opens the form (a GET), or posts $post to it; what was rendered, or the redirect of a saved form. */
+			$request = static function (int $id, ?array $post = null): array {
+				$_SERVER['REQUEST_METHOD'] = $post === null ? 'GET' : 'POST';
+				$_POST = $post ?? [];
+				$_REQUEST = $_POST + ['id' => (string)$id];
+				booking_uicommon::$rendered = [];
+				try
+				{
+					(new booking_uibuilding())->edit();
+					return booking_uicommon::$rendered + ['saved' => false];
+				}
+				catch (bbv_redirect $e)
+				{
+					return ['saved' => true, 'errors' => []];
+				}
+			};
+			/** What the browser posts for a form as rendered: the venue field and the court table; $marks are «venue|resource|court». */
+			$fill = static function (array $form, array $marks = [], array $post = []): array {
+				$table = $form['banedagbok_courts'];
+				$fields = ['name' => $form['building']['name'], 'banedagbok_venue_unit_id' => (string)$form['building']['banedagbok_venue_unit_id']];
+				if ($table['may_write'] && ($table['venue_unit_id'] !== '' || $table['stale']))
+				{
+					$fields += ['banedagbok_court_links_posted' => '1', 'banedagbok_court_links_venue' => $table['venue_unit_id']];
+					foreach ($table['courts'] as $n => $court)
+					{
+						$fields['banedagbok_court_links'][$n + 1] = ['court' => $court['court'], 'resource_ids' => array_map('strval', array_column(array_filter($court['options'], static fn($o) => $o['selected']), 'id'))];
+					}
+				}
+				return array_merge($fields, $marks ? ['banedagbok_court_links_delete' => $marks] : [], $post);
+			};
+			$staleLinks = static fn(array $form): array => array_merge(...array_column($form['banedagbok_courts']['stale'] ?? [], 'links') ?: [[]]);
+			$staleKeys = static fn(array $form): array => array_column($staleLinks($form), 'key');
+			$ticked = static fn(array $form): array => array_column(array_filter($staleLinks($form), static fn(array $l): bool => $l['marked'] === 1), 'key');
+			$tableRows = static fn(): array => $peer->query('SELECT row_to_json(l)::text FROM bb_building_banedagbok_court l ORDER BY 1')->fetchAll(PDO::FETCH_COLUMN);
+
+			$g = $newBuilding('venue harness G', 33848);
+			$gy = $newBuilding('venue harness GY', 44444);
+			$g1 = $newResource('G r1', [$g]);
+			$gOwn = $newResource('G r2 own venue', [$g], 40000);
+			$gGone = $newResource('G r3 left', []);
+			$gy1 = $newResource('GY r1', [$gy]);
+			$odd = 'Hall (Mini) & B; «C» "D"';
+			$fixture = static function (?int $venueId = 33848) use ($peer, $g, $gy, $g1, $gOwn, $gGone, $gy1, $odd): void {
+				$peer->exec("DELETE FROM bb_building_banedagbok_court WHERE building_id IN ($g, $gy)");
+				$peer->exec("UPDATE bb_building SET name = 'venue harness G', calendar_text = '', banedagbok_venue_unit_id = " . ($venueId ?? 'NULL') . " WHERE id = $g");
+				$st = $peer->prepare('INSERT INTO bb_building_banedagbok_court VALUES (?, ?, ?, ?)');
+				foreach ([[$g, 33848, 'Bane 1', $g1], [$g, 11111, 'Gammel bane', $g1], [$g, 11111, $odd, $g1], [$g, 11111, 'Bane -- 1', $g1],
+					[$g, 11111, 'Egen', $gOwn], [$g, 11111, 'Borte', $gGone], [$g, 22222, 'Gammel bane', $g1], [$gy, 11111, 'Nabo', $gy1], [$gy, 44444, 'Bane 1', $gy1]] as $link)
+				{
+					$st->execute($link);
+				}
+			};
+			$fixture();
+			$request($g, $fill($request($g))); // the first save turns the building's NULL texts into '' (F0)
+
+			$form = $request($g);
+			$check('G0', 'the form lists the six links to an earlier venue, each with a key, and no other link',
+				count($staleKeys($form)) === 6 && array_diff($staleKeys($form), ["11111|$g1|Gammel bane", "11111|$g1|$odd", "11111|$g1|Bane -- 1", "11111|$gOwn|Egen", "11111|$gGone|Borte", "22222|$g1|Gammel bane"]) === [], json_encode($staleKeys($form)));
+
+			/** Posts the form with $marks and holds the result to: these links gone, nothing else in the link table or the building changed. */
+			$deletes = static function (string $arm, string $what, array $marks, ?int $venueId = 33848) use ($fixture, $request, $fill, $tableRows, $snap, $changed, $check, $g): void {
+				$fixture($venueId);
+				$before = [$tableRows(), $snap($g)];
+				$result = $request($g, $fill($request($g), $marks));
+				$gone = array_map(static fn(string $r): string => (static fn(array $l): string => $l['venue_unit_id'] . '|' . $l['resource_id'] . '|' . $l['court_name'])(json_decode($r, true)), array_diff($before[0], $tableRows()));
+				$check($arm, $what, $result['saved'] && array_diff($marks, $gone) === [] && count($gone) === count($marks) && array_diff($tableRows(), $before[0]) === [],
+					json_encode([$result['errors'], 'gone' => array_values($gone)], JSON_UNESCAPED_UNICODE));
+				$check("$arm.r", 'the building row is unchanged', $changed($before[1], $snap($g)) === [], implode(',', $changed($before[1], $snap($g))));
+			};
+			$deletes('G1', 'one marked link is deleted; the current links and the other old ones stay', ["11111|$g1|Gammel bane"]);
+			$deletes('G2', 'courts with «(», «;», «"» and «--» are deleted', ["11111|$g1|$odd", "11111|$g1|Bane -- 1"]);
+			$deletes('G3', 'links to a resource with its own venue and to one that has left the building are deleted', ["11111|$gOwn|Egen", "11111|$gGone|Borte"]);
+			$deletes('G4', 'a building without a venue: every link is old, and the marked ones are deleted', ["11111|$g1|Gammel bane", "33848|$g1|Bane 1"], null);
+
+			// In the save that empties the venue: a link to an earlier venue goes, the emptied venue's own links are kept.
+			$fixture();
+			$result = $request($g, $fill($request($g), ["11111|$g1|Gammel bane"], ['banedagbok_venue_unit_id' => '']));
+			$check('G5', 'marked in the save that empties the venue: deleted, and the links to the emptied venue are kept',
+				$result['saved'] && $venue($g) === null && in_array("33848|Bane 1|$g1", $rows($g), true) && !in_array("11111|Gammel bane|$g1", $rows($g), true), implode(' ; ', $rows($g)));
+
+			/** Posts $post and holds the result to: refused with the error at the table, every link and the building unchanged. */
+			$refuses = static function (string $arm, string $what, callable $post, ?callable $meanwhile = null) use ($fixture, $request, $fill, $tableRows, $snap, $changed, $check, $g): array {
+				$fixture();
+				$post = $post($request($g));
+				if ($meanwhile)
+				{
+					$meanwhile();
+				}
+				$before = [$tableRows(), $snap($g)];
+				$result = $request($g, $post + ['calendar_text' => 'not saved']);
+				$diff = $changed($before[1], $snap($g));
+				$check($arm, $what, !$result['saved'] && ($result['errors']['banedagbok_court_links'] ?? '') === 'banedagbok_building_court_links_delete_refused'
+					&& $tableRows() === $before[0] && $diff === [], json_encode([$result['saved'], $result['errors'], 'links same' => $tableRows() === $before[0], 'building' => $diff], JSON_UNESCAPED_UNICODE));
+				$check("$arm.t", 'no transaction is left open', !Db::getInstance()->get_transaction());
+				return $result;
+			};
+			$good = "22222|$g1|Gammel bane";
+			$refuses('G6', 'refused: a link to the venue the building has (forged), and the good mark with it is not carried out either', static fn(array $f): array => $fill($f, [$good, "33848|$g1|Bane 1"]));
+			$result = $refuses('G7', 'refused: the save changes the venue to the one the marked link was made for',
+				static fn(array $f): array => $fill($f, [$good, "11111|$g1|$odd"], ['banedagbok_venue_unit_id' => '11111']));
+			$check('G7.m', 'the refused form is shown with the same links ticked, and only those', !$result['saved'] && array_diff([$good, "11111|$g1|$odd"], $ticked($result)) === [] && count($ticked($result)) === 2, json_encode($ticked($result), JSON_UNESCAPED_UNICODE));
+			$refuses('G8', 'refused: somebody else has given the building that venue while the form was open', static fn(array $f): array => $fill($f, ["11111|$g1|Gammel bane"]),
+				static fn() => $peer->exec("UPDATE bb_building SET banedagbok_venue_unit_id = 11111 WHERE id = $g"));
+			$refuses('G9', 'refused: a link of another building', static fn(array $f): array => $fill($f, [$good, "11111|$gy1|Nabo"]));
+			$refuses('G10', 'refused: a link that somebody else has deleted', static fn(array $f): array => $fill($f, [$good, "11111|$g1|Gammel bane"]),
+				static fn() => $peer->exec("DELETE FROM bb_building_banedagbok_court WHERE building_id = $g AND venue_unit_id = 11111 AND court_name = 'Gammel bane'"));
+			$refuses('G10.d', 'refused: a mark that deletes no row (the same link twice)', static fn(array $f): array => $fill($f, [$good, $good]));
+			$refuses('G11', 'refused: a mark that is no key', static fn(array $f): array => $fill($f, [$good, 'x']));
+			$refuses('G12', 'refused: a mark that is not text', static fn(array $f): array => $fill($f, [$good, ['x']]));
+
+			// Somebody else's change of the venue is under way, not committed, when the form is saved: the save must wait for
+			// it and then judge by it. The other session commits 0.8 s after it has written.
+			$fixture();
+			$post = $fill($request($g), ["11111|$g1|Gammel bane"]);
+			$before = $tableRows();
+			$other = proc_open([PHP_BINARY, '-d', 'xdebug.mode=off', '-r', '$p = new PDO(getenv("BBV_DSN"), getenv("BBV_USER"), getenv("BBV_PASS")); $p->beginTransaction();'
+				. "\$p->exec('UPDATE bb_building SET banedagbok_venue_unit_id = 11111 WHERE id = $g');" . ' echo "written\n"; usleep(800000); $p->commit();'],
+				[1 => ['pipe', 'w']], $pipes, null, ['BBV_DSN' => $dsn, 'BBV_USER' => $dbUser, 'BBV_PASS' => $dbPass] + getenv());
+			$written = trim((string)fgets($pipes[1]));
+			$seen = $venue($g);
+			$result = $request($g, $post);
+			proc_close($other);
+			$check('G20', 'refused: somebody else\'s change to that venue was not committed yet when the form was saved', $written === 'written' && $seen === 33848
+				&& !$result['saved'] && $tableRows() === $before && $venue($g) === 11111, json_encode([$written, $seen, $result['saved'], $venue($g)]));
+
+			// Another refusal of the form keeps the ticks too, and deletes nothing.
+			$fixture();
+			$before = $tableRows();
+			$result = $request($g, $fill($request($g), [$good], ['banedagbok_venue_unit_id' => 'abc']));
+			$check('G13', 'a save refused for another field deletes nothing and keeps the tick', !$result['saved'] && $tableRows() === $before && $ticked($result) === [$good], json_encode($result['errors'] ?? null));
+
+			// Rendered without a venue; somebody else gives the building one, with links, before the form is saved.
+			$fixture(null);
+			$post = $fill($request($g), [$good]);
+			$peer->exec("UPDATE bb_building SET banedagbok_venue_unit_id = 33848 WHERE id = $g");
+			$result = $request($g, $post);
+			$check('G14', 'a form rendered without a venue does not replace the links of the venue the building has got since',
+				$result['saved'] && in_array("33848|Bane 1|$g1", $rows($g), true) && !in_array("22222|Gammel bane|$g1", $rows($g), true), implode(' ; ', $rows($g)));
+
+			// Who may delete, and what it takes
+			$fixture();
+			bbv_bo::$mayWriteVenue = false;
+			$form = $request($g);
+			$check('G15', 'a user who may not write the venue gets the table read-only', $form['banedagbok_courts']['may_write'] === 0);
+			$before = $tableRows();
+			$result = $request($g, ['name' => 'venue harness G', 'banedagbok_court_links_posted' => '1', 'banedagbok_court_links_venue' => '33848', 'banedagbok_court_links_delete' => [$good]]);
+			$check('G16', '… and a forged post of theirs deletes nothing', $result['saved'] && $tableRows() === $before, json_encode($result['errors']));
+			bbv_bo::$mayWriteVenue = true;
+			$post = $fill($request($g), [$good]);
+			unset($post['banedagbok_court_links_posted']);
+			$check('G17', 'without the marker nothing is read: nothing is deleted', $request($g, $post)['saved'] && $tableRows() === $before);
+
+			// There and back without marking anything. At a venue that has links, the save back drops its links to a
+			// resource with its own venue and to one that has left the building, as every save does for the current venue.
+			foreach (['G18a' => ['55555', []], 'G18b' => ['11111', ["11111|Borte|$gGone", "11111|Egen|$gOwn"]]] as $arm => [$there, $dropped])
+			{
+				$fixture();
+				$kept = array_values(array_diff($rows($g), $dropped));
+				foreach ([$there, '33848'] as $v)
+				{
+					$request($g, $fill($request($g), [], ['banedagbok_venue_unit_id' => $v]));
+				}
+				$check($arm, "the venue changed to $there and back, nothing marked: the links are kept, and the current ones apply",
+					$rows($g) === $kept && $venue($g) === 33848 && $effective($g) === [['court' => 'Bane 1', 'resource_ids' => [$g1]]], implode(' ; ', $rows($g)));
+			}
+
+			$check('G19', 'the citizen pages are told of a save, never of a refusal', count(array_unique(\App\modules\bookingfrontend\services\CacheService::$invalidated)) === 1);
 		}
 
 		// ---- I: the property import, the way property.uiimport runs a file

@@ -197,7 +197,7 @@ Bane-ID og banenavn vises også på ressursens visningsside.
 Bygg → velg bygget → **Rediger** → feltet **«Banedagbok bane-ID (venueUnitId)»**. Det gjelder ressursene i bygget som ikke har egen bane-ID; en ressurs med egen bane-ID bruker alltid sin egen. Tomt felt betyr at bygget ikke er koblet.
 
 - **Gyldig verdi:** et positivt heltall uten fortegn og uten innledende null, høyst 2147483647. `033848`, `+33848`, `3.5`, `0` og `abc` avvises med en feilmelding, og bygget lagres ikke.
-- **Banene i bygget** kobles til ressurser i en egen tabell, `bb_building_banedagbok_court`: én rad per bane og ressurs. Hver rad husker hvilken bane-ID den ble laget for, og gjelder bare så lenge bygget har den bane-ID-en. Endres bane-ID-en på bygget (i skjemaet, ved import eller i databasen), slutter de gamle koblingene å gjelde med en gang, uten at noe slettes; settes den gamle bane-ID-en tilbake, gjelder de igjen. En kobling til en ressurs som har fått egen bane-ID, eller som ikke lenger hører til bygget, gjelder heller ikke.
+- **Banene i bygget** kobles til ressurser i en egen tabell, `bb_building_banedagbok_court`: én rad per bane og ressurs. Hver rad husker hvilken bane-ID den ble laget for, og gjelder bare så lenge bygget har den bane-ID-en. Endres bane-ID-en på bygget (i skjemaet, ved import eller i databasen), slutter de gamle koblingene å gjelde med en gang, uten at noe slettes; settes den gamle bane-ID-en tilbake, gjelder de igjen, med mindre de er slettet i skjemaet (se under). En kobling til en ressurs som har fått egen bane-ID, eller som ikke lenger hører til bygget, gjelder heller ikke.
 - **Innbyggersidene** bruker bare koblingene som gjelder (`banedagbok_court_links` i `GET /bookingfrontend/buildings/{id}`).
 
 **Slik kobles banene:**
@@ -207,7 +207,8 @@ Bygg → velg bygget → **Rediger** → feltet **«Banedagbok bane-ID (venueUni
 3. Velg én eller flere ressurser for hver bane og lagre. En bane uten ressurs er «Ikke koblet».
 
 - Ressurser med egen bane-ID kan ikke velges. Har en koblet ressurs fått egen bane-ID etterpå, står det ved banen, og koblingen fjernes neste gang bygget lagres.
-- Koblinger laget for en tidligere bane-ID står under tabellen. De brukes ikke, og kan bare endres ved å sette den bane-ID-en tilbake.
+- Koblinger laget for en tidligere bane-ID står under tabellen, også når bygget ikke har bane-ID nå. De brukes ikke. Kryss av for dem som skal slettes, og lagre. Ingenting slettes av seg selv.
+- En kobling som er krysset av for sletting, kan ikke gjelde bane-ID-en bygget har, eller den det får med samme lagring. Da lagres ingenting, og kryssene beholdes. Det samme skjer når noen andre har slettet koblingen i mellomtiden.
 - «Banene kunne ikke hentes nå»: ruta svarte ikke, eller svarte `unavailable`, `disabled` eller `unlinked` (2.5). De lagrede koblingene vises og kan endres som vanlig.
 - Er en av koblingene ugyldig, lagres ingenting av bygget. Feilen står ved tabellen, og valgene i skjemaet beholdes.
 - En bruker som ikke kan endre bane-ID-en på bygget, ser koblingene som tekst.

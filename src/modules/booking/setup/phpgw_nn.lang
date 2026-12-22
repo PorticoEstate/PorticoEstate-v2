@@ -1469,3 +1469,5 @@ banedagbok_building_court_no_upcoming	booking	nn	ingen komande kampar
 banedagbok_building_court_link_inert	booking	nn	%1 har eiga bane-ID, så koplinga blir ikkje brukt. Ho blir fjerna når bygget blir lagra.
 banedagbok_building_court_links_stale	booking	nn	Koplingar laga for bane-ID %1 blir ikkje brukte no. Dei gjeld igjen om bygget får den bane-ID-en tilbake.
 banedagbok_building_section	booking	nn	Banedagboka
+banedagbok_building_court_links_delete_help	booking	nn	Koplingane du kryssar av for her, blir sletta når bygget blir lagra.
+banedagbok_building_court_links_delete_refused	booking	nn	Ingenting vart lagra: ei kopling som er kryssa av for sletting, gjeld bane-ID-en bygget har no eller får med denne lagringa, eller ho finst ikkje lenger. Fjern krysset og lagre på nytt.

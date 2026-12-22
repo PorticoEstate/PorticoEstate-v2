@@ -16,7 +16,8 @@ use PDO;
  *   - its resource is still in the building (bb_building_resource);
  *   - its resource has no venue of its own (bb_resource.banedagbok_venue_unit_id IS NULL): a resource's own venue wins,
  *     so a link to such a resource is inert.
- * A row that is not effective is kept, so the admin can see it and remove it.
+ * A row that is not effective is kept, so the admin can see it. One made for another venue is deleted only when the
+ * admin marks it on the building form (deleteStale()).
  */
 class BanedagbokCourtLinkRepository
 {
@@ -35,7 +36,8 @@ class BanedagbokCourtLinkRepository
 	 * The legacy form's string sanitising (Sanitizer::clean_value 'string') encodes «(», «)» and «;» TWICE, «(» as
 	 * «&amp;#40;», so one decode would store «&#40;»: the name is decoded until it no longer changes (at most three
 	 * times, which undoes the sanitiser and leaves a name that is itself entity text after that unchanged). The
-	 * sanitiser also writes «--» as two minus signs (Db::stripslashes undoes the same).
+	 * sanitiser also writes «--» as two minus signs (Db::stripslashes undoes the same). A resource's own court name
+	 * (booking_soresource::preValidate) follows the same rule.
 	 */
 	public static function normaliseCourtName(string $name): string
 	{
@@ -253,9 +255,71 @@ class BanedagbokCourtLinkRepository
 	}
 
 	/**
+	 * What identifies a link in its building, as the building form posts it to have the link deleted. A key that has
+	 * been through the form's sanitising is the same again after normaliseCourtName().
+	 *
+	 * @param array{venue_unit_id: int, court_name: string, resource_id: int} $link as allLinks() returns it
+	 */
+	public static function linkKey(array $link): string
+	{
+		return $link['venue_unit_id'] . '|' . $link['resource_id'] . '|' . self::normaliseCourtName($link['court_name']);
+	}
+
+	/**
+	 * Deletes the links marked on the building form. Only links to an earlier venue can be deleted: a link is refused
+	 * when it was made for the venue the building has now or for the one being saved, which it applies to after the
+	 * save, and when the building has no such link (any more). Whether its resource could be linked today does not
+	 * matter. The building's row is locked, so its venue cannot be changed by anybody else until the save is done.
+	 *
+	 * Runs in the save's transaction, before the building is written. False when any link is refused: the caller rolls
+	 * the whole save back.
+	 *
+	 * @param int|null $venueBeingSaved the venue the building gets by this save, null for none
+	 * @param array<int|string, mixed> $keys the posted linkKey()s
+	 */
+	public function deleteStale(int $buildingId, ?int $venueBeingSaved, array $keys): bool
+	{
+		if (!$this->db->get_transaction())
+		{
+			throw new \LogicException('deleteStale() runs in the transaction of the save: a refusal must undo it');
+		}
+		$lock = $this->db->prepare('SELECT id FROM bb_building WHERE id = :building_id FOR UPDATE');
+		$lock->execute([':building_id' => $buildingId]);
+
+		$links = [];
+		foreach ($this->allLinks($buildingId) as $link)
+		{
+			$links[self::linkKey($link)] = $link;
+		}
+		$delete = $this->db->prepare(
+			'DELETE FROM bb_building_banedagbok_court
+			  WHERE building_id = :building_id AND venue_unit_id = :venue_unit_id AND court_name = :court_name AND resource_id = :resource_id'
+		);
+		foreach ($keys as $key)
+		{
+			$link = is_string($key) ? $links[self::normaliseCourtName($key)] ?? null : null;
+			if ($link === null || !$link['stale'] || $link['venue_unit_id'] === $venueBeingSaved)
+			{
+				return false;
+			}
+			$delete->execute([
+				':building_id' => $buildingId,
+				':venue_unit_id' => $link['venue_unit_id'],
+				':court_name' => $link['court_name'],
+				':resource_id' => $link['resource_id'],
+			]);
+			if ($delete->rowCount() !== 1)
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/**
 	 * Replaces the building's links for one venue with $rows (as prepareLinks() returns them). The rows the building
-	 * has for other venues are kept: they do not apply, and the admin removes them. Runs in one transaction, or in the
-	 * caller's when one is open.
+	 * has for other venues are kept: they do not apply, and the admin deletes them (deleteStale()). Runs in one
+	 * transaction, or in the caller's when one is open.
 	 *
 	 * @param array<int, array{court: string, resource_id: int}> $rows
 	 */

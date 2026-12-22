@@ -1492,3 +1492,5 @@ banedagbok_building_court_no_upcoming	booking	en	no upcoming matches
 banedagbok_building_court_link_inert	booking	en	%1 has its own court ID, so the link is not used. It is removed when the building is saved.
 banedagbok_building_court_links_stale	booking	en	Links made for court ID %1 are not used now. They apply again if the building gets that court ID back.
 banedagbok_building_section	booking	en	Banedagboka
+banedagbok_building_court_links_delete_help	booking	en	The links you tick here are deleted when the building is saved.
+banedagbok_building_court_links_delete_refused	booking	en	Nothing was saved: a link ticked for deletion is for the court ID the building has now or gets by this save, or it no longer exists. Untick it and save again.

@@ -1493,3 +1493,5 @@ banedagbok_building_court_no_upcoming	booking	no	ingen kommende kamper
 banedagbok_building_court_link_inert	booking	no	%1 har egen bane-ID, så koblingen brukes ikke. Den fjernes når bygget lagres.
 banedagbok_building_court_links_stale	booking	no	Koblinger laget for bane-ID %1 brukes ikke nå. De gjelder igjen hvis bygget får den bane-ID-en tilbake.
 banedagbok_building_section	booking	no	Banedagboka
+banedagbok_building_court_links_delete_help	booking	no	Koblingene du krysser av for her, slettes når bygget lagres.
+banedagbok_building_court_links_delete_refused	booking	no	Ingenting ble lagret: en kobling som er krysset av for sletting, gjelder bane-ID-en bygget har nå eller får med denne lagringen, eller den finnes ikke lenger. Fjern krysset og lagre på nytt.

@@ -11,6 +11,7 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 
 const MONDAY = '2026-11-30';
+const NEXT_MONDAY = '2026-12-07';
 const resource = (id, rest = {}) => ({id, name: `R${id}`, building_id: 190, sort: id, simple_booking: 0, simple_booking_start_date: null, ...rest});
 const RESOURCES = [resource(1), resource(2), resource(9, {simple_booking: 1, simple_booking_start_date: 1})];
 const BUILDING = {id: 190, name: 'Hallen', banedagbok_venue_unit_id: 33848};
@@ -67,7 +68,7 @@ const {default: CalendarWrapper} = await import('@/components/building-calendar/
 
 function render(props = {}) {
 	const queryClient = new QueryClient();
-	queryClient.setQueryData(['buildingExternalMatches', 190, MONDAY], ANSWER);
+	Object.entries(page.answers).forEach(([monday, answer]) => queryClient.setQueryData(['buildingExternalMatches', 190, monday], answer));
 	page.queries = queryClient.getQueryCache();
 	Object.assign(page, {inputs: [], calls: 0});
 	page.html = renderToStaticMarkup(React.createElement(QueryClientProvider, {client: queryClient}, React.createElement(CalendarWrapper, {
@@ -83,9 +84,14 @@ function click(value) {
 	input(value).onChange();
 	return render();
 }
+/** The calendar shows the days from `start` to `end` (not included), and fetches the week after them too. */
+function show(start, end) {
+	page.onDateChange({start: new Date(`${start}T00:00:00`), end: new Date(`${end}T00:00:00`)});
+	return render();
+}
 
 beforeEach(() => {
-	Object.assign(page, {states: [], resources: RESOURCES, building: BUILDING, mobile: false});
+	Object.assign(page, {states: [], resources: RESOURCES, building: BUILDING, mobile: false, answers: {[MONDAY]: ANSWER}});
 	page.schedule = SCHEDULE;
 });
 
@@ -130,22 +136,71 @@ describe('the lane\'s checkbox', () => {
 		assert.equal(input(LANE).checked, true);
 	});
 
-	test('is in the mobile dialog too', () => {
-		page.mobile = true;
+	for (const mobile of [false, true]) {
+		test(`is there in every week and view, and keeps its tick${mobile ? ', in the mobile dialog too' : ''}`, () => {
+			page.mobile = mobile;
+			render();
+			click(LANE);
+			for (const [start, end, why] of [
+				['2026-11-23', '2026-11-30', 'the week before its match'],
+				['2026-11-30', '2026-12-07', 'the week of its match'],
+				['2026-12-07', '2026-12-14', 'the week after'],
+				['2026-12-09', '2026-12-10', 'a day'],
+				['2027-02-01', '2027-02-08', 'a week with no answer yet'],
+				['2026-11-30', '2026-12-07', 'back again'],
+			]) {
+				show(start, end);
+				assert.equal(input(LANE)?.checked, true, why);
+			}
+		});
+	}
+
+	test('in a week without a match in it, changes nothing and asks for nothing', () => {
+		page.answers = {[NEXT_MONDAY]: {status: 'ok', weeks: {[NEXT_MONDAY]: [row('bdb-3', [1], '2026-12-10')]}}};
 		render();
-		assert.ok(input(LANE));
+		const seen = () => ({shown: page.shown, matches: page.externalMatches, asked: page.queries.getAll().map(query => query.queryKey)});
+		for (const clicks of [[], ['1']]) {
+			show('2026-12-07', '2026-12-14');
+			clicks.forEach(click);
+			const unticked = seen();
+			assert.deepEqual(unticked.matches.map(match => match.id), ['bdb-3']);
+			click(LANE);
+			assert.deepEqual(seen(), unticked);
+			click(LANE);
+		}
+	});
+
+	test('is there unless every week answered says that the matches are turned off', () => {
+		const withStatuses = (...statuses) => {
+			page.answers = Object.fromEntries(statuses.map((status, i) => [[MONDAY, NEXT_MONDAY][i], {status, weeks: {}}]));
+			page.states = [];
+			render();
+			show('2026-11-30', '2026-12-07');
+			return !!input(LANE);
+		};
+		assert.equal(withStatuses(), true, 'nothing is answered yet');
+		assert.equal(withStatuses('disabled'), false);
+		assert.equal(withStatuses('disabled', 'disabled'), false);
+		for (const status of ['ok', 'stale', 'partial', 'unavailable']) {
+			assert.equal(withStatuses(status), true, status);
+			assert.equal(withStatuses('disabled', status), true, `disabled and ${status}`);
+		}
 	});
 });
 
 describe('where the lane has no checkbox', () => {
-	test('in a week without a match in it', () => {
+	test('in a building without a venue of its own, also when a resource has one', () => {
+		const withVenues = (buildingVenue, resourceVenue) => {
+			page.building = {...BUILDING, banedagbok_venue_unit_id: buildingVenue};
+			page.resources = [resource(1), resource(2, {banedagbok_venue_unit_id: resourceVenue})];
+			render();
+			return !!input(LANE);
+		};
+		assert.deepEqual([withVenues(null, 40000), withVenues(undefined, 40000), withVenues(0, 40000), withVenues(null, null)], [false, false, false, false]);
+		assert.deepEqual([withVenues(33848, 40000), withVenues(33848, null)], [true, true]);
+		page.building = {id: 190, name: 'Hallen'};
 		render();
-		const week = (start, end) => { page.onDateChange({start: new Date(start), end: new Date(end)}); render(); return !!input(LANE); };
-		// The next week's answer is fetched ahead, and this week's is still held
-		assert.equal(week('2026-11-23T00:00:00', '2026-11-30T00:00:00'), false);
-		assert.equal(page.externalMatches.length, 2, 'the answer of the week after is there');
-		assert.equal(week('2026-11-30T00:00:00', '2026-12-07T00:00:00'), true);
-		assert.equal(week('2026-12-01T00:00:00', '2026-12-02T00:00:00'), true, 'a day view shows its week\'s');
+		assert.equal(input(LANE), undefined, 'the building has no such key');
 	});
 
 	test('in an organisation\'s calendar', () => {

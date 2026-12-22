@@ -106,7 +106,7 @@ docker compose exec -T nextjs printenv BANEDAGBOKA_SOURCE      # nif
 
 ### 2.4 Av og på
 
-Slå av: sett `EXTERNAL_MATCHES_DISABLED=1` i `x-common-variables` eller i `.env` (2.2) og kjør `docker compose up -d nextjs`. Kalenderen viser da ingen kamper. Slå på igjen: fjern linja eller la den stå tom, og kjør `up -d` på nytt.
+Slå av: sett `EXTERNAL_MATCHES_DISABLED=1` i `x-common-variables` eller i `.env` (2.2) og kjør `docker compose up -d nextjs`. Kalenderen viser da verken kamper eller boksen «Bane (Banedagboka)» (3.1). Slå på igjen: fjern linja eller la den stå tom, og kjør `up -d` på nytt.
 
 Én enkelt ressurs slås av i Aktiv kommune (del 3).
 
@@ -223,7 +223,7 @@ Bygg → velg bygget → **Rediger** → feltet **«Banedagbok bane-ID (venueUni
 | Ikke koblet, eller koblet bare til ressurser med egen bane-ID | i kalenderen som «Bane (Banedagboka)» (feltet `lane`, 2.5), ikke på noen ressurs |
 | Ikke koblet, men en ressurs med samme bane-ID som bygget viser banen | på ressursen |
 
-**«Bane (Banedagboka)» i kalenderen.** Kampene på baner uten kobling får en egen avkrysningsboks under ressursene, så lenge ukene som vises, har slike kamper. Den virker som boksen til en ressurs:
+**«Bane (Banedagboka)» i kalenderen.** Kampene på baner uten kobling har en egen avkrysningsboks under ressursene, med teksten «Kamper fra Banedagboka». Den vises alltid når bygget har egen bane-ID, også i uker uten slike kamper. Er alle banene koblet til ressurser, har den ingenting å vise: kampene står på ressursene. Boksen vises ikke når bare ressurser har bane-ID, og ikke når ruta svarer `disabled` (2.5). Den virker som boksen til en ressurs:
 
 - Er ingenting krysset av, vises alt, også disse kampene.
 - Er noen ressurser krysset av, vises disse kampene bare når «Bane (Banedagboka)» også er krysset av. Er bare den krysset av, vises alt, som når ingenting er krysset av.

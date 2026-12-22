@@ -62,7 +62,7 @@ export function isExternalMatchVisible(match: IExternalMatch, enabledResources: 
 
 /**
  * The lane's matches between `start` and `end` (milliseconds, `end` not included). The calendar also holds the matches
- * of weeks it only fetches ahead, and those must give neither a checkbox nor a longer grid.
+ * of weeks it only fetches ahead, and those must not make the grid longer.
  */
 export function laneMatchesBetween(matches: IExternalMatch[], start: number, end: number): IExternalMatch[] {
 	return matches.filter(match => match.lane && Date.parse(match.from_) < end && Date.parse(match.to_) > start);

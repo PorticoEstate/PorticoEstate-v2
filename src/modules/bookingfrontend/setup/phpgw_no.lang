@@ -1358,4 +1358,4 @@ resource_already_booked_taken	bookingfrontend	no	{{resource}} er ikke ledig {{fr
 resource_already_booked_in_progress	bookingfrontend	no	{{resource}} er ikke ledig {{from}}–{{to}}: noen andre er i ferd med å bestille dette tidspunktet.
 resource_already_booked_own	bookingfrontend	no	Du har allerede søkt om {{resource}} {{from}}–{{to}}.
 external_match_lane	bookingfrontend	no	Bane (Banedagboka)
-external_match_lane_help	bookingfrontend	no	Viser kamper på baner som ikke er koblet til en ressurs. Skjules når du velger bestemte ressurser, med mindre du også krysser av her.
+external_match_lane_help	bookingfrontend	no	Kamper fra Banedagboka

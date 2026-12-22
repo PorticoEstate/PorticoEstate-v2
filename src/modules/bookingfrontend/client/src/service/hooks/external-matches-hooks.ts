@@ -14,10 +14,14 @@ const ONE_MINUTE = 60 * 1000;
 const staleTimeFor = (data: IExternalMatchesResponse | undefined): number =>
 	data?.status === 'unavailable' || data?.status === 'partial' ? ONE_MINUTE : FIVE_MINUTES;
 
-const combineWeeks = (results: UseQueryResult<IExternalMatchesResponse>[]): IBuildingExternalMatches => ({
-	resourceRows: results.flatMap(result => Object.values(result.data?.weeks ?? {}).flat()),
-	laneRows: results.flatMap(result => Object.values(result.data?.lane?.weeks ?? {}).flat()),
-});
+const combineWeeks = (results: UseQueryResult<IExternalMatchesResponse>[]): IBuildingExternalMatches => {
+	const answers = results.flatMap(result => result.data ?? []);
+	return {
+		resourceRows: answers.flatMap(answer => Object.values(answer.weeks ?? {}).flat()),
+		laneRows: answers.flatMap(answer => Object.values(answer.lane?.weeks ?? {}).flat()),
+		disabled: answers.length > 0 && answers.every(answer => answer.status === 'disabled'),
+	};
+};
 
 /**
  * Banedagboka matches for the building's weeks (part of GH issue 1583), one query per Monday under its

@@ -60,6 +60,8 @@ export interface IExternalMatchesResponse {
 export interface IBuildingExternalMatches {
 	resourceRows: IExternalMatchDTO[];
 	laneRows: IExternalMatchDTO[];
+	/** Every week answered so far is `disabled`. False while none is, and when an answer is only missing matches. */
+	disabled: boolean;
 }
 
 /** A match as the calendar renders it. */

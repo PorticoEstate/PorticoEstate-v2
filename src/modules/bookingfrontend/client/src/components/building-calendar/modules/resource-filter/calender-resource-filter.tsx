@@ -53,8 +53,8 @@ interface CalendarResourceFilterProps {
 	transparent: boolean;
 	setOpen: (open: boolean) => void;
 	filteredResources?: IResource[];
-	/** Whether the lane «Bane (Banedagboka)» has a match in the weeks shown; without one it has no checkbox. */
-	hasLaneMatches?: boolean;
+	/** Whether the calendar has the lane «Bane (Banedagboka)», and with it the lane's checkbox. */
+	hasLane?: boolean;
 }
 
 
@@ -63,7 +63,7 @@ const CalendarResourceFilter: FC<CalendarResourceFilterProps> = ({
 																	 transparent,
 																	 setOpen,
 																	 filteredResources,
-																	 hasLaneMatches = false
+																	 hasLane = false
 																 }) => {
 	const buildingId = useCurrentBuilding();
 	const organization = useCurrentOrganization();
@@ -271,7 +271,7 @@ const CalendarResourceFilter: FC<CalendarResourceFilterProps> = ({
 					))}
 				</Fieldset>
 			)}
-			{hasLaneMatches && (
+			{hasLane && (
 				<div className={`${styles.resourceItem} ${styles.laneItem} ${laneSelected ? styles.active : ''}`}>
 					<Checkbox
 						value={'external-match-lane'}

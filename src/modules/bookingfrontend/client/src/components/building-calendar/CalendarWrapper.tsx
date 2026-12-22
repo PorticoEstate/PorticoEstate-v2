@@ -18,7 +18,7 @@ import {useBuilding} from "@/service/api/building";
 import { IResource } from '@/service/types/resource.types';
 import FullCalendar from "@fullcalendar/react";
 import {useBuildingExternalMatches} from "@/service/hooks/external-matches-hooks";
-import {laneMatchesBetween, toCalendarMatches} from "@/components/building-calendar/util/external-match-lane";
+import {toCalendarMatches} from "@/components/building-calendar/util/external-match-lane";
 import {useTrans} from "@/app/i18n/ClientTranslationProvider";
 
 interface CalendarWrapperProps {
@@ -34,12 +34,6 @@ interface CalendarWrapperProps {
     readOnly?: boolean;
     highlightEvent?: HighlightEntity;
 }
-
-/** From the start of the first date's week to the end of the last date's, in milliseconds. */
-const weeksOf = (first: Date, last: Date) => ({
-    start: DateTime.fromJSDate(first).startOf('week').toMillis(),
-    end: DateTime.fromJSDate(last).endOf('week').toMillis(),
-});
 
 const CalendarWrapper: React.FC<CalendarWrapperProps> = ({
                                                              initialDate,
@@ -67,8 +61,6 @@ const CalendarWrapper: React.FC<CalendarWrapperProps> = ({
     const [resourcesContainerRendered, setResourcesContainerRendered] = useState<boolean>(!resourceId && !(window.innerWidth < 601));
     const [resourcesHidden, setSResourcesHidden] = useState<boolean>(!!resourceId || window.innerWidth < 601);
 	const [dates, setDates] = useState<DateTime[]>([DateTime.fromJSDate(initialDate)]);
-    // The weeks the calendar shows, in milliseconds. `dates` also has weeks that are only fetched ahead.
-    const [viewWeeks, setViewWeeks] = useState(() => weeksOf(initialDate, initialDate));
     const calendarRef = useRef<FullCalendar>(null);
 
 	const {data: _, isLoading, isStale} = useBuilding(building?.id, undefined, building);
@@ -100,10 +92,8 @@ const CalendarWrapper: React.FC<CalendarWrapperProps> = ({
         const names = new Map((resources ?? []).map(resource => [resource.id, resource.name]));
         return toCalendarMatches(externalMatchRows, names, laneName);
     }, [externalMatchRows, resources, laneName]);
-    const hasLaneMatches = useMemo(
-        () => laneMatchesBetween(externalMatches, viewWeeks.start, viewWeeks.end).length > 0,
-        [externalMatches, viewWeeks]
-    );
+    // The lane is the building's own venue (a resource's venue gives none), also in weeks without a match in it
+    const hasLane = (building?.banedagbok_venue_unit_id ?? 0) > 0 && !externalMatchRows.disabled;
 
     const organizationScheduleQuery = useOrganizationSchedule({
         organization_id: organizationId,
@@ -361,8 +351,6 @@ const CalendarWrapper: React.FC<CalendarWrapperProps> = ({
 
 
     const handleDateChange = (newDate: DatesSetArg) => {
-        // FullCalendar's end is the first day after the view
-        setViewWeeks(weeksOf(newDate.start, new Date(newDate.end.getTime() - 1)));
         fetchData(DateTime.fromJSDate(newDate.start), DateTime.fromJSDate(newDate.end))
     };
 
@@ -415,7 +403,7 @@ const CalendarWrapper: React.FC<CalendarWrapperProps> = ({
                         open={resourcesContainerRendered}
                         setOpen={setResourcesContainerRendered}
                         filteredResources={scheduleResources}
-                        hasLaneMatches={hasLaneMatches}
+                        hasLane={hasLane}
                     />
                 <BuildingCalendarClient
                     ref={calendarRef}

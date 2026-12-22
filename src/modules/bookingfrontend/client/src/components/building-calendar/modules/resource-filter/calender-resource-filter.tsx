@@ -19,6 +19,7 @@ import ResourceInfoModal
 	from "@/components/building-calendar/modules/resource-filter/resource-info-popper/resource-info-popper";
 import {useBuildingResources} from "@/service/api/building";
 import ResourceLabel from "@/components/building-calendar/modules/resource-filter/resource-label";
+import LaneInfo from "@/components/building-calendar/modules/resource-filter/lane-info";
 import {FreeTimeSlotsResponse} from "@/service/hooks/api-hooks";
 import {useQueryClient} from "@tanstack/react-query";
 import {ResourceUsesTimeSlots} from "@/components/building-calendar/util/calender-helpers";
@@ -282,6 +283,7 @@ const CalendarResourceFilter: FC<CalendarResourceFilterProps> = ({
 						description={t('bookingfrontend.external_match_lane_help')}
 						className={styles.resourceCheckbox}
 					/>
+					<LaneInfo/>
 				</div>
 			)}
 

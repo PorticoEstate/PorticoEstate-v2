@@ -1358,3 +1358,4 @@ resource_already_booked_in_progress	bookingfrontend	nn	{{resource}} er ikkje led
 resource_already_booked_own	bookingfrontend	nn	Du har allereie søkt om {{resource}} {{from}}–{{to}}.
 external_match_lane	bookingfrontend	nn	Bane (Banedagboka)
 external_match_lane_help	bookingfrontend	nn	Kampar frå Banedagboka
+external_match_lane_info	bookingfrontend	nn	Her blir kampar viste på banar som ikkje er kopla til ein bestemt ressurs i kalenderen. Kampane blir henta frå Banedagboka og er berre til informasjon. Er ingenting kryssa av i lista, blir alt vist. Vel du bestemte ressursar, må du også krysse av her for å sjå desse kampane.

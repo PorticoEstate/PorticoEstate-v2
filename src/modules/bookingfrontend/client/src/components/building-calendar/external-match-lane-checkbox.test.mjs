@@ -42,7 +42,8 @@ stubs['@digdir/designsystemet-react'] = `
 	export const Checkbox = input, Radio = input;
 	export const Fieldset = ({children}) => React.createElement('fieldset', null, children);
 	Fieldset.Legend = Fieldset.Description = ({children}) => React.createElement('p', null, children);
-	export const Button = () => null;`;
+	export const Paragraph = ({children}) => React.createElement('p', null, children);
+	export const Button = React.forwardRef((props, ref) => { globalThis.__lanePage.buttons.push(props); return React.createElement('button', {'aria-label': props['aria-label']}, props.children); });`;
 stubs['@/components/building-calendar/building-calendar-client'] = `
 	import {useCalenderViewMode, useEnabledResources} from '@/components/building-calendar/calendar-context';
 	export default ({events, externalMatches, onDateChange, initialEnabledResources}) => {
@@ -62,7 +63,11 @@ stubs['@/app/i18n/ClientTranslationProvider'] = 'const t = key => key; export co
 stubs['@/components/layout/header/shopping-cart/shopping-cart-content'] = nothing(['applicationTimeToLux']);
 stubs['@/components/hospitality-notice/hospitality-notice'] = nothing(['HospitalityLine']);
 stubs['@/components/building-calendar/modules/resource-filter/resource-info-popper/resource-info-popper'] = 'export default () => null;';
-stubs['@/components/dialog/mobile-dialog'] = 'export default ({open, children}) => open ? children : null;';
+stubs['@/components/dialog/mobile-dialog'] = `
+	const {React} = globalThis.__lanePage;
+	export default ({open, dialogId, title, footer, onClose, children}) => open
+		? React.createElement('dialog', {id: dialogId}, title, children, typeof footer === 'function' ? footer(onClose) : footer)
+		: null;`;
 stubs['@navikt/aksel-icons'] = nothing(['InformationSquareIcon']);
 const {default: CalendarWrapper} = await import('@/components/building-calendar/CalendarWrapper');
 
@@ -70,7 +75,7 @@ function render(props = {}) {
 	const queryClient = new QueryClient();
 	Object.entries(page.answers).forEach(([monday, answer]) => queryClient.setQueryData(['buildingExternalMatches', 190, monday], answer));
 	page.queries = queryClient.getQueryCache();
-	Object.assign(page, {inputs: [], calls: 0});
+	Object.assign(page, {inputs: [], buttons: [], calls: 0});
 	page.html = renderToStaticMarkup(React.createElement(QueryClientProvider, {client: queryClient}, React.createElement(CalendarWrapper, {
 		initialDate: new Date('2026-12-03T00:00:00'), initialFreeTime: {}, buildingId: 190, building: page.building, resources: page.resources, seasons: [], ...props,
 	})));
@@ -185,6 +190,49 @@ describe('the lane\'s checkbox', () => {
 			assert.equal(withStatuses(status), true, status);
 			assert.equal(withStatuses('disabled', status), true, `disabled and ${status}`);
 		}
+	});
+});
+
+describe('the lane\'s ⓘ', () => {
+	const NAME = 'bookingfrontend.more info: bookingfrontend.external_match_lane';
+	const info = () => page.buttons.filter(props => props['aria-label'] === NAME);
+	const press = button => { button.onClick(); return render(); };
+	const dialog = () => /<dialog id="external-match-lane-info">(.*?)<\/dialog>/s.exec(page.html)?.[1];
+	const labels = () => [...page.html.matchAll(/<label.*?<\/label>/gs)].map(([label]) => label);
+
+	for (const mobile of [false, true]) {
+		describe(mobile ? 'in the mobile dialog' : 'beside the calendar', () => {
+			beforeEach(() => { page.mobile = mobile; render(); });
+
+			test('is one button, named after the lane, outside every checkbox\'s label', () => {
+				assert.equal(info().length, 1);
+				assert.ok(page.html.includes(`aria-label="${NAME}"`));
+				assert.ok(labels().some(label => label.includes('external_match_lane')), 'the labels are found');
+				assert.deepEqual(labels().filter(label => label.includes(NAME)), []);
+			});
+
+			test('opens the explanation and closes it, and leaves every tick, the view and the requests as they are', () => {
+				for (const clicks of [[], ['1'], [LANE]]) {
+					clicks.forEach(click);
+					const seen = () => ({ticked: ticked(), shown: page.shown, asked: page.queries.getAll().map(query => query.queryKey)});
+					const before = seen();
+					assert.equal(dialog(), undefined);
+					press(info()[0]);
+					assert.match(dialog(), /bookingfrontend\.external_match_lane<.*bookingfrontend\.external_match_lane_info</s);
+					assert.deepEqual(labels().filter(label => label.includes('external_match_lane_info')), [], 'the dialog is in no label');
+					assert.deepEqual(seen(), before);
+					press(page.buttons.find(props => props.children === 'common.ok'));
+					assert.equal(dialog(), undefined);
+					assert.deepEqual(seen(), before);
+				}
+			});
+		});
+	}
+
+	test('is gone with the checkbox', () => {
+		page.building = {...BUILDING, banedagbok_venue_unit_id: null};
+		render();
+		assert.deepEqual([input(LANE), info()], [undefined, []]);
 	});
 });
 

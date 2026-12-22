@@ -1358,3 +1358,4 @@ resource_already_booked_in_progress	bookingfrontend	en	{{resource}} is not avail
 resource_already_booked_own	bookingfrontend	en	You have already applied for {{resource}} {{from}}–{{to}}.
 external_match_lane	bookingfrontend	en	Court (Banedagboka)
 external_match_lane_help	bookingfrontend	en	Matches from Banedagboka
+external_match_lane_info	bookingfrontend	en	This shows matches on courts that are not linked to a specific resource in the calendar. The matches come from Banedagboka and are for information only. If nothing is ticked in the list, everything is shown. If you select specific resources, you must also tick this box to see these matches.

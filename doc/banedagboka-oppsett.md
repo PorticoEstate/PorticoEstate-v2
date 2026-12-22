@@ -223,7 +223,7 @@ Bygg → velg bygget → **Rediger** → feltet **«Banedagbok bane-ID (venueUni
 | Ikke koblet, eller koblet bare til ressurser med egen bane-ID | i kalenderen som «Bane (Banedagboka)» (feltet `lane`, 2.5), ikke på noen ressurs |
 | Ikke koblet, men en ressurs med samme bane-ID som bygget viser banen | på ressursen |
 
-**«Bane (Banedagboka)» i kalenderen.** Kampene på baner uten kobling har en egen avkrysningsboks under ressursene, med teksten «Kamper fra Banedagboka». Den vises alltid når bygget har egen bane-ID, også i uker uten slike kamper. Er alle banene koblet til ressurser, har den ingenting å vise: kampene står på ressursene. Boksen vises ikke når bare ressurser har bane-ID, og ikke når ruta svarer `disabled` (2.5). Den virker som boksen til en ressurs:
+**«Bane (Banedagboka)» i kalenderen.** Kampene på baner uten kobling har en egen avkrysningsboks under ressursene, med teksten «Kamper fra Banedagboka». ⓘ-knappen ved siden av åpner en lengre forklaring. Boksen vises alltid når bygget har egen bane-ID, også i uker uten slike kamper. Er alle banene koblet til ressurser, har den ingenting å vise: kampene står på ressursene. Boksen vises ikke når bare ressurser har bane-ID, og ikke når ruta svarer `disabled` (2.5). Den virker som boksen til en ressurs:
 
 - Er ingenting krysset av, vises alt, også disse kampene.
 - Er noen ressurser krysset av, vises disse kampene bare når «Bane (Banedagboka)» også er krysset av. Er bare den krysset av, vises alt, som når ingenting er krysset av.

@@ -104,6 +104,18 @@ function check(id, what, ok, got) {
 				options: [...(tr.querySelector('select')?.options ?? [])].map(o => o.value),
 			})),
 			posted: [...new FormData(document.querySelector('#form')).entries()].filter(([k]) => k.startsWith('banedagbok_court')).map(([k, v]) => `${k}=${v}`),
+			stale: [...document.querySelectorAll('#banedagbok_courts_stale li')].map(li => {
+				const box = li.querySelector('input[type=checkbox]');
+				const label = li.querySelector('label');
+				return {
+					text: text(li),
+					box: visible(box),
+					// The box stands before its text, and both start at the left edge of the list.
+					aligned: !box || (box.getBoundingClientRect().right <= label.querySelector('span').getBoundingClientRect().left
+						&& box.getBoundingClientRect().left - li.getBoundingClientRect().left < 8),
+					tooWide: Math.round(li.scrollWidth - li.clientWidth),
+				};
+			}),
 			overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
 			tooWide: Math.round(document.querySelector('#banedagbok_courts_table')?.getBoundingClientRect().width - document.querySelector('#banedagbok_courts > .custom-container').clientWidth),
 		};
@@ -156,7 +168,20 @@ function check(id, what, ok, got) {
 
 	p = await open('readonly', {status: 'ok', courts: ['Bane 1', 'Bane 2']});
 	s = await state(p);
-	check('J17', 'read-only: the courts are listed as text and nothing is posted', s.rows.length === 4 && s.rows.every(r => r.options.length === 0) && s.posted.length === 0 && p.errors.length === 0, [s, p.errors]);
+	check('J17', 'read-only: the courts and the old links are listed as text and nothing is posted', s.rows.length === 4 && s.rows.every(r => r.options.length === 0)
+		&& s.stale.length === 3 && s.stale.every(l => !l.box) && s.posted.length === 0 && p.errors.length === 0, [s, p.errors]);
+
+	const deletions = s => s.posted.filter(f => f.startsWith('banedagbok_court_links_delete'));
+	p = await open('edit', {status: 'ok', courts: ['Bane 1']});
+	s = await state(p);
+	check('J18', 'each old link has a box, and none is posted until one is ticked', s.stale.length === 3 && s.stale.every(l => l.box) && deletions(s).length === 0, s);
+	await p.getByLabel('Slett Hall (Mini) & B; «C» "D": Hall A (1. etg.)').check();
+	check('J19', 'ticked by its label, the link is posted by its key, and only that one',
+		JSON.stringify(deletions(await state(p))) === JSON.stringify(['banedagbok_court_links_delete[]=22222|1|Hall (Mini) & B; «C» "D"']), deletions(await state(p)));
+	p = await open('stale', 'abort');
+	s = await state(p);
+	check('J20', 'a building without a venue: the old links and their box are shown, the marker is posted with no venue, and nothing is asked for',
+		s.section && s.stale.length === 1 && s.stale[0].box && JSON.stringify(s.posted) === '["banedagbok_court_links_posted=1","banedagbok_court_links_venue="]' && p.asked.length === 0, [s, p.asked]);
 
 	// A rotated phone or a narrowed window: select2 gives its search field a width in pixels when it is made.
 	for (const set of Object.keys(SETS)) {
@@ -167,18 +192,25 @@ function check(id, what, ok, got) {
 		check(`R-${set}`, 'made at 1280 and narrowed to 375, the table still fits', s.overflow <= 0 && s.tooWide <= 0, [s.overflow, s.tooWide]);
 	}
 
-	for (const set of Object.keys(SETS)) {
-		for (const width of [1280, 375]) {
-			for (const form of ['edit', 'refused']) {
-				p = await open(form, {status: 'ok', courts: ['Bane 1', 'Bane 2', 'Hall (Mini) & B; «C» "D"']}, {set, width});
-				s = await state(p);
-				check(`W-${set}-${width}-${form}`, 'the table fits its box and the page', s.table && s.overflow <= 0 && s.tooWide <= 0, [s.overflow, s.tooWide]);
-				if (out) {
-					fs.mkdirSync(out, {recursive: true});
-					await p.locator('#banedagbok_courts').screenshot({path: path.join(out, `offline-${set}-${form}-${width}.png`)});
-				}
-			}
+	// The layouts, four pages at a time; the results are printed in order.
+	const layouts = Object.keys(SETS).flatMap(set => [1280, 375].flatMap(width => ['edit', 'refused', 'stale'].map(form => ({set, width, form}))));
+	const layout = async ({set, width, form}) => {
+		const q = await open(form, {status: 'ok', courts: ['Bane 1', 'Bane 2', 'Hall (Mini) & B; «C» "D"']}, {set, width});
+		const r = await state(q);
+		if (out) {
+			fs.mkdirSync(out, {recursive: true});
+			await q.locator('#banedagbok_courts').screenshot({path: path.join(out, `offline-${set}-${form}-${width}.png`)});
 		}
+		await q.context().close();
+		return r;
+	};
+	for (let n = 0; n < layouts.length; n += 4) {
+		const batch = layouts.slice(n, n + 4);
+		(await Promise.all(batch.map(layout))).forEach((r, i) => {
+			const {set, width, form} = batch[i];
+			check(`W-${set}-${width}-${form}`, 'the table and the old links fit their box and the page, each box before its text', r.overflow <= 0
+				&& (form === 'stale' || (r.table && r.tooWide <= 0)) && r.stale.length > 0 && r.stale.every(l => l.aligned && l.tooWide <= 0), [r.overflow, r.tooWide, r.stale]);
+		});
 	}
 
 	await browser.close();

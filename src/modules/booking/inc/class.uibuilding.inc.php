@@ -83,8 +83,8 @@ class booking_uibuilding extends booking_uicommon
 	 * The courts posted by the court table on the edit form (part of GH issue 1583), or null when it posted none.
 	 *
 	 * The table posts the marker banedagbok_court_links_posted, the venue it was rendered for
-	 * (banedagbok_court_links_venue) and, per court, banedagbok_court_links[n][court] and
-	 * banedagbok_court_links[n][resource_ids][]. Without the marker the links are left as they are.
+	 * (banedagbok_court_links_venue, empty for a building without one) and, per court, banedagbok_court_links[n][court]
+	 * and banedagbok_court_links[n][resource_ids][]. Without the marker the links are left as they are.
 	 */
 	private function read_posted_banedagbok_courts()
 	{
@@ -107,6 +107,17 @@ class booking_uibuilding extends booking_uicommon
 	}
 
 	/**
+	 * The links to an earlier venue that are marked for deletion in the court table: the keys it posts in
+	 * banedagbok_court_links_delete[], next to the marker (BanedagbokCourtLinkRepository::linkKey).
+	 */
+	private function read_posted_banedagbok_deletions()
+	{
+		return Sanitizer::get_var('banedagbok_court_links_posted', 'bool', 'POST', false)
+			? (array)Sanitizer::get_var('banedagbok_court_links_delete', 'string', 'POST', array())
+			: array();
+	}
+
+	/**
 	 * The rows to store for the posted courts, or null when none are to be written. The set is refused as a whole, and
 	 * the whole save with it, when a court has no name or too long a name, a resource is not in the building or has a
 	 * venue of its own, or there is no venue to link the courts of.
@@ -123,10 +134,11 @@ class booking_uibuilding extends booking_uicommon
 	}
 
 	/**
-	 * The court table on the edit form: the saved links, or the courts as posted when the save was refused, so nothing
-	 * the user chose is lost. building_banedagbok.js adds the venue's other courts, from the Next client's courts route.
+	 * The court table on the edit form: the saved links, or the courts and the deletions as posted when the save was
+	 * refused, so nothing the user chose is lost. building_banedagbok.js adds the venue's other courts, from the Next
+	 * client's courts route.
 	 */
-	private function get_banedagbok_court_table($building_id, $venue_unit_id, $may_write, $posted_courts, $error)
+	private function get_banedagbok_court_table($building_id, $venue_unit_id, $may_write, $posted_courts, array $deletions, $error)
 	{
 		$repository = new \App\modules\booking\repositories\BanedagbokCourtLinkRepository();
 		return array(
@@ -137,8 +149,49 @@ class booking_uibuilding extends booking_uicommon
 		) + \App\modules\booking\helpers\BanedagbokCourtTable::build(
 			$repository->allLinks((int)$building_id),
 			$repository->buildingResources((int)$building_id),
-			$posted_courts
+			$posted_courts,
+			$deletions
 		);
+	}
+
+	/**
+	 * Writes the edit form: the building, its cadastral reference and its court links ($court_links for
+	 * $courts_venue_unit_id, null for none), and deletes the links to an earlier venue marked in $deletions. False, with
+	 * nothing written, when one of those may not be deleted.
+	 *
+	 * With court links or deletions the save is one transaction. Without, update() runs in its own as it always has: it
+	 * ends the request for a user who may not write the building.
+	 */
+	private function save_building(array $building, array $deletions, $courts_venue_unit_id, $court_links)
+	{
+		$db = \App\Database\Db::getInstance();
+		$repository = new \App\modules\booking\repositories\BanedagbokCourtLinkRepository();
+		if ($deletions || $court_links !== null)
+		{
+			$db->transaction_begin();
+		}
+		try
+		{
+			$venue_being_saved = empty($building['banedagbok_venue_unit_id']) ? null : (int)$building['banedagbok_venue_unit_id'];
+			if ($deletions && !$repository->deleteStale((int)$building['id'], $venue_being_saved, $deletions))
+			{
+				$db->transaction_abort();
+				return false;
+			}
+			$this->bo->update($building);
+			$this->save_cadastral_reference($building['id'], $building['cadastral_reference']);
+			if ($court_links !== null)
+			{
+				$repository->replaceForVenue((int)$building['id'], (int)$courts_venue_unit_id, $court_links);
+			}
+			$db->transaction_commit();
+		}
+		catch (\Throwable $e)
+		{
+			$db->transaction_abort();
+			throw $e;
+		}
+		return true;
 	}
 
 	private function get_cadastral_reference($building_id)
@@ -472,6 +525,7 @@ class booking_uibuilding extends booking_uicommon
 		// The court links are written only by a user who may write the venue field.
 		$may_write_venue = !empty($building['permission']['write']['banedagbok_venue_unit_id']);
 		$posted_courts = null;
+		$deletions = array();
 
 		$errors = array();
 		if ($_SERVER['REQUEST_METHOD'] == 'POST')
@@ -512,13 +566,16 @@ class booking_uibuilding extends booking_uicommon
 			}
 
 			$court_links = null;
+			$courts_venue_unit_id = null;
 			$posted_courts = $may_write_venue ? $this->read_posted_banedagbok_courts() : null;
+			$deletions = $may_write_venue ? $this->read_posted_banedagbok_deletions() : array();
 			if ($posted_courts !== null)
 			{
 				// The courts belong to the venue the form was rendered with. It is not the saved one when somebody else
-				// has changed the building's venue since.
+				// has changed the building's venue since. Rendered without a venue (''), the form had no courts, and
+				// the links of a venue the building has got since are not its to replace.
 				$courts_venue_unit_id = Sanitizer::get_var('banedagbok_court_links_venue', 'string', 'POST');
-				if (!\App\modules\booking\helpers\BanedagbokVenueUnitId::isValid($courts_venue_unit_id))
+				if ($courts_venue_unit_id !== '' && !\App\modules\booking\helpers\BanedagbokVenueUnitId::isValid($courts_venue_unit_id))
 				{
 					$courts_venue_unit_id = $saved_venue_unit_id;
 				}
@@ -529,25 +586,22 @@ class booking_uibuilding extends booking_uicommon
 				}
 			}
 
+			if (!$errors && !$this->save_building($building, $deletions, $courts_venue_unit_id, $court_links))
+			{
+				$errors['banedagbok_court_links'] = lang('banedagbok_building_court_links_delete_refused');
+			}
+
 			if (!$errors)
 			{
-				$receipt = $this->bo->update($building);
-				$this->save_cadastral_reference($id, $building['cadastral_reference']);
-				if ($court_links !== null)
-				{
-					// Before the cache invalidation below, so Next reads the new links.
-					(new \App\modules\booking\repositories\BanedagbokCourtLinkRepository())
-						->replaceForVenue($id, (int)$courts_venue_unit_id, $court_links);
-				}
-
-				// Invalidate Next.js caches (server-side + client-side via WebSocket)
+				// Invalidate Next.js caches (server-side + client-side via WebSocket): after the save, so Next reads
+				// the new links.
 				if (class_exists('\App\modules\bookingfrontend\services\CacheService'))
 				{
 					$cache = new \App\modules\bookingfrontend\services\CacheService();
-					$cache->invalidateBuilding((int)$receipt['id']);
+					$cache->invalidateBuilding((int)$id);
 				}
 
-				self::redirect(array('menuaction' => 'booking.uibuilding.show', 'id' => $receipt['id']));
+				self::redirect(array('menuaction' => 'booking.uibuilding.show', 'id' => $id));
 			}
 		}
 		$activity_data = $this->activity_bo->get_top_level();
@@ -596,7 +650,7 @@ class booking_uibuilding extends booking_uicommon
 			'activitydata' => $activity_data,
 			'langs'		   => $langs,
 			'banedagbok_courts' => $this->get_banedagbok_court_table(
-				$id, $saved_venue_unit_id, $may_write_venue, $posted_courts, $errors['banedagbok_court_links'] ?? ''
+				$id, $saved_venue_unit_id, $may_write_venue, $posted_courts, $deletions, $errors['banedagbok_court_links'] ?? ''
 			)
 		));
 	}

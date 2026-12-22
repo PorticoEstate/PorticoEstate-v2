@@ -18,17 +18,19 @@ final class BanedagbokCourtTable
 	 *                     does not apply, the resource is no option, and the next save drops it.
 	 *          A link to a resource that has left the building is not shown; the next save drops it too.
 	 * options  the resources that can be linked, none selected: for a court without links.
-	 * stale    the links made for another venue than the building's current one, per venue and court. They are kept, and
-	 *          apply again if the building gets that venue back.
+	 * stale    the links made for another venue than the building's current one, per venue, each with the key that marks
+	 *          it for deletion. They are kept until then, and apply again if the building gets that venue back.
 	 *
 	 * @param array $links BanedagbokCourtLinkRepository::allLinks()
 	 * @param array $resources BanedagbokCourtLinkRepository::buildingResources()
 	 * @param array<int, array{court: mixed, resource_ids: mixed}>|null $posted the courts of a refused save: each one
 	 *     replaces what is saved for that court. Null shows what is saved.
+	 * @param array $deletions the keys of the links marked for deletion in a refused save, as posted: still marked
 	 * @return array{courts: array, options: array, stale: array}
 	 */
-	public static function build(array $links, array $resources, ?array $posted = null): array
+	public static function build(array $links, array $resources, ?array $posted = null, array $deletions = []): array
 	{
+		$marked = array_fill_keys(array_map([BanedagbokCourtLinkRepository::class, 'normaliseCourtName'], array_filter($deletions, 'is_string')), true);
 		$names = array_column($resources, 'name', 'id');
 		$linkable = array_filter($resources, static fn(array $resource): bool => !$resource['own_venue']);
 		$linkableIds = array_fill_keys(array_column($linkable, 'id'), true);
@@ -39,7 +41,13 @@ final class BanedagbokCourtTable
 		{
 			if ($link['stale'])
 			{
-				$stale[$link['venue_unit_id']][$link['court_name']][] = $link['resource_name'];
+				$key = BanedagbokCourtLinkRepository::linkKey($link);
+				$stale[$link['venue_unit_id']][] = [
+					'key' => $key,
+					'court' => $link['court_name'],
+					'resource' => $link['resource_name'],
+					'marked' => isset($marked[$key]) ? 1 : 0,
+				];
 			}
 			else if ($link['resource_in_building'])
 			{
@@ -85,15 +93,9 @@ final class BanedagbokCourtTable
 		}
 
 		$staleRows = [];
-		foreach ($stale as $venueUnitId => $staleCourts)
+		foreach ($stale as $venueUnitId => $staleLinks)
 		{
-			$staleRows[] = [
-				'venue_unit_id' => $venueUnitId,
-				'courts' => array_map(static fn(string $court, array $resourceNames): array => [
-					'court' => $court,
-					'resources' => implode(', ', $resourceNames),
-				], array_map('strval', array_keys($staleCourts)), array_values($staleCourts)),
-			];
+			$staleRows[] = ['venue_unit_id' => $venueUnitId, 'links' => $staleLinks];
 		}
 
 		return ['courts' => $rows, 'options' => self::options($linkable, []), 'stale' => $staleRows];

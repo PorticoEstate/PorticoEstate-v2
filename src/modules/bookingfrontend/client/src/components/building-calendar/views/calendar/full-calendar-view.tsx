@@ -42,7 +42,7 @@ import {isApplicationDeactivated} from "@/service/utils/deactivation-utils";
 import {closingAxisLabel, SLOT_LABEL_FORMAT} from "@/components/building-calendar/util/closing-axis-label";
 import {findSelectionOverlap} from "@/components/building-calendar/util/selection-overlap";
 import {FCallExternalMatchConverter, isExternalMatchEvent, isExternalMatchVisible} from "@/components/building-calendar/util/external-match-converter";
-import {widenForLane} from "@/components/building-calendar/util/external-match-lane";
+import {hoursDrawnForLane, widenForLane} from "@/components/building-calendar/util/external-match-lane";
 import EventContentExternalMatch from "@/components/building-calendar/modules/event/content/event-content-external-match";
 import type {IExternalMatch} from "@/service/external-matches/external-match.types";
 
@@ -62,6 +62,9 @@ interface FullCalendarViewProps {
 	handleDateSelect?: (selectInfo?: Partial<DateSelectArg>) => void,
 	highlightEvent?: HighlightEntity
 }
+
+/** One and the same array, so that a calendar without such hours is not given new events. */
+const NO_CLOSED_HOURS: FCallBackgroundEvent[] = [];
 
 const FullCalendarView: FC<FullCalendarViewProps> = (props) => {
 	const {
@@ -1018,7 +1021,23 @@ const FullCalendarView: FC<FullCalendarViewProps> = (props) => {
 
 
 
-	const calendarVisEvents = useMemo(() => [...calendarEvents, ...tempEventArr, currentTempEvent].filter(Boolean) as EventInput[], [calendarEvents, tempEventArr, currentTempEvent]);
+	// The hours drawn only for the lane's matches look closed, on every day shown. With business hours FullCalendar has
+	// greyed them already. Only a look: they are not marked `closed`, which checkEventOverlap would read.
+	const laneClosedHours = useMemo<FCallBackgroundEvent[]>(() => {
+		if (!viewStart || !viewEnd || businessHours.length > 0) return NO_CLOSED_HOURS;
+		const days = Array.from({length: Math.round(viewEnd.diff(viewStart, 'days').days)}, (_, day) => viewStart.plus({days: day}));
+		const greyed = calendarEvents.filter((event): event is FCallBackgroundEvent =>
+			'display' in event && event.display === 'background' && event.classNames === styles.closedHours);
+		const hours = hoursDrawnForLane({min: slotMinTime, max: slotMaxTime}, drawnSlots, days, greyed);
+		return hours.length === 0 ? NO_CLOSED_HOURS : hours.map(span => ({
+			...span,
+			display: 'background',
+			classNames: styles.closedHours,
+			extendedProps: {type: 'background', source: 'lane'}
+		}));
+	}, [viewStart, viewEnd, businessHours, calendarEvents, slotMinTime, slotMaxTime, drawnSlots]);
+
+	const calendarVisEvents = useMemo(() => [...calendarEvents, ...laneClosedHours, ...tempEventArr, currentTempEvent].filter(Boolean) as EventInput[], [calendarEvents, laneClosedHours, tempEventArr, currentTempEvent]);
 
 	// The closing time is labelled only in the time-grid views, the ones that have a time axis (#1537).
 	const closingLabel = viewMode.startsWith('timeGrid') ? closingAxisLabel(drawnSlots.max, DateTime.local().locale) : null;

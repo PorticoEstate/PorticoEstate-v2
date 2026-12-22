@@ -197,7 +197,7 @@ Bane-ID og banenavn vises også på ressursens visningsside.
 Bygg → velg bygget → **Rediger** → feltet **«Banedagbok bane-ID (venueUnitId)»**. Det gjelder ressursene i bygget som ikke har egen bane-ID; en ressurs med egen bane-ID bruker alltid sin egen. Tomt felt betyr at bygget ikke er koblet.
 
 - **Gyldig verdi:** et positivt heltall uten fortegn og uten innledende null, høyst 2147483647. `033848`, `+33848`, `3.5`, `0` og `abc` avvises med en feilmelding, og bygget lagres ikke.
-- **Banene i bygget** kobles til ressurser i en egen tabell, `bb_building_banedagbok_court`: én rad per bane og ressurs. Hver rad husker hvilken bane-ID den ble laget for, og gjelder bare så lenge bygget har den bane-ID-en. Endres bane-ID-en på bygget (i skjemaet, ved import eller i databasen), slutter de gamle koblingene å gjelde med en gang, uten at noe slettes; settes den gamle bane-ID-en tilbake, gjelder de igjen. En kobling til en ressurs som har fått egen bane-ID, eller som ikke lenger hører til bygget, gjelder heller ikke.
+- **Banene i bygget** kobles til ressurser i en egen tabell, `bb_building_banedagbok_court`: én rad per bane og ressurs. Hver rad husker hvilken bane-ID den ble laget for, og gjelder bare så lenge bygget har den bane-ID-en. Endres bane-ID-en på bygget (i skjemaet, ved import eller i databasen), slutter de gamle koblingene å gjelde med en gang, uten at noe slettes; settes den gamle bane-ID-en tilbake, gjelder de igjen, med mindre de er slettet i skjemaet (se under). En kobling til en ressurs som har fått egen bane-ID, eller som ikke lenger hører til bygget, gjelder heller ikke.
 - **Innbyggersidene** bruker bare koblingene som gjelder (`banedagbok_court_links` i `GET /bookingfrontend/buildings/{id}`).
 
 **Slik kobles banene:**
@@ -207,7 +207,8 @@ Bygg → velg bygget → **Rediger** → feltet **«Banedagbok bane-ID (venueUni
 3. Velg én eller flere ressurser for hver bane og lagre. En bane uten ressurs er «Ikke koblet».
 
 - Ressurser med egen bane-ID kan ikke velges. Har en koblet ressurs fått egen bane-ID etterpå, står det ved banen, og koblingen fjernes neste gang bygget lagres.
-- Koblinger laget for en tidligere bane-ID står under tabellen. De brukes ikke, og kan bare endres ved å sette den bane-ID-en tilbake.
+- Koblinger laget for en tidligere bane-ID står under tabellen, også når bygget ikke har bane-ID nå. De brukes ikke. Kryss av for dem som skal slettes, og lagre. Ingenting slettes av seg selv.
+- En kobling som er krysset av for sletting, kan ikke gjelde bane-ID-en bygget har, eller den det får med samme lagring. Da lagres ingenting, og kryssene beholdes. Det samme skjer når noen andre har slettet koblingen i mellomtiden.
 - «Banene kunne ikke hentes nå»: ruta svarte ikke, eller svarte `unavailable`, `disabled` eller `unlinked` (2.5). De lagrede koblingene vises og kan endres som vanlig.
 - Er en av koblingene ugyldig, lagres ingenting av bygget. Feilen står ved tabellen, og valgene i skjemaet beholdes.
 - En bruker som ikke kan endre bane-ID-en på bygget, ser koblingene som tekst.
@@ -228,7 +229,7 @@ Bygg → velg bygget → **Rediger** → feltet **«Banedagbok bane-ID (venueUni
 - Er noen ressurser krysset av, vises disse kampene bare når «Bane (Banedagboka)» også er krysset av. Er bare den krysset av, vises alt, som når ingenting er krysset av.
 - «Velg alle» gjelder bare ressursene.
 
-Boksen er ikke en ressurs: den endrer ikke hvilke ressurser en søknad gjelder, ledig tid eller hvilke tider som kan velges. Verktøytipset til kampen viser banen. Boksen finnes ikke i kalenderen til en organisasjon.
+Boksen er ikke en ressurs: den endrer ikke hvilke ressurser en søknad gjelder, ledig tid eller hvilke tider som kan velges. Er en slik kamp utenom tidene som kan velges, vises timene som kommer med for kampens skyld, som stengt. Verktøytipset til kampen viser banen. Boksen finnes ikke i kalenderen til en organisasjon.
 
 Kamper på en ressurs sin egen bane-ID som ressursens banenavn siler bort, vises ingen steder, med mindre det er samme bane-ID som bygget sin.
 
@@ -262,7 +263,7 @@ Eiendom sitt verktøy for å kopiere databasen til et annet domene (`property.ui
 
 - **Avslått, eller ingen kilde?** Svaret er `disabled`. Er `EXTERNAL_MATCHES_DISABLED=1` satt, fjern den. Ellers er `BANEDAGBOKA_SOURCE` ikke `nif`: sett den til `nif`, med NIF-klienten (2.1). Står den på `handball`, er det kilden som er slått av med vilje (1.1). Loggen sier hvilken (2.5). Kjør `up -d` etterpå.
 - **Riktig bane-ID?** Sammenlign tallet med `venueUnitId=` i Banedagbok-lenken.
-- **Banenavnet?** Prøv med tomt banenavn. Treffer navnet ingen kamper, står dette i loggen, med banene anlegget faktisk har: `[external-matches] court filter «<navn>» matched none of <antall> at venue <ID>; courts there: …`
+- **Banenavnet?** Et banenavn med `(`, `)`, `;`, `=` eller `--` ble tidligere lagret feil på ressursen og traff ingen kamper, selv om det så riktig ut i skjemaet. Åpne ressursen, velg **Rediger** og lagre på nytt, så er det rettet. Prøv ellers med tomt banenavn. Treffer navnet ingen kamper, står dette i loggen, med banene anlegget faktisk har: `[external-matches] court filter «<navn>» matched none of <antall> at venue <ID>; courts there: …`
 - **NIF avviser klienten?** `reason=token_invalid_client` i loggen. Klient-ID-en er bygd inn (`AktivKommune`), og en `NIF_CLIENT_ID` i miljøet brukes ikke (1). Kontroller hemmeligheten (2.1, og lekkasjesjekken i 2.5 viser om den er satt).
 - **Er kilden oppe?** `unavailable`, eller `result=error reason=…` i loggen, betyr at kilden ikke svarte eller at NIF avviste klienten. Etter en feil venter serveren fra 30 sekunder og lenger for hver ny feil før den prøver samme anlegg igjen. Siste gode svar vises i høyst 1 time etter at det ble hentet (eller i `NIF_CACHE_TTL_S` når den er lengre); varer feilen lenger, vises ingen kamper før NIF svarer igjen.
 - **Feil i oppsettet?** `nif cannot run: <VARIABEL> …` i loggen: variabelen mangler eller har ugyldig verdi, og svaret er `unavailable`. `BANEDAGBOKA_SOURCE is not nif, the only source` betyr skrivefeil i kilden.

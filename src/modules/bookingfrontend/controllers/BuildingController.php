@@ -7,6 +7,7 @@ use App\modules\bookingfrontend\models\AgeGroup;
 use App\modules\bookingfrontend\models\Audience;
 use App\modules\booking\models\Building;
 use App\modules\booking\models\Document;
+use App\modules\booking\repositories\BanedagbokCourtLinkRepository;
 use App\modules\bookingfrontend\models\Season;
 use DateTime;
 use DateTimeZone;
@@ -235,8 +236,24 @@ class BuildingController extends DocumentController
 	 *     ),
 	 *     @OA\Response(
 	 *         response=200,
-	 *         description="Building details",
-	 *         @OA\JsonContent(ref="#/components/schemas/Building")
+	 *         description="Building details, with the building's effective Banedagbok court links",
+	 *         @OA\JsonContent(
+	 *             allOf={
+	 *                 @OA\Schema(ref="#/components/schemas/Building"),
+	 *                 @OA\Schema(
+	 *                     @OA\Property(
+	 *                         property="banedagbok_court_links",
+	 *                         type="array",
+	 *                         description="The courts of the building's Banedagbok venue that are linked to its resources, with the resources each court's matches are shown on. Only effective links: made for the building's current venue, to a resource that is still in the building and has no venue of its own. Not filtered by active or hidden_in_frontend. A court that is absent is not linked. Empty when the building has no venue or no links (part of GH issue 1583).",
+	 *                         @OA\Items(
+	 *                             type="object",
+	 *                             @OA\Property(property="court", type="string", maxLength=200, description="The court as Banedagboka names it"),
+	 *                             @OA\Property(property="resource_ids", type="array", @OA\Items(type="integer"))
+	 *                         )
+	 *                     )
+	 *                 )
+	 *             }
+	 *         )
 	 *     ),
 	 *     @OA\Response(
 	 *         response=404,
@@ -268,7 +285,9 @@ class BuildingController extends DocumentController
 			}
 
 			$building = new Building($result);
-			$response->getBody()->write(json_encode($building->serialize($this->getUserRoles())));
+			$data = $building->serialize($this->getUserRoles());
+			$data['banedagbok_court_links'] = (new BanedagbokCourtLinkRepository($this->db))->effectiveLinks((int)$result['id']);
+			$response->getBody()->write(json_encode($data));
 			return $response->withHeader('Content-Type', 'application/json')->withStatus(200);
 		} catch (Exception $e)
 		{

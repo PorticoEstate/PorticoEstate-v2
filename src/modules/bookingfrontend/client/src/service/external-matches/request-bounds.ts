@@ -1,7 +1,7 @@
 /**
- * Input bounding for the public `api/external-matches` route (part of GH issue 1583).
+ * Input bounding for the public `api/external-matches` routes (part of GH issue 1583).
  *
- * The route is anonymous, so every value that reaches the upstream or the cache key is bounded here:
+ * The routes are anonymous, so every value that reaches the upstream or the cache key is bounded here:
  * a positive building id (never a venue id), and at most MAX_WEEKS_PER_REQUEST weeks, each normalised to
  * its Monday and kept inside a fixed window around today. Self-contained so `node --test` can load it.
  */
@@ -23,6 +23,25 @@ export function parsePositiveInt4(raw: string | null | undefined): number | null
 	}
 	const value = Number(raw);
 	return value <= INT4_MAX ? value : null;
+}
+
+/** What the courts route is asked for: the resource's venue or the building's. */
+export type CourtsQuery = { resourceId: number } | { buildingId: number } | { error: string };
+
+/**
+ * The courts route's `resource_id` or `building_id`, exactly one of them. No other parameter is read: a venue id is
+ * never taken from the request.
+ */
+export function parseCourtsQuery(params: URLSearchParams): CourtsQuery {
+	if (params.has('building_id')) {
+		if (params.has('resource_id')) {
+			return {error: 'give either resource_id or building_id, not both'};
+		}
+		const buildingId = parsePositiveInt4(params.get('building_id'));
+		return buildingId === null ? {error: 'building_id must be a positive integer'} : {buildingId};
+	}
+	const resourceId = parsePositiveInt4(params.get('resource_id'));
+	return resourceId === null ? {error: 'resource_id must be a positive integer'} : {resourceId};
 }
 
 export type WeeksResult = { weeks: string[] } | { error: string };

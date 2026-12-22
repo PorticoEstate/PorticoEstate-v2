@@ -311,6 +311,16 @@
 					</div>
 				</xsl:if>
 				<div class="pure-control-group">
+					<label for="field_banedagbok_venue_unit_id">
+						<xsl:value-of select="php:function('lang', 'banedagbok_venue_unit_id')"/>
+					</label>
+					<input type="text" inputmode="numeric" pattern="[1-9][0-9]*" maxlength="10" id="field_banedagbok_venue_unit_id" name="banedagbok_venue_unit_id" value="{building/banedagbok_venue_unit_id}" class="pure-input-3-4" aria-describedby="field_banedagbok_venue_unit_id_help"/>
+					<div id="field_banedagbok_venue_unit_id_help" class="pure-form-message-inline">
+						<xsl:value-of select="php:function('lang', 'banedagbok_building_venue_help')"/>
+					</div>
+				</div>
+				<xsl:apply-templates select="banedagbok_courts"/>
+				<div class="pure-control-group">
 					<label for="field_calendar_text">
 						<xsl:value-of select="php:function('lang', 'Calendar text')" />
 					</label>
@@ -398,4 +408,152 @@
 			</input>
 		</div>
 	</form>
+</xsl:template>
+
+<!-- The court table (part of GH issue 1583). building_banedagbok.js adds the courts that have no link yet. -->
+<xsl:template match="banedagbok_courts" xmlns:php="http://php.net/xsl">
+	<div id="banedagbok_courts" class="pure-control-group banedagbok-courts" role="group" aria-labelledby="banedagbok_courts_label"
+		data-building-id="{building_id}" data-venue-unit-id="{venue_unit_id}"
+		data-text-loading="{php:function('lang', 'banedagbok_building_courts_loading')}"
+		data-text-save-first="{php:function('lang', 'banedagbok_building_courts_save_first')}"
+		data-text-none="{php:function('lang', 'banedagbok_building_courts_none')}"
+		data-text-unavailable="{php:function('lang', 'banedagbok_building_courts_unavailable')}"
+		data-text-unlinked="{php:function('lang', 'banedagbok_building_court_unlinked')}">
+		<xsl:if test="venue_unit_id = '' and not(stale)">
+			<xsl:attribute name="hidden">hidden</xsl:attribute>
+		</xsl:if>
+		<label id="banedagbok_courts_label">
+			<xsl:value-of select="php:function('lang', 'banedagbok_building_section')"/>
+		</label>
+		<div class="custom-container pure-input-3-4">
+			<xsl:if test="error != ''">
+				<p class="banedagbok-courts__error" role="alert">
+					<xsl:value-of select="error"/>
+				</p>
+			</xsl:if>
+			<p id="banedagbok_courts_status" class="banedagbok-courts__status" role="status" hidden="hidden"></p>
+			<xsl:if test="venue_unit_id != ''">
+				<xsl:if test="may_write = 1">
+					<input type="hidden" name="banedagbok_court_links_posted" value="1"/>
+					<input type="hidden" name="banedagbok_court_links_venue" value="{venue_unit_id}"/>
+				</xsl:if>
+				<table id="banedagbok_courts_table" class="pure-table pure-table-bordered banedagbok-courts__table">
+					<xsl:if test="not(courts)">
+						<xsl:attribute name="hidden">hidden</xsl:attribute>
+					</xsl:if>
+					<thead>
+						<tr>
+							<th scope="col">
+								<xsl:value-of select="php:function('lang', 'banedagbok_building_courts')"/>
+							</th>
+							<th scope="col">
+								<xsl:value-of select="php:function('lang', 'banedagbok_building_court_resources')"/>
+							</th>
+						</tr>
+					</thead>
+					<tbody>
+						<xsl:for-each select="courts">
+							<xsl:call-template name="banedagbok_court_row">
+								<xsl:with-param name="field" select="concat('banedagbok_court_links[', position(), ']')"/>
+								<xsl:with-param name="may_write" select="../may_write"/>
+							</xsl:call-template>
+						</xsl:for-each>
+					</tbody>
+				</table>
+				<template id="banedagbok_court_row">
+					<xsl:call-template name="banedagbok_court_row">
+						<xsl:with-param name="may_write" select="may_write"/>
+					</xsl:call-template>
+				</template>
+				<div class="banedagbok-courts__help">
+					<xsl:if test="may_write = 1">
+						<xsl:value-of select="php:function('lang', 'banedagbok_building_court_resources_help')"/>
+						<xsl:text> </xsl:text>
+					</xsl:if>
+					<xsl:value-of select="php:function('lang', 'banedagbok_building_courts_lane_help')"/>
+				</div>
+			</xsl:if>
+			<xsl:if test="stale">
+				<div id="banedagbok_courts_stale" class="banedagbok-courts__stale">
+					<xsl:for-each select="stale">
+						<p>
+							<xsl:value-of select="php:function('lang', 'banedagbok_building_court_links_stale', string(venue_unit_id))"/>
+						</p>
+						<ul>
+							<xsl:for-each select="courts">
+								<li>
+									<xsl:value-of select="court"/>
+									<xsl:text>: </xsl:text>
+									<xsl:value-of select="resources"/>
+								</li>
+							</xsl:for-each>
+						</ul>
+					</xsl:for-each>
+				</div>
+			</xsl:if>
+		</div>
+	</div>
+</xsl:template>
+
+<!-- One court: of a court node, or empty with every option when called on banedagbok_courts itself. -->
+<xsl:template name="banedagbok_court_row" xmlns:php="http://php.net/xsl">
+	<xsl:param name="field"/>
+	<xsl:param name="may_write"/>
+	<tr>
+		<td>
+			<span class="banedagbok-courts__name"><xsl:value-of select="court"/></span>
+			<span class="banedagbok-courts__no-upcoming" hidden="hidden">
+				<xsl:text> (</xsl:text>
+				<xsl:value-of select="php:function('lang', 'banedagbok_building_court_no_upcoming')"/>
+				<xsl:text>)</xsl:text>
+			</span>
+		</td>
+		<td>
+			<xsl:choose>
+				<xsl:when test="$may_write = 1">
+					<input type="hidden" value="{court}">
+						<xsl:if test="$field != ''">
+							<xsl:attribute name="name"><xsl:value-of select="concat($field, '[court]')"/></xsl:attribute>
+						</xsl:if>
+					</input>
+					<select multiple="multiple" aria-label="{court}">
+						<xsl:if test="$field != ''">
+							<xsl:attribute name="name"><xsl:value-of select="concat($field, '[resource_ids][]')"/></xsl:attribute>
+						</xsl:if>
+						<xsl:for-each select="options">
+							<option value="{id}">
+								<xsl:if test="selected = 1">
+									<xsl:attribute name="selected">selected</xsl:attribute>
+								</xsl:if>
+								<xsl:call-template name="banedagbok_resource_name"/>
+							</option>
+						</xsl:for-each>
+					</select>
+				</xsl:when>
+				<xsl:when test="options[selected = 1]">
+					<xsl:for-each select="options[selected = 1]">
+						<xsl:if test="position() != 1">, </xsl:if>
+						<xsl:call-template name="banedagbok_resource_name"/>
+					</xsl:for-each>
+				</xsl:when>
+				<xsl:otherwise>
+					<xsl:value-of select="php:function('lang', 'banedagbok_building_court_unlinked')"/>
+				</xsl:otherwise>
+			</xsl:choose>
+			<xsl:for-each select="inert">
+				<p class="banedagbok-courts__inert">
+					<xsl:value-of select="php:function('lang', 'banedagbok_building_court_link_inert', string(name))"/>
+				</p>
+			</xsl:for-each>
+		</td>
+	</tr>
+</xsl:template>
+
+<xsl:template name="banedagbok_resource_name" xmlns:php="http://php.net/xsl">
+	<xsl:value-of select="name"/>
+	<xsl:if test="active = 0">
+		<xsl:text> (</xsl:text>
+		<xsl:value-of select="php:function('lang', 'inactive')"/>
+		<xsl:text>)</xsl:text>
+	</xsl:if>
 </xsl:template>

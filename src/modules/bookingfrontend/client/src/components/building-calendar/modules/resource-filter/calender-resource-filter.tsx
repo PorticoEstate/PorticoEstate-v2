@@ -5,7 +5,9 @@ import {Checkbox, Button, Fieldset, Radio} from "@digdir/designsystemet-react";
 import {
 	useCurrentBuilding,
 	useCurrentOrganization,
-	useEnabledResources, useIsOrganization,
+	useEnabledResources,
+	useExternalMatchLane,
+	useIsOrganization,
 	useResourceHighlight,
 	useTempEvents
 } from "@/components/building-calendar/calendar-context";
@@ -24,6 +26,12 @@ import {useBuilding} from "@/service/api/building";
 import {isApplicationDeactivated} from "@/service/utils/deactivation-utils";
 import {IResource} from "@/service/types/resource.types";
 import {HospitalityLine} from "@/components/hospitality-notice/hospitality-notice";
+import {BANEDAGBOKA_LANE_RESOURCE_ID} from "@/components/building-calendar/util/external-match-lane";
+import {
+	toggleAllResources,
+	toggleLane,
+	toggleResource
+} from "@/components/building-calendar/modules/resource-filter/filter-selection";
 
 
 interface GroupedResources {
@@ -45,6 +53,8 @@ interface CalendarResourceFilterProps {
 	transparent: boolean;
 	setOpen: (open: boolean) => void;
 	filteredResources?: IResource[];
+	/** Whether the lane «Bane (Banedagboka)» has a match in the weeks shown; without one it has no checkbox. */
+	hasLaneMatches?: boolean;
 }
 
 
@@ -52,7 +62,8 @@ const CalendarResourceFilter: FC<CalendarResourceFilterProps> = ({
 																	 open,
 																	 transparent,
 																	 setOpen,
-																	 filteredResources
+																	 filteredResources,
+																	 hasLaneMatches = false
 																 }) => {
 	const buildingId = useCurrentBuilding();
 	const organization = useCurrentOrganization();
@@ -61,6 +72,7 @@ const CalendarResourceFilter: FC<CalendarResourceFilterProps> = ({
 	const t = useTrans();
 	const [popperResource, setPopperResource] = useState<CalendarResourceFilterOption | null>(null);
 	const {setEnabledResources, enabledResources} = useEnabledResources();
+	const {laneSelected, setLaneSelected} = useExternalMatchLane();
 	const {resourceHighlight} = useResourceHighlight();
 	const queryClient = useQueryClient();
 	const {data: building} = useBuilding(buildingId);
@@ -169,52 +181,12 @@ const CalendarResourceFilter: FC<CalendarResourceFilterProps> = ({
 
 
 	const onToggle = (resourceId: string, isSlotted: boolean) => {
-		setEnabledResources(prevEnabled => {
-			if (isSlotted) {
-				// If selecting a slotted resource, clear everything and only select this one
-				return new Set([resourceId]);
-			} else {
-				// If selecting a normal resource:
-				const newEnabled = new Set(prevEnabled);
-
-				// First check if there's any slotted resource selected
-				const hasSlottedResource = groupedResources.slotted.some(r =>
-					prevEnabled.has(r.value)
-				);
-
-				// If there was a slotted resource selected, clear everything first
-				if (hasSlottedResource) {
-					newEnabled.clear();
-				}
-
-				// Then toggle the normal resource
-				if (newEnabled.has(resourceId)) {
-					newEnabled.delete(resourceId);
-				} else {
-					newEnabled.add(resourceId);
-				}
-
-				return newEnabled;
-			}
-		});
+		setEnabledResources(prevEnabled =>
+			toggleResource(prevEnabled, resourceId, isSlotted, groupedResources.slotted.map(r => r.value)));
 	};
 
 	const onToggleAll = (resources: CalendarResourceFilterOption[]) => {
-		setEnabledResources(prevEnabled => {
-			// Check if all normal resources are currently selected
-			const allSelected = resources.every(r => prevEnabled.has(r.value));
-
-			if (allSelected) {
-				// If all are selected, clear only the normal resources
-				const newEnabled = new Set(prevEnabled);
-				resources.forEach(r => newEnabled.delete(r.value));
-				return newEnabled;
-			} else {
-				// If not all selected, clear everything (including any slotted resource)
-				// and select all normal resources
-				return new Set(resources.map(r => r.value));
-			}
-		});
+		setEnabledResources(prevEnabled => toggleAllResources(prevEnabled, resources.map(r => r.value)));
 	};
 
 	// console.log('enabled', enabledResources, resources)
@@ -298,6 +270,19 @@ const CalendarResourceFilter: FC<CalendarResourceFilterProps> = ({
 						</div>
 					))}
 				</Fieldset>
+			)}
+			{hasLaneMatches && (
+				<div className={`${styles.resourceItem} ${styles.laneItem} ${laneSelected ? styles.active : ''}`}>
+					<Checkbox
+						value={'external-match-lane'}
+						id={'external-match-lane'}
+						checked={laneSelected}
+						onChange={() => setLaneSelected(toggleLane)}
+						label={<ResourceLabel resource={{label: t('bookingfrontend.external_match_lane'), value: `${BANEDAGBOKA_LANE_RESOURCE_ID}`}}/>}
+						description={t('bookingfrontend.external_match_lane_help')}
+						className={styles.resourceCheckbox}
+					/>
+				</div>
 			)}
 
 

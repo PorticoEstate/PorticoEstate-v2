@@ -272,6 +272,42 @@ describe('knownCourts (NIF): the admin hint reads memory only', () => {
 	});
 });
 
+describe('courts (NIF): the courts of every match to come', () => {
+	test('one call answers the courts and every week; after a failure, the last good courts until their max age', async () => {
+		let clock = T0;
+		let fetches = 0;
+		let failing = false;
+		const body = [
+			row(),
+			row({matchId: 2, activityAreaName: 'Eidsvåghallen - Mini 1', matchDate: '2027-03-06T00:00:00'}),
+			row({matchId: 3}),
+			row({matchId: 4, activityAreaName: null}),
+		];
+		const client = createNifVenueMatchesClient({
+			path: PATH,
+			now: () => clock,
+			log: () => {},
+			tokens: {getToken: async () => 'tok', invalidate: () => {}},
+			fetchImpl: async () => (fetches++, failing ? new Response('oops', {status: 503}) : new Response(JSON.stringify(body))),
+		});
+		const ORIGIN = 'https://data.nif.no';
+		const courts = ['Eidsvåghallen - Kortbane', 'Eidsvåghallen - Mini 1'];
+		assert.deepEqual(await client.courts(ORIGIN, 33848), {state: 'ok', courts});
+		assert.equal((await client.getWeek(ORIGIN, 33848, '2026-11-30')).matches.length, 3);
+		clock = T0 + NIF_CACHE_TTL_MS - 1;
+		assert.deepEqual(await client.courts(ORIGIN, 33848), {state: 'ok', courts});
+		assert.equal(fetches, 1);
+
+		failing = true;
+		clock = T0 + NIF_CACHE_TTL_MS;
+		assert.deepEqual(await client.courts(ORIGIN, 33848), {state: 'stale', courts});
+		assert.deepEqual(await client.courts(ORIGIN, 33848), {state: 'stale', courts});
+		assert.equal(fetches, 2, 'not asked again while the venue cools down');
+		clock = T0 + LAST_GOOD_MAX_AGE_MS;
+		assert.deepEqual(await client.courts(ORIGIN, 33848), {state: 'unavailable'});
+	});
+});
+
 describe('parseVenueResponse', () => {
 	const isSchema = e => e instanceof NifUpstreamError && e.reason === 'schema';
 	test('deduplicated by matchId and sorted by start', () => {

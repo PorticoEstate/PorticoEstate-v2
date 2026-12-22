@@ -1356,3 +1356,5 @@ resource_already_booked_applied	bookingfrontend	en	{{resource}} is not available
 resource_already_booked_taken	bookingfrontend	en	{{resource}} is not available {{from}}–{{to}}: the time has already been allocated or booked.
 resource_already_booked_in_progress	bookingfrontend	en	{{resource}} is not available {{from}}–{{to}}: someone else is booking this time right now.
 resource_already_booked_own	bookingfrontend	en	You have already applied for {{resource}} {{from}}–{{to}}.
+external_match_lane	bookingfrontend	en	Court (Banedagboka)
+external_match_lane_help	bookingfrontend	en	Shows matches on courts that are not linked to a resource. Hidden when you select specific resources, unless you also tick this box.

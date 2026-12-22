@@ -29,7 +29,7 @@
  *   An empty array and a 204 are a success.
  */
 import {DateTime} from 'luxon';
-import type {BanedagbokaClient, BanedagbokaMatch, WeekResult} from './banedagboka';
+import type {BanedagbokaClient, BanedagbokaMatch, CourtsResult, WeekResult} from './banedagboka';
 
 const OSLO_ZONE = 'Europe/Oslo';
 
@@ -534,7 +534,8 @@ export interface NifVenueMatchesClientOptions {
 
 /**
  * The same interface as the handball.no client, so the route's handler serves either. `getWeek` answers the
- * matches that start in the week of `monday`, cut from the venue's answer; `cacheSize` counts venues.
+ * matches that start in the week of `monday`, and `courts` the courts of every match to come, both cut from the
+ * venue's one answer; `cacheSize` counts venues.
  */
 export function createNifVenueMatchesClient(options: NifVenueMatchesClientOptions): BanedagbokaClient {
 	const fetchImpl = options.fetchImpl ?? ((input: RequestInfo | URL, init?: RequestInit) => fetch(input, init));
@@ -703,6 +704,9 @@ export function createNifVenueMatchesClient(options: NifVenueMatchesClientOption
 		return request;
 	};
 
+	const courtNames = (matches: BanedagbokaMatch[]): string[] =>
+		[...new Set(matches.map(match => match.place_name).filter(name => name !== ''))];
+
 	return {
 		getWeek(origin, venueUnitId, monday) {
 			const weekStart = DateTime.fromISO(monday, {zone: OSLO_ZONE});
@@ -729,7 +733,12 @@ export function createNifVenueMatchesClient(options: NifVenueMatchesClientOption
 			if (!entry || now() - entry.at >= lastGoodMaxAgeMs) {
 				return [];
 			}
-			return [...new Set(entry.matches.map(match => match.place_name).filter(name => name !== ''))];
+			return courtNames(entry.matches);
+		},
+		courts(origin, venueUnitId) {
+			return getVenue(origin, venueUnitId).then((result): CourtsResult => result.state === 'unavailable'
+				? result
+				: {state: result.state, courts: courtNames(result.matches)});
 		},
 	};
 }

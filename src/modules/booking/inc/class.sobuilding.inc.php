@@ -26,6 +26,7 @@
 				'deactivate_application' => array('type' => 'int'),
 				'deactivate_sendmessage' => array('type' => 'int'),
 				'extra_kalendar' => array('type' => 'int'),
+				'banedagbok_venue_unit_id' => array('type' => 'int', 'required' => false),
 				'location_code' => array('type' => 'string', 'required' => false),
 				'activity_id' => array('type' => 'int', 'required' => true),
 				'part_of_town_id' => array('type' => 'string',
@@ -240,8 +241,34 @@
 
 		}
 
+		/**
+		 * An empty Banedagbok venue field unlinks the building (part of GH issue 1583): store NULL, never 0. The form
+		 * declares the field 'string' (uibuilding), because an 'int' field turns '' into 0, which the CHECK refuses.
+		 */
+		protected function preValidate( &$entity )
+		{
+			if (array_key_exists('banedagbok_venue_unit_id', $entity) && is_string($entity['banedagbok_venue_unit_id']))
+			{
+				$entity['banedagbok_venue_unit_id'] = trim($entity['banedagbok_venue_unit_id']);
+				if ($entity['banedagbok_venue_unit_id'] === '')
+				{
+					$entity['banedagbok_venue_unit_id'] = null;
+				}
+			}
+		}
+
 		protected function doValidate( $entity, booking_errorstack $errors )
 		{
+			/**
+			 * The Banedagbok venue unit id is a positive whole number without sign or leading zero that fits an int4,
+			 * or NULL. It is checked on its raw text, because the int marshalling would turn «abc» into 0, and before
+			 * the early return below, so it is reported together with the other field errors.
+			 */
+			$venueUnitId = $entity['banedagbok_venue_unit_id'] ?? null;
+			if ($venueUnitId !== null && !\App\modules\booking\helpers\BanedagbokVenueUnitId::isValid($venueUnitId))
+			{
+				$errors['banedagbok_venue_unit_id'] = lang('banedagbok_venue_unit_id_invalid');
+			}
 
 			if (count($errors) > 0)
 			{

@@ -18,7 +18,8 @@ import {useBuilding} from "@/service/api/building";
 import { IResource } from '@/service/types/resource.types';
 import FullCalendar from "@fullcalendar/react";
 import {useBuildingExternalMatches} from "@/service/hooks/external-matches-hooks";
-import type {IExternalMatch} from "@/service/external-matches/external-match.types";
+import {laneMatchesBetween, toCalendarMatches} from "@/components/building-calendar/util/external-match-lane";
+import {useTrans} from "@/app/i18n/ClientTranslationProvider";
 
 interface CalendarWrapperProps {
     initialFreeTime: Record<string, IFreeTimeSlot[]>; // [resourceId]: Array<IFreeTimeSlot>
@@ -34,6 +35,11 @@ interface CalendarWrapperProps {
     highlightEvent?: HighlightEntity;
 }
 
+/** From the start of the first date's week to the end of the last date's, in milliseconds. */
+const weeksOf = (first: Date, last: Date) => ({
+    start: DateTime.fromJSDate(first).startOf('week').toMillis(),
+    end: DateTime.fromJSDate(last).endOf('week').toMillis(),
+});
 
 const CalendarWrapper: React.FC<CalendarWrapperProps> = ({
                                                              initialDate,
@@ -52,12 +58,17 @@ const CalendarWrapper: React.FC<CalendarWrapperProps> = ({
         resourceId ? [resourceId] : []
     );
     const [enabledResources, setEnabledResources] = useState<Set<string>>(initialEnabledResources);
+    // The checkbox of the lane «Bane (Banedagboka)», kept apart from enabledResources (util/external-match-lane.ts)
+    const [laneSelected, setLaneSelected] = useState(false);
+    const t = useTrans();
     const {setLoadingState} = useLoadingContext();
     const queryClient = useQueryClient();
     const isMobile = useIsMobile();
     const [resourcesContainerRendered, setResourcesContainerRendered] = useState<boolean>(!resourceId && !(window.innerWidth < 601));
     const [resourcesHidden, setSResourcesHidden] = useState<boolean>(!!resourceId || window.innerWidth < 601);
 	const [dates, setDates] = useState<DateTime[]>([DateTime.fromJSDate(initialDate)]);
+    // The weeks the calendar shows, in milliseconds. `dates` also has weeks that are only fetched ahead.
+    const [viewWeeks, setViewWeeks] = useState(() => weeksOf(initialDate, initialDate));
     const calendarRef = useRef<FullCalendar>(null);
 
 	const {data: _, isLoading, isStale} = useBuilding(building?.id, undefined, building);
@@ -74,33 +85,25 @@ const CalendarWrapper: React.FC<CalendarWrapperProps> = ({
 
     // Banedagboka matches (GH issue 1583) live under their own query key and are never merged into
     // the schedule data, which the application form's overlap check reads unfiltered. Only fetched
-    // when a resource on the page is linked to a venue.
-    const hasLinkedResource = useMemo(() => !!resources?.some(resource => {
-        const venueId = resource.banedagbok_venue_unit_id;
+    // when the building or a resource on the page is linked to a venue.
+    const hasLinkedVenue = useMemo(() => [building, ...(resources ?? [])].some(linked => {
+        const venueId = linked?.banedagbok_venue_unit_id;
         return typeof venueId === 'number' && Number.isInteger(venueId) && venueId > 0;
-    }), [resources]);
+    }), [building, resources]);
     const externalMatchRows = useBuildingExternalMatches({
         building_id: buildingId,
         weeks: dates,
-        enabled: hasLinkedResource,
+        enabled: hasLinkedVenue,
     });
-    const externalMatches = useMemo((): IExternalMatch[] => {
+    const laneName = t('bookingfrontend.external_match_lane');
+    const externalMatches = useMemo(() => {
         const names = new Map((resources ?? []).map(resource => [resource.id, resource.name]));
-        const byId = new Map<string, IExternalMatch>();
-        externalMatchRows.forEach(row => byId.set(row.id, {
-            type: 'external_match',
-            id: row.id,
-            from_: row.from_,
-            to_: row.to_,
-            home_team: row.home_team,
-            away_team: row.away_team,
-            home_team_full: row.home_team_full,
-            away_team_full: row.away_team_full,
-            tournament: row.tournament,
-            resources: row.resource_ids.map(id => ({id, name: names.get(id) ?? ''})),
-        }));
-        return Array.from(byId.values());
-    }, [externalMatchRows, resources]);
+        return toCalendarMatches(externalMatchRows, names, laneName);
+    }, [externalMatchRows, resources, laneName]);
+    const hasLaneMatches = useMemo(
+        () => laneMatchesBetween(externalMatches, viewWeeks.start, viewWeeks.end).length > 0,
+        [externalMatches, viewWeeks]
+    );
 
     const organizationScheduleQuery = useOrganizationSchedule({
         organization_id: organizationId,
@@ -358,6 +361,8 @@ const CalendarWrapper: React.FC<CalendarWrapperProps> = ({
 
 
     const handleDateChange = (newDate: DatesSetArg) => {
+        // FullCalendar's end is the first day after the view
+        setViewWeeks(weeksOf(newDate.start, new Date(newDate.end.getTime() - 1)));
         fetchData(DateTime.fromJSDate(newDate.start), DateTime.fromJSDate(newDate.end))
     };
 
@@ -392,6 +397,8 @@ const CalendarWrapper: React.FC<CalendarWrapperProps> = ({
         <CalendarProvider
             enabledResources={enabledResources}
             setEnabledResources={setEnabledResources}
+            laneSelected={laneSelected}
+            setLaneSelected={setLaneSelected}
             setResourcesHidden={setResourcesHidden}
             resourcesHidden={resourcesHidden}
             currentBuilding={buildingId}
@@ -408,6 +415,7 @@ const CalendarWrapper: React.FC<CalendarWrapperProps> = ({
                         open={resourcesContainerRendered}
                         setOpen={setResourcesContainerRendered}
                         filteredResources={scheduleResources}
+                        hasLaneMatches={hasLaneMatches}
                     />
                 <BuildingCalendarClient
                     ref={calendarRef}

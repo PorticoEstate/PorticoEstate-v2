@@ -675,4 +675,16 @@ describe('knownCourts: the admin hint reads memory only', () => {
 		assert.deepEqual(client.knownCourts(ORIGIN, 33848), [], 'past the last-good age');
 		assert.equal(fetches, 1);
 	});
+
+	test('courts, asked for a building, reads the same memory and never calls the upstream either', async () => {
+		let fetches = 0;
+		const client = createBanedagbokaClient({
+			log: () => {},
+			fetchImpl: async () => (fetches++, new Response(JSON.stringify({matches: rows}))),
+		});
+		assert.deepEqual(await client.courts(ORIGIN, 33848), {state: 'ok', courts: []});
+		await client.getWeek(ORIGIN, 33848, '2026-11-30');
+		assert.deepEqual(await client.courts(ORIGIN, 33848), {state: 'ok', courts: ['Eidsvåghallen', 'Eidsvåghallen - Mini 1']});
+		assert.equal(fetches, 1);
+	});
 });

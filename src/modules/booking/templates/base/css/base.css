@@ -457,3 +457,54 @@ th{
     border-right: none !important;
     border-bottom: none !important;
 }
+
+/* The court table on the building form (building_form.xsl) */
+.banedagbok-courts [hidden],
+.banedagbok-courts[hidden] {
+	display: none;
+}
+
+.banedagbok-courts p {
+	margin: 0 0 0.5em;
+}
+
+.banedagbok-courts__table {
+	/* Fixed: select2 sets widths in pixels, which would keep an automatic column wide when the window narrows. */
+	table-layout: fixed;
+	width: 100%;
+	margin-bottom: 0.5em;
+}
+
+.banedagbok-courts__table > * > tr > :first-child {
+	width: 35%;
+	overflow-wrap: break-word;
+}
+
+.banedagbok-courts__error {
+	padding: 0.5em 0.75em;
+	border-inline-start: 4px solid #b3253a;
+	background-color: #fbe9e7;
+	color: #6a1b16;
+}
+
+.banedagbok-courts__table .banedagbok-courts__inert {
+	margin: 0.5em 0 0;
+}
+
+.banedagbok-courts__help,
+.banedagbok-courts__stale,
+.banedagbok-courts__inert,
+.banedagbok-courts__no-upcoming {
+	color: #4a4a4a;
+	font-size: 0.875em;
+}
+
+.banedagbok-courts__stale {
+	margin-top: 1em;
+}
+
+@media screen and (max-width: 48rem) {
+	.banedagbok-courts > .custom-container {
+		width: 100%;
+	}
+}

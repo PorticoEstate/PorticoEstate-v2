@@ -12,7 +12,7 @@
  * - stale: every venue × week has matches to show, but at least one is its last good answer, served because
  *   the upstream failed or the venue is cooling down after a failure; `stale_age_s` says how old
  * - partial: some venue × week has neither a fresh nor a last good answer; its matches are missing
- * - unavailable: no venue × week has an answer, or the building's resources could not be read
+ * - unavailable: no venue × week has an answer, or the building or its resources could not be read
  * - disabled: the installation's kill switch (EXTERNAL_MATCHES_DISABLED=1) is on, or BANEDAGBOKA_SOURCE selects no
  *   source (external-matches-source.ts); nothing was fetched
  *
@@ -25,7 +25,10 @@ export type ExternalMatchesStatus = 'ok' | 'stale' | 'partial' | 'unavailable' |
 export interface IExternalMatchDTO {
 	/** `bdb-<matchId>`: unique across venues and weeks. */
 	id: string;
-	/** The building's resources linked to the venue the match is played at. */
+	/**
+	 * The building's resources that show the match: linked to its venue themselves, or to its court by the building.
+	 * Never empty in `weeks`; always empty in `lane.weeks`.
+	 */
 	resource_ids: number[];
 	/** ISO 8601 with the Europe/Oslo offset, e.g. 2026-12-03T20:30:00+01:00. */
 	from_: string;
@@ -45,6 +48,18 @@ export interface IExternalMatchesResponse {
 	stale_age_s?: number;
 	/** Keyed by the Monday (YYYY-MM-DD) of each requested week. */
 	weeks: Record<string, IExternalMatchDTO[]>;
+	/**
+	 * The matches at the building's own venue on a court no resource is linked to, under the same keys as `weeks`; set
+	 * only when there are any. Apart from `weeks`, so a reader of `weeks` never meets a match without a resource.
+	 * A court linked only to hidden or inactive resources is in neither.
+	 */
+	lane?: { weeks: Record<string, IExternalMatchDTO[]> };
+}
+
+/** The matches of the weeks the calendar has asked for: those on a resource, and those in the lane. */
+export interface IBuildingExternalMatches {
+	resourceRows: IExternalMatchDTO[];
+	laneRows: IExternalMatchDTO[];
 }
 
 /** A match as the calendar renders it. */
@@ -59,15 +74,24 @@ export interface IExternalMatch {
 	home_team_full?: string;
 	away_team_full?: string;
 	tournament: string;
+	/** The resources that show it; for a match in the lane only the lane itself (BANEDAGBOKA_LANE_RESOURCE_ID). */
 	resources: { id: number; name: string }[];
+	/** Set on a match in the lane «Bane (Banedagboka)»: its court is not linked to any resource. */
+	lane?: true;
+	/** The court as the source names it, possibly empty. Set on a match in the lane only. */
+	place_name?: string;
 }
 
 /**
- * GET api/external-matches/courts?resource_id=<id>: the court names the server holds in memory for the venue the
- * resource is linked to, for the admin's court hint. Read from memory only, never fetched for it.
- * - ok: `courts` lists what is held, possibly nothing yet
- * - unlinked: the resource is not linked to a venue
- * - unavailable: the resource could not be read
+ * GET api/external-matches/courts, for the admin's forms.
+ * `?resource_id=<id>`: the court names the server holds in memory for the venue the resource is linked to. Read from
+ * memory only, never fetched for it.
+ * `?building_id=<id>`: the courts with a match to come at the venue saved on the building, fetched when the calendar's
+ * cache has no fresh answer.
+ * - ok: `courts` lists what is held (resource, possibly nothing yet) or what the venue has (building, possibly from the
+ *   last good answer)
+ * - unlinked: the resource or the building is not linked to a venue
+ * - unavailable: the resource or the building could not be read, or the building's venue has no answer to show
  * - disabled: the installation's kill switch is on, or no source is selected
  */
 export interface IExternalMatchCourtsResponse {

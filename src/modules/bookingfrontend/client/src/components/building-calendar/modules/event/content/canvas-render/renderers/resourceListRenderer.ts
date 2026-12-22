@@ -1,5 +1,6 @@
 import { CanvasComponentRenderer, CanvasDrawContext, ComponentRenderResult } from "../types";
 import { drawTruncatedText, drawDebugOutline, DEBUG_CANVAS_DIMENSIONS, DEBUG_CANVAS_VISUAL } from "../utils";
+import { resourceColour } from "@/components/building-calendar/modules/colour-circle/resource-colour";
 
 /**
  * Resource list component renderer implementation
@@ -126,7 +127,7 @@ function renderResourceListInternal(
 
       ctx.beginPath();
       ctx.arc(circleX, circleY, 5, 0, Math.PI * 2);
-      ctx.fillStyle = colours ? colours[resource.id % colours.length] : 'gray';
+      ctx.fillStyle = resourceColour(resource.id, colours);
       ctx.fill();
 
       // Draw name centered vertically in the row

@@ -23,6 +23,8 @@ interface EventContentExternalMatchProps {
  * does not show the time, and a match has no popper. Where the shown team names differ from the source's (NIF's
  * «Gøy HK 7 - KSr 7» is shown as «Gøy HK 7 KSr 7»), the tooltip gives them as the source writes them. There is no
  * link and nothing to click.
+ * A match in the lane is on a court no resource stands for, so its tooltip and its name for a screen reader also say
+ * the lane and the court.
  */
 const EventContentExternalMatch: FC<EventContentExternalMatchProps> = ({eventInfo, list = false}) => {
 	const t = useTrans();
@@ -31,7 +33,8 @@ const EventContentExternalMatch: FC<EventContentExternalMatchProps> = ({eventInf
 	const fullTeams = `${match.home_team_full ?? match.home_team} – ${match.away_team_full ?? match.away_team}`;
 	const time = `${formatTimeStamp(DateTime.fromISO(match.from_))} – ${formatTimeStamp(DateTime.fromISO(match.to_))}`;
 	const label = t('bookingfrontend.external_match_label');
-	const source = [match.tournament, t('bookingfrontend.external_match_source')].filter(Boolean).join(' · ');
+	const lane = match.lane ? [t('bookingfrontend.external_match_lane'), match.place_name].filter(Boolean).join(': ') : null;
+	const source = [lane, match.tournament, t('bookingfrontend.external_match_source')].filter(Boolean).join(' · ');
 
 	if (list) {
 		return (
@@ -52,7 +55,7 @@ const EventContentExternalMatch: FC<EventContentExternalMatchProps> = ({eventInf
 				className={styles.tile}
 				tabIndex={0}
 				role="img"
-				aria-label={`${teams}, ${time}, ${label}`}
+				aria-label={[teams, time, label, lane].filter(Boolean).join(', ')}
 			>
 				<CanvasEventContent eventInfo={eventInfo}/>
 			</div>

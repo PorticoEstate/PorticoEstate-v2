@@ -251,6 +251,11 @@ export type WeekResult =
 	| { state: 'stale'; matches: BanedagbokaMatch[]; ageMs: number }
 	| { state: 'unavailable' };
 
+/** A venue's distinct court names (non-empty `place_name`), with the state of the answer they are read from. */
+export type CourtsResult =
+	| { state: 'ok' | 'stale'; courts: string[] }
+	| { state: 'unavailable' };
+
 export interface BanedagbokaClientOptions {
 	fetchImpl?: typeof fetch;
 	/** The clock for the TTL, the last-good age and the breaker cooldowns. */
@@ -278,6 +283,11 @@ export interface BanedagbokaClient {
 	 * good; [] when nothing is held. Never calls the upstream: it is for the admin's court hint.
 	 */
 	knownCourts(origin: string, venueUnitId: number): string[];
+	/**
+	 * The venue's courts, for the admin's court table on a building. Shares the cache, the call in flight and the
+	 * breaker with getWeek, so it calls the upstream only when getWeek would. Never rejects.
+	 */
+	courts(origin: string, venueUnitId: number): Promise<CourtsResult>;
 }
 
 /** A venue's breaker while it is failing; no entry means the venue calls the upstream normally. */
@@ -462,6 +472,23 @@ export function createBanedagbokaClient(options: BanedagbokaClientOptions = {}):
 		}
 	};
 
+	const knownCourts = (origin: string, venueUnitId: number): string[] => {
+		const prefix = `${origin}|bdb:${venueUnitId}:`;
+		const at = now();
+		const courts = new Set<string>();
+		successes.forEach((entry, key) => {
+			if (!key.startsWith(prefix) || at - entry.at >= lastGoodMaxAgeMs) {
+				return;
+			}
+			for (const match of entry.matches) {
+				if (match.place_name !== '') {
+					courts.add(match.place_name);
+				}
+			}
+		});
+		return [...courts];
+	};
+
 	return {
 		getWeek(origin, venueUnitId, monday) {
 			const venueKey = `${origin}|bdb:${venueUnitId}`;
@@ -490,21 +517,8 @@ export function createBanedagbokaClient(options: BanedagbokaClientOptions = {}):
 		cacheSize() {
 			return successes.size;
 		},
-		knownCourts(origin, venueUnitId) {
-			const prefix = `${origin}|bdb:${venueUnitId}:`;
-			const at = now();
-			const courts = new Set<string>();
-			successes.forEach((entry, key) => {
-				if (!key.startsWith(prefix) || at - entry.at >= lastGoodMaxAgeMs) {
-					return;
-				}
-				for (const match of entry.matches) {
-					if (match.place_name !== '') {
-						courts.add(match.place_name);
-					}
-				}
-			});
-			return [...courts];
-		},
+		knownCourts,
+		// This source is asked per week and has no answer for a whole venue: only what is held, never a call.
+		courts: (origin, venueUnitId) => Promise.resolve({state: 'ok', courts: knownCourts(origin, venueUnitId)}),
 	};
 }

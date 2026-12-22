@@ -1,22 +1,17 @@
 import {DateTime} from "luxon";
 import styles from "@/components/building-calendar/building-calender.module.scss";
 import {FCallBaseEvent, FCallExternalMatchEvent} from "@/components/building-calendar/building-calendar.types";
+import {isExternalMatchVisible} from "@/components/building-calendar/util/external-match-lane";
 import type {IExternalMatch} from "@/service/external-matches/external-match.types";
+
+export {isExternalMatchVisible};
 
 export const isExternalMatchEvent = (event: FCallBaseEvent): event is FCallExternalMatchEvent =>
 	event.extendedProps.type === 'external_match';
 
-/**
- * True when the match is on a resource the calendar shows. Like FCallEventConverter, an empty
- * selection shows everything.
- */
-export function isExternalMatchVisible(match: IExternalMatch, enabledResources: Set<string>): boolean {
-	return enabledResources.size === 0 || match.resources.some(resource => enabledResources.has(resource.id.toString()));
-}
-
 /** A Banedagboka match → a read-only FullCalendar event, or null when it is hidden or unreadable. */
-export function FCallExternalMatchConverter(match: IExternalMatch, enabledResources: Set<string>): FCallExternalMatchEvent | null {
-	if (!isExternalMatchVisible(match, enabledResources)) {
+export function FCallExternalMatchConverter(match: IExternalMatch, enabledResources: Set<string>, laneSelected: boolean): FCallExternalMatchEvent | null {
+	if (!isExternalMatchVisible(match, enabledResources, laneSelected)) {
 		return null;
 	}
 	const start = DateTime.fromISO(match.from_);

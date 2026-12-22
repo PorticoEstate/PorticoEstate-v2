@@ -288,6 +288,18 @@ class Building
     public $extra_kalendar;
 
     /**
+     * The Banedagbok venue unit (handball.no's venueUnitId) the building is linked to, or null when it is not linked.
+     * Its matches are shown for the building's resources that have no venue of their own, on the courts linked to
+     * them (bb_building_banedagbok_court). PHP only stores the id; the Next.js client fetches the matches
+     * (part of GH issue 1583).
+     *
+     * @ORM\Column(type="integer", nullable=true)
+     * @Expose
+     * @OA\Property(description="Banedagbok venue unit id (venueUnitId) the building is linked to; null when not linked", type="integer", minimum=1, nullable=true)
+     */
+    public $banedagbok_venue_unit_id;
+
+    /**
      * @ORM\Column(type="integer")
      * @Expose
      * @Short
@@ -366,6 +378,7 @@ class Building
         $this->tilsyn_email2 = $data['tilsyn_email2'] ?? null;
         $this->tilsyn_phone2 = $data['tilsyn_phone2'] ?? null;
         $this->extra_kalendar = isset($data['extra_kalendar']) ? (int)$data['extra_kalendar'] : 0;
+        $this->banedagbok_venue_unit_id = isset($data['banedagbok_venue_unit_id']) ? (int)$data['banedagbok_venue_unit_id'] : null;
         $this->activity_id = $data['activity_id'] ?? null;
         $this->opening_hours = $data['opening_hours'] ?? null;
         $this->description_json = $data['description_json'] ?? null;
@@ -398,6 +411,7 @@ class Building
             'tilsyn_email2' => $this->tilsyn_email2,
             'tilsyn_phone2' => $this->tilsyn_phone2,
             'extra_kalendar' => $this->extra_kalendar,
+            'banedagbok_venue_unit_id' => $this->banedagbok_venue_unit_id,
             'activity_id' => $this->activity_id,
             'opening_hours' => $this->opening_hours,
             'description_json' => $this->description_json,

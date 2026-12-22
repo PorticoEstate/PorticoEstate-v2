@@ -93,6 +93,11 @@
     }
 }
 
+// The lane «Bane (Banedagboka)» comes after the resources but is not one of them: the same line as between two rows
+.laneItem {
+    border-top: 1px solid #eee;
+}
+
 .resourceCheckbox {
     //margin-right: 10px;
     //display: flex;

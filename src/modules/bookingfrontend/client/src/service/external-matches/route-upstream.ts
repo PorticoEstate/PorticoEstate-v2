@@ -1,6 +1,7 @@
 /**
  * The upstream the `api/external-matches` routes share (part of GH issue 1583): the citizen calendar's matches and
- * the admin's court hint read the same client, so the hint is answered from what the calendar has fetched.
+ * the admin's courts read the same client, so a resource's court hint is answered from what the calendar has fetched,
+ * and a building's courts and its calendar share one call.
  *
  * Server-side only, and compiled by Next (it is not self-contained, so `node --test` does not load it).
  *
@@ -22,7 +23,7 @@ export interface Upstream {
 	 * (externalMatchesDisabled).
 	 */
 	source: BanedagbokaSource | null;
-	client: Pick<BanedagbokaClient, 'getWeek' | 'knownCourts'>;
+	client: Pick<BanedagbokaClient, 'getWeek' | 'knownCourts' | 'courts'>;
 	/** The origin to call, or null when the test seam is misconfigured. */
 	origin: () => string | null;
 }

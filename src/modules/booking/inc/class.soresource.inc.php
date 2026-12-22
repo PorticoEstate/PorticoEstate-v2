@@ -225,11 +225,11 @@ class booking_soresource extends booking_socommon
 		{
 			/**
 			 * The Banedagbok court name (part of GH issue 1583) is compared with Banedagboka's own text, so it is
-			 * stored as plain text: the form's string sanitising turns «(», «;», «&» and quotes into entities, which
-			 * are decoded here. Whitespace is collapsed and trimmed; an empty field means every court: NULL.
+			 * stored as typed, by the rule of the building's court links: the entities the form's string sanitising
+			 * makes of «(», «;», «=», «--» and others are decoded, and whitespace is collapsed and trimmed. An empty
+			 * field means every court: NULL.
 			 */
-			$court = html_entity_decode($entity['banedagbok_court_name'], ENT_QUOTES | ENT_HTML5, 'UTF-8');
-			$court = trim(preg_replace('/\s+/u', ' ', $court) ?? '');
+			$court = \App\modules\booking\repositories\BanedagbokCourtLinkRepository::normaliseCourtName($entity['banedagbok_court_name']);
 			$entity['banedagbok_court_name'] = $court === '' ? null : $court;
 		}
 	}

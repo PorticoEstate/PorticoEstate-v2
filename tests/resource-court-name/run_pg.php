@@ -1,7 +1,7 @@
 <?php
 
 /**
- * An empty Banedagbok court name is stored as NULL when a resource is saved, by update() as well as add()
+ * A resource's Banedagbok court name is stored as typed, and an empty one as NULL, by update() as well as add()
  * (part of GH issue 1583).
  *
  *   HD_PG_PASS=... php tests/resource-court-name/run_pg.php
@@ -9,10 +9,12 @@
  * Why: socommon::update() turns every value into a trimmed string before it is marshalled, so the NULL that
  * soresource::preValidate() sets for an empty court was written as '', which bb_resource_banedagbok_court_name_check
  * refuses: every admin save of a resource without a court failed. soresource::marshal_field_value() writes NULL for
- * an empty court; this harness holds it to that.
+ * an empty court; this harness holds it to that. And the form's sanitiser encodes «(», «)», «;», «=» and «--» twice,
+ * so a single decode stored «Hall &#40;Mini&#41;», which matches no court of Banedagboka's.
  *
  * What is real: booking_socommon (add, update, get_table_values, the marshalling) and booking_soresource (its
- * constructor's field list, preValidate, marshal_field_value) from COURT_ROOT, App\Database\Db, and PostgreSQL: a
+ * constructor's field list, preValidate, doValidate, marshal_field_value) and Sanitizer from COURT_ROOT,
+ * App\Database\Db, and PostgreSQL: a
  * SCRATCH database (court_php_<pid>_<6 hex>) holding bb_resource and seq_bb_resource cloned schema-only from the test
  * database (pg_dump -s, read only), so the CHECK is the migration's own; dropped at the end. Nothing of the
  * application's own database is written.
@@ -29,6 +31,10 @@
  *   V  the other nullable column with a CHECK on bb_resource, banedagbok_venue_unit_id, stays NULL through update():
  *      its type is int, which marshals '' as NULL (a control that passes on both trees).
  *   M  marshal_field_value(): NULL for an empty court only; every other field (name '') as before.
+ *   N  a court posted through the real Sanitizer::clean_value is stored as typed, with every other column of the row
+ *      (row_to_json) unchanged; an ordinary name and an empty one are controls that pass on both trees.
+ *   L  the 200 characters are counted after decoding, and 201 are refused.
+ *   R  a court stored with entities by the old rule is stored as typed by the next save of the unchanged form.
  *
  * Env: HD_PG_PASS (required) · HD_PG_HOST 127.0.0.1 · HD_PG_PORT 5435 · HD_PG_USER postgres ·
  *      HD_PG_CONTAINER portico_postgres · HD_PG_SOURCE_DB portico_ebe · COURT_ROOT = tree holding src/ (default: this
@@ -187,6 +193,8 @@ namespace
 	function court_run(string $root, PDO $peer): int
 	{
 		require_once "$root/src/modules/booking/inc/class.soresource.inc.php";
+		require_once "$root/src/modules/booking/inc/class.errorstack.inc.php";
+		require_once "$root/src/helpers/Sanitizer.php";
 		$so = new booking_soresource();
 		$failures = 0;
 		$check = static function (string $id, string $what, bool $ok, string $detail = '') use (&$failures): void {
@@ -264,6 +272,54 @@ namespace
 		$check('M1', "marshal_field_value('banedagbok_court_name', '') is NULL", $so->marshal_field_value('banedagbok_court_name', '') === 'NULL');
 		$check('M2', "marshal_field_value('banedagbok_court_name', 'Eidsvåghallen') is the quoted text", $so->marshal_field_value('banedagbok_court_name', 'Eidsvåghallen') === "'Eidsvåghallen'");
 		$check('M3', "marshal_field_value('name', '') is unchanged: ''", $so->marshal_field_value('name', '') === "''");
+
+		// N: the form's whole save: every column as read_single gives it, the post merged onto it, preValidate, update.
+		$columns = array_filter($so->fields, static fn(array $f): bool => empty($f['join']) && empty($f['manytomany']));
+		$row = static fn(): array => json_decode((string)$peer->query("SELECT row_to_json(r)::text FROM bb_resource r WHERE id = $added")->fetchColumn(), true);
+		$read = static function () use ($so, $columns, $row): array {
+			$entity = [];
+			foreach (array_intersect_key($row(), $columns) as $field => $value)
+			{
+				$entity[$field] = $so->_unmarshal(is_array($value) ? json_encode($value) : $value, $columns[$field]['type']);
+			}
+			return $entity;
+		};
+		$formSave = static function (string $typed) use ($read, $preValidate, $update): ?string {
+			return $update($preValidate(array_merge($read(), ['banedagbok_court_name' => Sanitizer::clean_value($typed, 'string')])));
+		};
+		$changed = static fn(array $a, array $b): array => array_keys(array_filter($b, static fn($v, $k): bool => $v !== $a[$k], ARRAY_FILTER_USE_BOTH));
+		$formSave(''); // the first save turns the row's NULL texts into '', on any tree
+		$names = ['Hall (Mini) & B; «C» "D"', 'Bane -- 1', "O'Hall = 1", 'Eidsvåghallen - Mini 1', ''];
+		foreach ($names as $n => $typed)
+		{
+			$before = $row();
+			$error = $formSave($typed);
+			$expect = $typed === '' ? null : $typed;
+			$check('N' . ($n + 1), "«{$typed}» posted through the form's sanitiser is stored " . ($typed === '' ? 'as NULL' : 'as typed'),
+				$error === null && $stored($added) === $expect, $error ?? var_export($stored($added), true));
+			$diff = $changed($before, $row());
+			$check('N' . ($n + 1) . 'r', 'no other column of the row changed', $diff === ['banedagbok_court_name'], implode(',', $diff));
+		}
+
+		// L: the length, counted on what is stored
+		$lengthRefused = static function (string $typed) use ($so, $preValidate): bool {
+			$errors = new booking_errorstack();
+			(new ReflectionMethod($so, 'doValidate'))->invoke($so, $preValidate(['banedagbok_court_name' => Sanitizer::clean_value($typed, 'string')]), $errors);
+			return isset($errors['banedagbok_court_name']);
+		};
+		$check('L1', '200 characters «(» are accepted: the length is counted after decoding', !$lengthRefused(str_repeat('(', 200)));
+		$check('L2', '201 characters are refused', $lengthRefused(str_repeat('(', 201)));
+
+		// R: what the old rule stored for N1 and N2, saved again from the form without touching the field
+		foreach (['Hall &#40;Mini&#41; & B&#59; «C» "D"' => $names[0], 'Bane &#8722;&#8722; 1' => $names[1]] as $bad => $typed)
+		{
+			$st = $peer->prepare('UPDATE bb_resource SET banedagbok_court_name = ? WHERE id = ?');
+			$st->execute([$bad, $added]);
+			$shown = $read()['banedagbok_court_name'];
+			$error = $formSave($shown);
+			$check('R', "«{$bad}» is shown as typed in the form, and stored as typed by the next save", $error === null && $shown === $typed && $stored($added) === $typed,
+				$error ?? "shown $shown, stored " . $stored($added));
+		}
 
 		echo $failures === 0 ? "ALL PASS\n" : "$failures FAILED\n";
 		return $failures === 0 ? 0 : 1;
